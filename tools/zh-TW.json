@@ -1432,6 +1432,7 @@
  "%s needs solid geometry, and one of the selected bodies is an imported mesh - a reference body. Leave the import out of the selection.": "%s 需要實體幾何，而所選實體中有一個是導入網格 - 參考體。請把導入體排除在選擇之外。",
  "Can't extrude a curved face - extrude works on flat faces only.": "無法拉伸曲面 - 拉伸只對平面面有效。",
  "Subtract: this profile doesn't reach any body - nothing to cut. Extrude it further, or drag the other way.": "減除：該輪廓沒碰到任何實體 - 沒有可切割的。請拉得更遠，或反向拖動。",
+ "Subtract: imported STL meshes are reference-only and can't be cut.": "減除：匯入的 STL 網格僅供參考，無法切割。",
  "Cut %d of %d bodies - the rest couldn't make a valid solid and were left alone.": "已切 %d 個實體（共 %d 個） - 其餘無法形成有效實體，已保持原樣。",
  "Push/Pull works on flat faces - not curved or fillet faces.": "推/拉只對平面面有效 - 曲面或圓角面不行。",
  "This fillet can't be rebuilt on the current body - its edges reference geometry that a later feature changed. Left as-is; delete it and re-apply the feature on the updated body.": "該圓角無法在目前實體上重建 - 它的邊引用了後續特徵改動過的幾何。已保持原樣；請刪除並在更新後的實體上重新施加該特徵。",

@@ -58,6 +58,28 @@ static std::vector<std::pair<int, TopoDS_Shape>> cutCandidates(
     return out;
 }
 
+// True when the swept volume overlaps an imported STL mesh. Meshes are reference-only
+// and never a cut target (see cutCandidates), so without this a cut into one reads as
+// "doesn't reach any body", which is wrong: it does reach one, it just can't cut it.
+// Bounding boxes only - a boolean against a 100k-face mesh would cost seconds for a toast.
+static bool toolOverlapsMesh(const IopContext& ctx, int previewId) {
+    if (previewId < 0) return false;
+    try {
+        const TopoDS_Shape& tool = ctx.doc.getBody(previewId);
+        if (tool.IsNull()) return false;
+        Bnd_Box tb; BRepBndLib::Add(tool, tb);
+        if (tb.IsVoid()) return false;
+        for (int id : ctx.doc.getAllBodyIds()) {
+            if (id == previewId || !ctx.doc.isBodyVisible(id) || !ctx.doc.isBodyMesh(id)) continue;
+            const TopoDS_Shape& m = ctx.doc.getBody(id);
+            if (m.IsNull()) continue;
+            Bnd_Box mb; BRepBndLib::Add(m, mb);
+            if (!mb.IsVoid() && !mb.IsOut(tb)) return true;
+        }
+    } catch (...) {}
+    return false;
+}
+
 int ExtrudeController::resolveCutTarget(const IopContext& ctx) const {
     // The live preview IS the tool volume - the exact solid the user is
     // watching - so ask which bodies it overlaps rather than re-deriving it.
@@ -227,8 +249,10 @@ void ExtrudeController::commit(const IopContext& ctx) {
             const std::vector<int> targets = resolveAllCutTargets(ctx);
             if (targets.empty()) {
                 if (ctx.toast)
-                    ctx.toast(materializr::tr("Subtract: this profile doesn't reach any body - "
-                                              "nothing to cut. Extrude it further, or drag the other way."));
+                    ctx.toast(toolOverlapsMesh(ctx, previewBodyId())
+                        ? materializr::tr("Subtract: imported STL meshes are reference-only and can't be cut.")
+                        : materializr::tr("Subtract: this profile doesn't reach any body - "
+                                          "nothing to cut. Extrude it further, or drag the other way."));
                 return;
             }
             commitCutAll(ctx, targets);
@@ -237,8 +261,10 @@ void ExtrudeController::commit(const IopContext& ctx) {
         const int target = resolveCutTarget(ctx);
         if (target < 0) {
             if (ctx.toast)
-                ctx.toast(materializr::tr("Subtract: this profile doesn't reach any body - "
-                                          "nothing to cut. Extrude it further, or drag the other way."));
+                ctx.toast(toolOverlapsMesh(ctx, previewBodyId())
+                    ? materializr::tr("Subtract: imported STL meshes are reference-only and can't be cut.")
+                    : materializr::tr("Subtract: this profile doesn't reach any body - "
+                                      "nothing to cut. Extrude it further, or drag the other way."));
             return;
         }
         m_targetBody = target;

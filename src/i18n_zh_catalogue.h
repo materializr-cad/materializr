@@ -1441,6 +1441,7 @@ inline const TrEntry kZhCatalogue[] = {
     { "%s needs solid geometry, and one of the selected bodies is an imported mesh - a reference body. Leave the import out of the selection.", "%s 需要实体几何，而所选实体中有一个是导入网格 - 参考体。请把导入体排除在选择之外。" },
     { "Can't extrude a curved face - extrude works on flat faces only.", "无法拉伸曲面 - 拉伸只对平面面有效。" },
     { "Subtract: this profile doesn't reach any body - nothing to cut. Extrude it further, or drag the other way.", "减除：该轮廓没碰到任何实体 - 没有可切割的。请拉得更远，或反向拖动。" },
+    { "Subtract: imported STL meshes are reference-only and can't be cut.", "减除：导入的 STL 网格仅作参考，无法切割。" },
     { "Cut %d of %d bodies - the rest couldn't make a valid solid and were left alone.", "已切 %d 个实体（共 %d 个） - 其余无法形成有效实体，已保持原样。" },
     { "Push/Pull works on flat faces - not curved or fillet faces.", "推/拉只对平面面有效 - 曲面或圆角面不行。" },
     { "This fillet can't be rebuilt on the current body - its edges reference geometry that a later feature changed. Left as-is; delete it and re-apply the feature on the updated body.", "该圆角无法在当前实体上重建 - 它的边引用了后续特征改动过的几何。已保持原样；请删除并在更新后的实体上重新施加该特征。" },
