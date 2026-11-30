@@ -437,7 +437,29 @@ bool ItemsPanel::renderContent() {
                         SelectionEntry entry;
                         entry.type = SelectionType::Sketch;
                         entry.sketchId = id;
-                        applyRowClick(entry);
+                        ImGuiIO& rio = ImGui::GetIO();
+                        int a = -1, b = -1;
+                        for (int i = 0; i < static_cast<int>(sketchIds.size()); ++i) {
+                            if (sketchIds[i] == m_anchorSketchId) a = i;
+                            if (sketchIds[i] == id)               b = i;
+                        }
+                        if (rio.KeyShift && a >= 0 && b >= 0) {
+                            // Shift: the range from the anchor to this row, as the Bodies list
+                            // does. Only Ctrl and Multi worked here before (#219).
+                            if (a > b) std::swap(a, b);
+                            m_selection->clear();
+                            for (int i = a; i <= b; ++i) {
+                                if (m_sketchModeActive && sketchIds[i] == m_activeSketchId) continue;
+                                SelectionEntry se;
+                                se.type = SelectionType::Sketch;
+                                se.sketchId = sketchIds[i];
+                                m_selection->addToSelection(se);
+                            }
+                        } else {
+                            applyRowClick(entry);
+                            if (!(rio.KeyCtrl || m_multiArmed)) m_anchorSketchId = id;
+                            else if (m_anchorSketchId < 0) m_anchorSketchId = id;
+                        }
                     }
                 }
 

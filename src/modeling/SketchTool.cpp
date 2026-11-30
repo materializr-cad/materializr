@@ -54,8 +54,13 @@ void SketchTool::setMode(SketchToolMode mode) {
     m_mode = mode;
     m_refHover.clear();
     // Leaving select/move: drop element highlights so they don't linger as
-    // golden geometry once the user goes back to drawing.
-    if (mode != SketchToolMode::Select) clearElementSelection();
+    // golden geometry once the user goes back to drawing. Except for Offset
+    // chosen WITH a selection: that selection is what the tool offsets, so it stays
+    // lit while the tool is up (it vanished while still restricting the tool, so a
+    // cancelled Offset looked deselected but only offset the old pick, #220) and
+    // after the offset is applied (#221), until the user changes it.
+    if (mode != SketchToolMode::Select && !(enteringOffset && !m_offsetOnly.empty()))
+        clearElementSelection();
     m_clickCount = 0;
     m_isPlacing = false;
     m_lastPointId = -1;

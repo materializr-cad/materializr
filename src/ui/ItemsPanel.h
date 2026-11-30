@@ -182,6 +182,7 @@ private:
     // Anchor body for shift-click range selection in the Items panel. Set
     // whenever a plain click (no Ctrl, no Shift) selects a body.
     int m_anchorBodyId = -1;
+    int m_anchorSketchId = -1;   // Shift-click range anchor in the Sketches list (#219)
     // "New folder…" submenu prompts for a name - kept across frames until the
     // user confirms / cancels via Enter / Esc. The body being moved is
     // remembered so we can assign it once the folder exists.

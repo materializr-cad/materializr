@@ -1490,3 +1490,29 @@ TEST(SketchOffsetTool, ASmallOffsetIsNotWeldedOntoTheOriginal) {
         }
     }
 }
+
+// #220 / #221: the elements selected when Offset is chosen stay selected - lit while the tool is up
+// and still selected after the offset is applied - rather than being dropped from view while still
+// restricting the tool.
+TEST(SketchOffsetTool, TheSelectionOffsetWasChosenWithStaysSelected) {
+    Sketch sk;
+    const int a = sk.addPoint({0.0f, 0.0f}), b = sk.addPoint({10.0f, 0.0f});
+    const int line = sk.addLine(a, b);
+    sk.addLine(sk.addPoint({0.0f, 5.0f}), sk.addPoint({10.0f, 5.0f}));
+
+    SketchTool tool;
+    tool.setSketch(&sk);
+    tool.setMode(SketchToolMode::Select);
+    tool.setSelectionFull({}, {line}, {}, {}, {});
+    tool.setMode(SketchToolMode::Offset);
+
+    EXPECT_TRUE(tool.getSelectedLines().count(line)) << "still selected while Offset is active";
+    ASSERT_TRUE(tool.hasOffsetChain());
+    tool.setOffsetDistance(2.0f);
+    std::set<int> pts, els;
+    tool.commitOffset(pts, els);
+    EXPECT_TRUE(tool.getSelectedLines().count(line)) << "still selected once the offset is applied";
+
+    tool.setMode(SketchToolMode::Line);   // drawing something else drops the highlight, as before
+    EXPECT_TRUE(tool.getSelectedLines().empty());
+}
