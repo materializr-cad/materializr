@@ -260,6 +260,14 @@ public:
     // another reads as one corner whichever way it was moved (#203, #213).
     int mergePointIfCoincident(int pointId, float tol = 1e-3f);
 
+    // Give a circle a centre point of its own. Two circles drawn from one centre share that
+    // point (drawing onto an existing point welds to it), so moving either moves both. When
+    // the circle's centre is also used by other geometry, this makes a new point at the same
+    // place, points the circle at it, and returns its id; otherwise it returns -1 and
+    // changes nothing. `selectedCircles` are circles moving WITH this one, which do not count
+    // as "other geometry" - a selection of concentric circles stays concentric.
+    int detachCircleCenter(int circleId, const std::set<int>& selectedCircles = {});
+
     // CONSTRUCTION GEOMETRY: reference lines, circles, arcs and splines that
     // help you draw but are not part of the shape. The contract is that they
     // have NO effect on anything the sketch produces - regions, profile wires,

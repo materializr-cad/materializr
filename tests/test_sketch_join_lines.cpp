@@ -239,3 +239,38 @@ TEST(SketchJoinLines, APointNotQuiteOnAnotherIsLeftAlone) {
     EXPECT_NE(sk.getPoint(b), nullptr);
     EXPECT_EQ(sk.mergePointIfCoincident(999), -1);
 }
+
+// #215: two circles drawn from one centre share that point, so moving either moved both. A circle
+// about to be moved takes a centre of its own when the old one is also used by other geometry.
+TEST(SketchJoinLines, ACircleSharingACentreGetsItsOwnBeforeItMoves) {
+    Sketch sk;
+    const int c = sk.addPoint({0, 0});
+    const int small = sk.addCircle(c, 5.0f), big = sk.addCircle(c, 10.0f);
+
+    const int fresh = sk.detachCircleCenter(small);
+    ASSERT_GE(fresh, 0);
+    EXPECT_NE(fresh, c);
+    sk.movePoint(fresh, {3, 0});
+    for (const auto& ci : sk.getCircles()) {
+        const auto* ctr = sk.getPoint(ci.centerPointId);
+        ASSERT_NE(ctr, nullptr);
+        if (ci.id == small) EXPECT_NEAR(ctr->pos.x, 3.0f, 1e-5f);
+        if (ci.id == big)   EXPECT_NEAR(ctr->pos.x, 0.0f, 1e-5f) << "the other circle stays put";
+    }
+    (void)big;
+}
+
+TEST(SketchJoinLines, ACircleWithItsOwnCentreIsLeftAlone) {
+    Sketch sk;
+    const int c = sk.addPoint({0, 0});
+    const int only = sk.addCircle(c, 5.0f);
+    EXPECT_EQ(sk.detachCircleCenter(only), -1);
+    EXPECT_EQ(sk.getCircles().front().centerPointId, c);
+}
+
+TEST(SketchJoinLines, ConcentricCirclesMovingTogetherStayConcentric) {
+    Sketch sk;
+    const int c = sk.addPoint({0, 0});
+    const int a = sk.addCircle(c, 5.0f), b = sk.addCircle(c, 10.0f);
+    EXPECT_EQ(sk.detachCircleCenter(a, {a, b}), -1) << "both are in the move: nothing to split";
+}

@@ -1073,6 +1073,33 @@ bool Sketch::mergePointInto(int dropId, int keepId) {
     return true;
 }
 
+int Sketch::detachCircleCenter(int circleId, const std::set<int>& selectedCircles) {
+    SketchCircle* circ = nullptr;
+    for (auto& c : m_circles) if (c.id == circleId) { circ = &c; break; }
+    if (!circ) return -1;
+    const int centre = circ->centerPointId;
+    const SketchPoint* p = getPoint(centre);
+    if (!p) return -1;
+
+    bool shared = false;
+    for (const auto& c : m_circles)
+        if (c.id != circleId && c.centerPointId == centre && !selectedCircles.count(c.id)) shared = true;
+    for (const auto& a : m_arcs)
+        if (a.centerPointId == centre || a.startPointId == centre || a.endPointId == centre) shared = true;
+    for (const auto& l : m_lines)
+        if (l.startPointId == centre || l.endPointId == centre) shared = true;
+    for (const auto& sp : m_splines)
+        for (int id : sp.controlPointIds) if (id == centre) shared = true;
+    for (const auto& pg : m_polygons)
+        if (pg.centerPointId == centre) shared = true;
+    if (!shared) return -1;
+
+    const int fresh = addPoint(p->pos);
+    // The circle keeps nothing of the old point's tie to a curve: it is a centre, not a rim point.
+    for (auto& c : m_circles) if (c.id == circleId) c.centerPointId = fresh;
+    return fresh;
+}
+
 int Sketch::mergePointIfCoincident(int pointId, float tol) {
     const SketchPoint* d = getPoint(pointId);
     if (!d) return -1;

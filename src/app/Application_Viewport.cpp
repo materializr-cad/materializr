@@ -6679,6 +6679,23 @@ void Application::renderViewport() {
                                 m_sketchGizmoAnchor = sketchCoord;
                                 m_sketchGizmoBefore = std::make_shared<Sketch>(*m_activeSketch);
                                 m_sketchGizmoOriginals.clear();
+                                // A selected circle that shares its centre with other geometry
+                                // (a second circle drawn from the same point) takes a centre of
+                                // its own, so moving one does not drag the others along (#215).
+                                // Only when the centre itself was not what was picked.
+                                if (m_sketchGizmoHandle != SketchGizmoHandle::Rotate) {
+                                    const std::set<int> selCircles(
+                                        m_sketchTool->getSelectedCircles().begin(),
+                                        m_sketchTool->getSelectedCircles().end());
+                                    for (int cid : selCircles) {
+                                        int oldC = -1;
+                                        for (const auto& cc : m_activeSketch->getCircles())
+                                            if (cc.id == cid) { oldC = cc.centerPointId; break; }
+                                        if (oldC < 0 || m_sketchTool->getSelectedPoints().count(oldC)) continue;
+                                        const int fresh = m_activeSketch->detachCircleCenter(cid, selCircles);
+                                        if (fresh >= 0) { involved.erase(oldC); involved.insert(fresh); }
+                                    }
+                                }
                                 for (int id : involved)
                                     if (auto* p = m_activeSketch->getPoint(id))
                                         m_sketchGizmoOriginals.push_back({id, p->pos});
