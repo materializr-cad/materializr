@@ -348,7 +348,8 @@ src/modeling/SketchTool.cpp: // 19 mm jump to a farther intersection still insid
 src/modeling/SketchTool.cpp: // out of the way: past ~6 mm of draw the absolute caps bind again, so
 src/modeling/SketchTool.cpp: // (Steve.) Grid off keeps the original mm-based cap.
 src/modeling/SketchTool.cpp: // when they explicitly asked for 1 mm precision. The toolbar "Snap to
-src/modeling/SketchTool.cpp: // declaration for why. 0.3 mm is the radius every caller here used before the
+src/modeling/SketchTool.cpp: // existing point they should weld to is one they land exactly on. It used to be 0.3 mm
+src/modeling/SketchTool.cpp: // which welded any generated point within 0.3 mm of an existing one: an offset of 0.2 mm
 src/modeling/SketchTool.cpp: // A weld radius is a SCREEN distance. As a fixed 0.3 mm it shrank with the
 src/modeling/SketchTool.cpp: // welded. Change the lattice underfoot and it stops - switching feet -> mm
 src/modeling/SketchTool.cpp: // (304.8-based vs 1-based), the closing click snaps elsewhere, and 0.3 mm

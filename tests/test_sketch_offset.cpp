@@ -1458,3 +1458,35 @@ TEST(SketchOffsetSpline, GrazedSwallowtailLeavesNoGap) {
         }
     }
 }
+
+// #222: a small offset came out ON the original line. The commit welded every offset vertex to
+// any existing point within 0.3 mm, so at 0.2 mm both ends of the offset line landed on the
+// original's ends. The weld is for a vertex that lands exactly on one, nothing else.
+TEST(SketchOffsetTool, ASmallOffsetIsNotWeldedOntoTheOriginal) {
+    for (float d : {0.2f, 0.05f, 0.5f, 1.0f}) {
+        Sketch sk;
+        const int a = sk.addPoint({0.0f, 0.0f}), b = sk.addPoint({10.0f, 0.0f});
+        sk.addLine(a, b);
+        SketchTool tool = makeToolOn(sk);
+
+        tool.onMouseMove({5.0f, 0.0f});
+        tool.onMouseDown({5.0f, 0.0f});
+        ASSERT_TRUE(tool.hasOffsetChain());
+        tool.setOffsetDistance(d);
+        ASSERT_TRUE(tool.offsetReady());
+
+        std::set<int> pts, els;
+        tool.commitOffset(pts, els);
+
+        ASSERT_EQ(sk.getLines().size(), 2u) << "d=" << d;
+        EXPECT_EQ(sk.getPoints().size(), 4u) << "d=" << d << ": the offset line has its own two ends";
+        for (const auto& l : sk.getLines()) {
+            if (l.startPointId == a || l.startPointId == b) continue;   // the original
+            const auto* p0 = sk.getPoint(l.startPointId);
+            const auto* p1 = sk.getPoint(l.endPointId);
+            ASSERT_TRUE(p0 && p1);
+            EXPECT_NEAR(std::abs(p0->pos.y), d, 1e-4f) << "d=" << d;
+            EXPECT_NEAR(std::abs(p1->pos.y), d, 1e-4f) << "d=" << d;
+        }
+    }
+}

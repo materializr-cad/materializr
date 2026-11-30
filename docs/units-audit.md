@@ -280,7 +280,7 @@ classifier is heuristic; rows it cannot decide are pinned in the script's OVERRI
 
 - CONVERTED: 1
 - allowed-by-hand: 93
-- comment: 327
+- comment: 328
 - diagnostic: 13
 - identifier/other: 14
 
@@ -636,7 +636,8 @@ classifier is heuristic; rows it cannot decide are pinned in the script's OVERRI
 | comment | src/modeling/SketchTool.cpp | `// out of the way: past ~6 mm of draw the absolute caps bind again, so` |
 | comment | src/modeling/SketchTool.cpp | `// (Steve.) Grid off keeps the original mm-based cap.` |
 | comment | src/modeling/SketchTool.cpp | `// when they explicitly asked for 1 mm precision. The toolbar "Snap to` |
-| comment | src/modeling/SketchTool.cpp | `// declaration for why. 0.3 mm is the radius every caller here used before the` |
+| comment | src/modeling/SketchTool.cpp | `// existing point they should weld to is one they land exactly on. It used to be 0.3 mm` |
+| comment | src/modeling/SketchTool.cpp | `// which welded any generated point within 0.3 mm of an existing one: an offset of 0.2 mm` |
 | comment | src/modeling/SketchTool.cpp | `// A weld radius is a SCREEN distance. As a fixed 0.3 mm it shrank with the` |
 | comment | src/modeling/SketchTool.cpp | `// welded. Change the lattice underfoot and it stops - switching feet -> mm` |
 | comment | src/modeling/SketchTool.cpp | `// (304.8-based vs 1-based), the closing click snaps elsewhere, and 0.3 mm` |

@@ -457,7 +457,7 @@ TEST(GridSnap, WeldRadiusStillRefusesPointsThatAreFarApartOnScreen) {
 // a correctness bug, not a UX one: the model becomes a function of the view.
 TEST(GridSnap, GeneratedGeometryWeldsByModelDistanceNotByZoom) {
     // 5 mm apart: inside the interactive radius at a coarse zoom (6 px x 3
-    // mm/px = 18 mm), far outside the 0.3 mm exact radius at every zoom.
+    // mm/px = 18 mm), far outside the exact tolerance at every zoom.
     const glm::vec2 a(10.0f, 10.0f);
     const glm::vec2 b = a + glm::vec2(5.0f, 0.0f);
 
@@ -471,9 +471,13 @@ TEST(GridSnap, GeneratedGeometryWeldsByModelDistanceNotByZoom) {
         EXPECT_EQ(-1, t.exactCoincidentPoint(b, -1))
             << "mmPerPx=" << mmPerPx
             << ": generated geometry must NOT weld 5 mm away at any zoom";
-        // Genuinely coincident still welds, at every zoom.
-        EXPECT_EQ(aId, t.exactCoincidentPoint(a + glm::vec2(0.05f, 0.0f), -1))
-            << "mmPerPx=" << mmPerPx << ": 0.05 mm apart must still weld";
+        // Genuinely coincident (float noise) still welds, at every zoom...
+        EXPECT_EQ(aId, t.exactCoincidentPoint(a + glm::vec2(0.0005f, 0.0f), -1))
+            << "mmPerPx=" << mmPerPx << ": 0.0005 mm apart must still weld";
+        // ...but a visibly separate point does not: 0.05 mm used to weld, which put a 0.2 mm
+        // offset on top of its source (#222).
+        EXPECT_EQ(-1, t.exactCoincidentPoint(a + glm::vec2(0.05f, 0.0f), -1))
+            << "mmPerPx=" << mmPerPx << ": 0.05 mm apart is a separate point";
     }
 }
 

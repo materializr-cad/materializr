@@ -2485,14 +2485,18 @@ glm::vec2 SketchTool::snap(glm::vec2 pos) const {
     return result;
 }
 
-// Generated geometry: fixed model-space radius, never the camera. See the
-// declaration for why. 0.3 mm is the radius every caller here used before the
-// interactive one became screen-aware, so this preserves their behaviour
-// exactly rather than inventing a new number.
+// Generated geometry: a fixed model-space tolerance, never the camera. See the
+// declaration for why. It is a TOLERANCE FOR FLOAT NOISE (a micron), not a radius: the
+// positions asked about are computed (an offset vertex, a reflected one), so the only
+// existing point they should weld to is one they land exactly on. It used to be 0.3 mm
+// "because every caller used that before the interactive radius became screen-aware",
+// which welded any generated point within 0.3 mm of an existing one: an offset of 0.2 mm
+// came out on top of the original line, and small mirrored features snapped to their
+// neighbours (#222, #216).
 int SketchTool::findExactCoincidentPoint(glm::vec2 pos, int excludeId) const {
     if (!m_sketch) return -1;
     int best = -1;
-    float bestD = 0.3f;
+    float bestD = 1e-3f;
     for (const auto& pt : m_sketch->getPoints()) {
         if (pt.id == excludeId) continue;
         if (pt.fromText) continue;
