@@ -82,7 +82,7 @@ std::string fitLabel(const std::string& s, float maxW) {
 }
 
 // What a tile reported this frame: a plain click, or a context-menu pick.
-enum class TileAct { None, Click, CtxOpen, CtxStep, CtxStl, CtxParts, CtxDelete };
+enum class TileAct { None, Click, CtxOpen, CtxStep, CtxStl, CtxParts, CtxDelete, CtxRemove };
 
 // One tile: label centred above a square preview area. `tex` = 0 draws the
 // placeholder glyph instead of an image. `withContext` adds the right-click
@@ -114,6 +114,9 @@ TileAct tile(const char* id, const std::string& label, unsigned int tex,
         if (ImGui::MenuItem(materializr::tr("Export as STEP..."))) act = TileAct::CtxStep;
         if (ImGui::MenuItem(materializr::tr("Export as STL..."))) act = TileAct::CtxStl;
         ImGui::Separator();
+        // Takes the tile off the Home Screen and nothing else: the file stays where it is and
+        // opens again from File > Open (#217).
+        if (ImGui::MenuItem(materializr::tr("Remove from list"))) act = TileAct::CtxRemove;
         // Removes the file itself (after a confirmation the caller shows).
         if (ImGui::MenuItem(materializr::tr("Delete project..."))) act = TileAct::CtxDelete;
         ImGui::EndPopup();
@@ -336,6 +339,7 @@ LandingPage::Action LandingPage::render() {
             case TileAct::CtxStl:   action.type = ActionType::ExportStl; break;
             case TileAct::CtxParts: action.type = ActionType::ImportParts; break;
             case TileAct::CtxDelete: action.type = ActionType::DeleteEntry; break;
+            case TileAct::CtxRemove: action.type = ActionType::RemoveEntry; break;
             case TileAct::None:     break;
             }
         }

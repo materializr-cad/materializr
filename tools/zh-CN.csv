@@ -1846,3 +1846,5 @@ follow a path, use Sweep.",它始终保持相对底面居中。若要让截面�
 1741,"Subtract: imported STL meshes are reference-only and can't be cut.",减除：导入的 STL 网格仅作参考，无法切割。
 1742,Move by,移动距离
 1743,Add Plane,添加平面
+1744,Remove from list,从列表中移除
+1745,Delete project...,删除项目…

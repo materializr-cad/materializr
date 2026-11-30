@@ -490,6 +490,8 @@ inline const TrEntry kZhTwCatalogue[] = {
     { "Export SVG", "導出 SVG" },
     { "Export as STEP...", "導出為 STEP…" },
     { "Export as STL...", "導出為 STL…" },
+    { "Remove from list", "從清單中移除" },
+    { "Delete project...", "刪除專案…" },
     { "Export…", "導出…" },
     { "Extrude Distance (%s)", "拉伸距離（%s）" },
     { "Extrude Face", "拉伸面" },

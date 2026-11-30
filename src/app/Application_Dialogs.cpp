@@ -7976,6 +7976,10 @@ void Application::renderLandingPage() {
         // hides itself (see renderPartsPickerDialog).
         openPartsPicker(act.ref, act.name, /*intoNewProject=*/true);
         break;
+    case AT::RemoveEntry:
+        removeRecentProject(act.ref);                      // the list entry only; the file stays
+        showLandingPage(/*fromStartup=*/false);            // tiles without it
+        break;
     case AT::DeleteEntry:
         m_landingDeleteRef = act.ref;
         m_landingDeleteName = act.name;

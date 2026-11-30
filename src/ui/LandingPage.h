@@ -33,7 +33,9 @@ public:
                             ExportStep, ExportStl, OpenSettings, OpenHelp,
                             ImportParts, DeleteEntry, Exit, SwitchTab,
                             // Right-click menu on an open project (#192); `tab` is its index.
-                            TabSave, TabSaveAs, TabClose };
+                            TabSave, TabSaveAs, TabClose,
+                            // Right-click on a recent project: drop it from the list, file untouched (#217).
+                            RemoveEntry };
     struct Action {
         ActionType type = ActionType::None;
         std::string ref, name;   // OpenEntry / ExportStep / ExportStl / DeleteEntry
