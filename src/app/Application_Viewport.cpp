@@ -6766,6 +6766,13 @@ void Application::renderViewport() {
                                         changed = true; break;
                                     }
                             }
+                            // One point carried onto another by the gizmo joins it, as it does
+                            // when the point is dragged directly - otherwise the corner looks
+                            // closed but is two points the contour builder never joins (#213).
+                            if (changed && m_sketchGizmoOriginals.size() == 1 &&
+                                m_activeSketch->mergePointIfCoincident(
+                                    m_sketchGizmoOriginals.begin()->first) >= 0 && m_sketchSolver)
+                                m_sketchSolver->solve(*m_activeSketch);
                             if (changed) {
                                 auto after = std::make_shared<Sketch>(*m_activeSketch);
                                 auto op = std::make_unique<SketchEditOp>(

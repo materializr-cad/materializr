@@ -214,3 +214,28 @@ TEST(SketchMergePoints, LinesThatEndUpDoubledAreOneLine) {
     ASSERT_TRUE(sk.mergePointInto(b2, b));
     EXPECT_EQ(sk.getLines().size(), 1u);
 }
+
+// The drag form (#213): a point moved onto another by ANY route - the select-drag or the move
+// gizmo - is joined into it, and the corner then closes the contour.
+TEST(SketchJoinLines, APointLetGoOnAnotherJoinsIt) {
+    Sketch sk;
+    const int a = sk.addPoint({-10, -10}), b = sk.addPoint({-10, 0}),
+              c = sk.addPoint({0, 0}),     d = sk.addPoint({0, -10}), e = sk.addPoint({-8, -10});
+    sk.addLine(a, b); sk.addLine(b, c); sk.addLine(c, d); sk.addLine(d, e);
+
+    sk.movePoint(e, {-10, -10});                 // the stray end carried onto the start
+    EXPECT_EQ(sk.mergePointIfCoincident(e), a);
+    EXPECT_EQ(sk.getPoint(e), nullptr);
+    ASSERT_EQ(sk.getLines().size(), 4u);
+    EXPECT_EQ(sk.getLines().back().endPointId, a) << "the last line now ends on the start corner";
+}
+
+TEST(SketchJoinLines, APointNotQuiteOnAnotherIsLeftAlone) {
+    Sketch sk;
+    const int a = sk.addPoint({0, 0}), b = sk.addPoint({0.05f, 0});
+    sk.addLine(a, sk.addPoint({5, 5}));
+    sk.addLine(b, sk.addPoint({5, -5}));
+    EXPECT_EQ(sk.mergePointIfCoincident(b), -1);
+    EXPECT_NE(sk.getPoint(b), nullptr);
+    EXPECT_EQ(sk.mergePointIfCoincident(999), -1);
+}

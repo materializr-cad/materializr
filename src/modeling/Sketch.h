@@ -253,6 +253,12 @@ public:
     // unknown. Constraints that tied the two to each other go with the merge, as do
     // lines it leaves doubled up.
     bool mergePointInto(int dropId, int keepId);
+    // The drag form of the above: if `pointId` now sits on (within `tol`) another point,
+    // join it into the nearest one. Returns the kept point's id, or -1 when nothing was
+    // joined (no point there, or mergePointInto refused). Both ways a point can be moved by
+    // hand - the select-drag and the move gizmo - end with this, so a corner let go on
+    // another reads as one corner whichever way it was moved (#203, #213).
+    int mergePointIfCoincident(int pointId, float tol = 1e-3f);
 
     // CONSTRUCTION GEOMETRY: reference lines, circles, arcs and splines that
     // help you draw but are not part of the shape. The contract is that they

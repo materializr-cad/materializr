@@ -1073,6 +1073,20 @@ bool Sketch::mergePointInto(int dropId, int keepId) {
     return true;
 }
 
+int Sketch::mergePointIfCoincident(int pointId, float tol) {
+    const SketchPoint* d = getPoint(pointId);
+    if (!d) return -1;
+    int target = -1;
+    float best = tol;
+    for (const auto& p : m_points) {
+        if (p.id == pointId) continue;
+        const float dist = glm::length(p.pos - d->pos);
+        if (dist <= best) { best = dist; target = p.id; }
+    }
+    if (target < 0 || !mergePointInto(pointId, target)) return -1;
+    return target;
+}
+
 bool Sketch::joinLinesAt(int pointId, int* newLineId) {
     if (!isRoundableCorner(pointId)) return false;
 
