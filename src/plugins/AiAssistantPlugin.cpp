@@ -6,8 +6,10 @@
 #include "../io/Settings.h"
 #include "../i18n.h"
 #include "../ui/LengthField.h"
+#include "../ui/ToolDialog.h"
 
 #include <imgui.h>
+#include <cfloat>
 #include <memory>
 
 namespace {
@@ -72,7 +74,20 @@ void renderOverlay(materializr::PluginContext& ctx) {
     session.poll(ctx);
 
     if (!g_overlayOpen) return;
-    if (!ImGui::Begin(materializr::tr("AI Assistant###AI Assistant"), &g_overlayOpen)) { ImGui::End(); return; }
+    // Opens where the last tool dialog was left, framed like every other tool dialog
+    // (title bar in Classic, grip + heading + close in Modern / im-touch) - #196. It is a
+    // chat, so unlike the others it keeps a size the user can drag, remembered while the
+    // app runs; its position is the shared spot, not an imgui.ini entry.
+    static ImVec2 s_size(0.0f, 0.0f);
+    if (s_size.x <= 0.0f) s_size = materializr::uiSz(380, 460);
+    materializr::toolDialogPlace(materializr::uiScale());
+    ImGui::SetNextWindowSize(s_size, ImGuiCond_Appearing);
+    ImGui::SetNextWindowSizeConstraints(materializr::uiSz(260, 220), ImVec2(FLT_MAX, FLT_MAX));
+    const bool visible = materializr::toolDialogBegin("AI Assistant###AI Assistant", &g_overlayOpen,
+                                                      ImGuiWindowFlags_NoSavedSettings);
+    materializr::toolDialogRemember(materializr::uiScale());
+    if (!visible) { ImGui::End(); return; }
+    s_size = ImGui::GetWindowSize();
 
     // Disabled while busy: clearing out from under an in-flight turn would
     // let that turn's result land right after the clear and silently
@@ -142,8 +157,10 @@ void renderOverlay(materializr::PluginContext& ctx) {
     ImGui::EndChild();
 
     if (!hasApiKeyConfigured(ai)) {
+        ImGui::PushTextWrapPos(0.0f);   // the dialog is narrow and resizable: wrap, don't clip
         ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.2f, 1.0f),
                            "%s", materializr::tr("Set up your API key in Settings -> AI Assistant."));
+        ImGui::PopTextWrapPos();
     } else {
         const bool busy = session.isBusy();
         ImGui::BeginDisabled(busy);
