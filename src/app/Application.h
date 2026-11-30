@@ -371,6 +371,8 @@ private:
     void renderUpdatePopup();
     void renderRotatePanel();
     void renderMovePanel();
+    void renderMoveFields(bool embedded);
+    void endMoveSession();
     void renderScalePanel();
     void handleToolAction(int action);
     void handleShortcuts();

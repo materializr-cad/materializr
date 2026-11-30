@@ -1123,10 +1123,12 @@ void Application::renderRotatePanel() {
         endSession();
         return;
     }
-    if (isPlane && !m_planeGizmoArmed && !m_planeOpActive) {   // see renderMovePanel
+    if (isPlane && !m_planeGizmoArmed) {   // see renderMovePanel
         endSession();
         return;
     }
+    // The Construction Plane dialog has its own "Rotate by" fields (#196).
+    if (m_planeOpActive) return;
 
     // An Apply has fully drained once the queue is empty and the gizmo commit is
     // done; whatever it pushed onto history becomes one Revert step.
@@ -1227,32 +1229,28 @@ void Application::renderRotatePanel() {
 // (history, link detaching and sketch handling match a mouse drag, minus grid
 // snapping). Undo reverts the last Apply while it is still the latest step.
 // Standalone sketches keep their own panel (renderSketchMovePanel).
+void Application::endMoveSession() {
+    for (int i = 0; i < 3; ++i) m_multiMove[i] = m_multiMoveApplied[i] = 0.0f;
+    m_moveSteps.clear();
+    m_movePending = false;
+}
+
 void Application::renderMovePanel() {
-    auto endSession = [&] {
-        for (int i = 0; i < 3; ++i) m_multiMove[i] = m_multiMoveApplied[i] = 0.0f;
-        m_moveSteps.clear();
-        m_movePending = false;
-    };
     const bool isPlane = m_selection && m_selection->primaryType() == SelectionType::Plane;
+    // While the Construction Plane tool is open its own dialog carries these fields
+    // (renderConstructionPlanePanel), so there is no second window to overlap the
+    // ViewCube or outlive a cancel (#196). The session is left alone: it is the
+    // same one, and ends the first frame the panel is wanted again and is not.
+    if (m_planeOpActive) return;
     // A plane's gizmo exists only once Move is chosen (m_planeGizmoArmed), and the
     // typed Apply is carried out THROUGH that gizmo. Showing the panel for a merely
     // selected plane gave a field whose Apply did nothing and then stayed disabled.
     if (m_inSketchMode || !m_gizmo || m_gizmo->getMode() != GizmoMode::Translate ||
         m_selection->navigationOnly() ||
-        (isPlane && !m_planeGizmoArmed && !m_planeOpActive) ||
+        (isPlane && !m_planeGizmoArmed) ||
         !(m_selection->hasSelectedBodies() || isPlane)) {
-        endSession();
+        endMoveSession();
         return;
-    }
-
-    if (m_movePending && m_typedMoveQueue.empty() && !m_gizmoDragging) {
-        m_movePending = false;
-        const int after = m_history->currentStep();
-        if (after > m_movePendingBefore) {
-            TypedRotateStep st{m_movePendingBefore, after, {0, 0, 0}};
-            for (int i = 0; i < 3; ++i) st.delta[i] = m_movePendingDelta[i];
-            m_moveSteps.push_back(st);
-        }
     }
 
     materializr::toolDialogPlace(uiScale());
@@ -1264,7 +1262,25 @@ void Application::renderMovePanel() {
 
     ImGui::TextColored(materializr::accentText(), "%s", materializr::tr("Move"));
     ImGui::Separator();
+    renderMoveFields(/*embedded=*/false);
+    ImGui::End();
+}
 
+// The typed-move fields with their Apply / Undo (and, in the standalone panel, Close).
+// `embedded` is the Construction Plane dialog, which has its own way to close.
+void Application::renderMoveFields(bool embedded) {
+    // Its own ID scope: embedded in the Construction Plane dialog, whose own "Apply"
+    // button would otherwise share this one's ID.
+    ImGui::PushID("moveFields");
+    if (m_movePending && m_typedMoveQueue.empty() && !m_gizmoDragging) {
+        m_movePending = false;
+        const int after = m_history->currentStep();
+        if (after > m_movePendingBefore) {
+            TypedRotateStep st{m_movePendingBefore, after, {0, 0, 0}};
+            for (int i = 0; i < 3; ++i) st.delta[i] = m_movePendingDelta[i];
+            m_moveSteps.push_back(st);
+        }
+    }
     // User axes (Z up): user X = world X, user Y = world Z, user Z = world Y.
     const char* axisLabels[3] = {"X", "Y", "Z"};
     const ImVec4 axisColors[3] = {
@@ -1319,12 +1335,14 @@ void Application::renderMovePanel() {
         m_wakeFrames = std::max(m_wakeFrames, 5);
     }
     ImGui::EndDisabled();
-    ImGui::SameLine();
-    if (ImGui::Button(materializr::tr("Close"), materializr::uiSz(70, 0))) {
-        endSession();
-        m_selection->setNavigationOnly(true);   // hide the gizmo, keep the selection
+    if (!embedded) {
+        ImGui::SameLine();
+        if (ImGui::Button(materializr::tr("Close"), materializr::uiSz(70, 0))) {
+            endMoveSession();
+            m_selection->setNavigationOnly(true);   // hide the gizmo, keep the selection
+        }
     }
-    ImGui::End();
+    ImGui::PopID();
 }
 
 void Application::renderScalePanel() {
@@ -3962,6 +3980,13 @@ void Application::renderConstructionPlanePanel() {
         if (!materializr::touchMode()) {
             ImGui::SameLine();
             ImGui::TextDisabled("%s", materializr::tr("(W / E)"));
+        }
+        // Typed move, in this dialog rather than a second window (#196).
+        if (gm != GizmoMode::Rotate && !m_selection->navigationOnly() &&
+            m_selection->primaryType() == SelectionType::Plane) {
+            ImGui::Spacing();
+            ImGui::TextColored(materializr::accentText(), "%s", materializr::tr("Move by"));
+            renderMoveFields(/*embedded=*/true);
         }
     }
 

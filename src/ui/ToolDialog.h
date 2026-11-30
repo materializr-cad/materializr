@@ -3,12 +3,14 @@
 #include <imgui_internal.h>   // GImGui->MovingWindow: "the user is dragging THIS window"
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <vector>
 #include <string>
 #include "ui/OpDialogGrip.h"
 #include "ui/ToolDialogSpot.h"
 #include "ui/UiTheme.h"
 #include "ui_scale.h"
+#include "i18n.h"
 
 namespace materializr {
 
@@ -94,7 +96,14 @@ inline bool toolDialogBegin(const char* name, bool* open, ImGuiWindowFlags flags
     ImGui::SetNextWindowScroll(ImVec2(0.0f, -1.0f));
     const bool hidden = name[0] == '#' && name[1] == '#';
     if (!toolDialogHost().grip) {
+        // The title bar is the one place a dialog's name is shown in Classic, so it is
+        // translated here for every tool at once; the untranslated name stays the window's
+        // identity ("###"), so nothing that is keyed on it moves. tr() leaves a name it has
+        // no row for as it is, and one that is already translated (the caller ran tr()).
         std::string id(name);
+        if (!hidden)
+            id = std::strstr(name, "##") ? std::string(tr(name))
+                                         : std::string(tr(name)) + "###" + name;
         if (hidden && classicTitle) id = std::string(classicTitle) + "###" + (name + 2);
         flags = (flags & ~ImGuiWindowFlags_NoTitleBar) | ImGuiWindowFlags_NoCollapse;
         return ImGui::Begin(id.c_str(), open, flags);
@@ -103,7 +112,7 @@ inline bool toolDialogBegin(const char* name, bool* open, ImGuiWindowFlags flags
     const float s = uiScale();
     opDialogDragGrip(s);
     if (!hidden) {
-        std::string title(name);
+        std::string title(tr(name));
         const size_t hh = title.find("###");
         if (hh != std::string::npos) title.erase(hh);
         ImGui::TextColored(accentText(), "%s", title.c_str());

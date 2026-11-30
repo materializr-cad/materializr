@@ -885,6 +885,7 @@ inline const TrEntry kZhTwCatalogue[] = {
     { "Rotate +1°", "旋轉 +1°" },
     { "Rotate -1°", "旋轉 -1°" },
     { "Rotate by", "旋轉量" },
+    { "Move by", "移動距離" },
     { "Rotate to the orientation that needs the fewest PDF pages.", "旋轉到所需 PDF 頁數最少的方向。" },
     { "Rotation axis", "旋轉軸" },
     { "Roughness", "粗糙度" },

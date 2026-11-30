@@ -876,6 +876,7 @@
  "Rotate +1°": "旋转 +1°",
  "Rotate -1°": "旋转 -1°",
  "Rotate by": "旋转量",
+ "Move by": "移动距离",
  "Rotate to the orientation that needs the fewest PDF pages.": "旋转到所需 PDF 页数最少的方向。",
  "Rotation axis": "旋转轴",
  "Roughness": "粗糙度",
