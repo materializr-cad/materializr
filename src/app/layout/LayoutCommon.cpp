@@ -919,4 +919,28 @@ void Application::renderRailDrawOriginPopup(bool isRect, bool wasActive, bool cl
     }
 }
 
+void Application::renderRailFilletChamferMenu(bool isChamfer, bool clicked, bool inMenuZone) {
+    // Same selection behaviour as Classic's two buttons: both end in the Fillet / Chamfer
+    // case of handleToolAction, which takes the rim of the picked face(s).
+    static const char* kPopup = "##railFilletChamfer";
+    if (clicked) {
+        if (inMenuZone) ImGui::OpenPopup(kPopup);
+        else handleToolAction(static_cast<int>(isChamfer ? ToolAction::Chamfer
+                                                         : ToolAction::Fillet));
+    }
+    if (ImGui::BeginPopup(kPopup)) {
+        if (ImGui::MenuItem(materializr::tr("Fillet"), nullptr, !isChamfer)) {
+            m_filletChamferIsChamfer = false;
+            handleToolAction(static_cast<int>(ToolAction::Fillet));
+            ImGui::CloseCurrentPopup();
+        }
+        if (ImGui::MenuItem(materializr::tr("Chamfer"), nullptr, isChamfer)) {
+            m_filletChamferIsChamfer = true;
+            handleToolAction(static_cast<int>(ToolAction::Chamfer));
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndPopup();
+    }
+}
+
 } // namespace materializr

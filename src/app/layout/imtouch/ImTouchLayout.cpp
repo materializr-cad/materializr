@@ -798,7 +798,7 @@ void Application::renderImTouchLayout() {
     if (ImGui::Begin("##LiteToolBar", nullptr,
                      kFloat & ~ImGuiWindowFlags_NoScrollbar)) {
         if (m_toolbar) {
-            const auto tools = m_toolbar->railTools();
+            const auto tools = m_toolbar->railToolsForRail(m_filletChamferIsChamfer);
             // Fire one catalogue entry; `inPopup` closes the hosting group
             // popup after one-shot actions (the inference cycle stays open so
             // repeated taps can walk the levels, and Polygon opens its own
@@ -812,6 +812,10 @@ void Application::renderImTouchLayout() {
                     }
                 } else if (tool.action == ToolAction::Polygon) {
                     renderRailPolygonSidesPopup(clicked);
+                } else if (tool.menu && (tool.action == ToolAction::Fillet ||
+                                         tool.action == ToolAction::Chamfer)) {
+                    renderRailFilletChamferMenu(tool.action == ToolAction::Chamfer,
+                                                clicked, inMenuZone);
                 } else if (tool.action == ToolAction::Rectangle ||
                            tool.action == ToolAction::Circle) {
                     renderRailDrawOriginPopup(tool.action == ToolAction::Rectangle,
@@ -884,7 +888,7 @@ void Application::renderImTouchLayout() {
             std::set<std::string> seenKeys;
             auto queueFlat = [&](const Toolbar::RailTool& t) {
                 std::string k = std::string(t.pluginIndex >= 0 ? "p:" : "a:") +
-                                (t.label ? t.label : "");
+                                (t.orderKey ? t.orderKey : t.label ? t.label : "");
                 for (int n = 2; !seenKeys.insert(k).second; ++n)
                     k = k.substr(0, k.find('#')) + "#" + std::to_string(n);
                 const Toolbar::RailTool* tp = &t;

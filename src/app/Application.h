@@ -330,6 +330,10 @@ private:
     // while it is already active opens a Corner/Center (or Center/2-Point)
     // menu. `wasActive` is the rail entry's active flag from BEFORE the tap.
     void renderRailDrawOriginPopup(bool isRect, bool wasActive, bool clicked, bool inMenuZone = false);
+    // Fillet / Chamfer on a face selection are one split button in the rails: a tap on the
+    // body runs whichever was used last, a tap on the corner wedge opens the choice.
+    void renderRailFilletChamferMenu(bool isChamfer, bool clicked, bool inMenuZone);
+    bool m_filletChamferIsChamfer = false;
     void renderTouchOverflowPopup(); // shared logo-button menu popup (modern + im-touch)
     // Undo/redo with the sketch-edit cascade (shared by the Edit menu, the
     // touch shell's top bar, and nothing else - the Ctrl+Z shortcut has its

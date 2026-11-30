@@ -85,8 +85,15 @@ public:
         const char* tip = nullptr;    // hover tooltip (im-touch shell)
         int         pluginIndex = -1; // >= 0: plugin contribution, not a ToolAction
         bool        menu = false;     // opens a menu on a second press: draw a corner wedge
+        // The key the user's saved rail order files this button under, when it must not
+        // follow the label (the Fillet / Chamfer split button changes its label).
+        const char* orderKey = nullptr;
     };
     std::vector<RailTool> railTools() const;
+    // The rails' view of railTools(): on a face selection Fillet and Chamfer are ONE split
+    // button (the layouts draw the wedge and the menu), showing whichever was used last.
+    // Classic keeps both buttons and reads railTools() directly.
+    std::vector<RailTool> railToolsForRail(bool chamferLast) const;
     // Which selection context railTools() is serving right now - the same
     // dispatch, as a stable string ("sketch", "none", "body"...). The rails key
     // the user's saved tool order on it (ui/RailOrder.h).

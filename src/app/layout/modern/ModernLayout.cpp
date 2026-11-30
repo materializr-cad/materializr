@@ -518,7 +518,7 @@ void Application::renderModernLayout() {
             };
 
             if (m_toolbar) {
-                const auto rail = m_toolbar->railTools();
+                const auto rail = m_toolbar->railToolsForRail(m_filletChamferIsChamfer);
                 // Fewer rail buttons = less scrolling (the point of this on a
                 // 1080 desktop / a tablet). Two collapses, MODERN ONLY (classic
                 // keeps its palette; im-touch mirrors these two):
@@ -610,7 +610,7 @@ void Application::renderModernLayout() {
                             continue;
                         }
                         std::string k = std::string(t.pluginIndex >= 0 ? "p:" : "a:") +
-                                        (t.label ? t.label : "");
+                                        (t.orderKey ? t.orderKey : t.label ? t.label : "");
                         for (int n = 2; !seen.insert(k).second; ++n)
                             k = k.substr(0, k.find('#')) + "#" + std::to_string(n);
                         entries.push_back({ k, 0, &t });
@@ -684,6 +684,10 @@ void Application::renderModernLayout() {
                         if (clicked) m_toolbar->fireRailPlugin(tool.pluginIndex);
                     } else if (tool.action == ToolAction::Polygon)
                         renderRailPolygonSidesPopup(clicked);
+                    else if (tool.menu && (tool.action == ToolAction::Fillet ||
+                                           tool.action == ToolAction::Chamfer))
+                        renderRailFilletChamferMenu(tool.action == ToolAction::Chamfer,
+                                                    clicked, inZone);
                     else if (tool.action == ToolAction::Rectangle ||
                              tool.action == ToolAction::Circle)
                         renderRailDrawOriginPopup(tool.action == ToolAction::Rectangle,

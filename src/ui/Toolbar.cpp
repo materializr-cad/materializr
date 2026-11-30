@@ -1,5 +1,6 @@
 #include "UiTheme.h"
 #include "Toolbar.h"
+#include <cstring>
 #include "TouchIcons.h"
 #include "TouchWidgets.h"
 #include "TouchTheme.h"
@@ -209,6 +210,24 @@ const char* Toolbar::contextKey() const {
     if (m_selection->hasSelectedBodies()) return "body";
     if (m_selection->hasSelectedEdges()) return "edge";
     return "none";
+}
+
+std::vector<Toolbar::RailTool> Toolbar::railToolsForRail(bool chamferLast) const {
+    std::vector<RailTool> t = railTools();
+    if (std::strcmp(contextKey(), "face") != 0) return t;
+    int fi = -1, ci = -1;
+    for (int i = 0; i < static_cast<int>(t.size()); ++i) {
+        if (t[i].pluginIndex >= 0) continue;
+        if (t[i].action == ToolAction::Fillet)  fi = i;
+        if (t[i].action == ToolAction::Chamfer) ci = i;
+    }
+    if (fi < 0 || ci < 0) return t;
+    RailTool merged = chamferLast ? t[ci] : t[fi];
+    merged.menu = true;
+    merged.orderKey = "Fillet";
+    t[fi] = merged;
+    t.erase(t.begin() + ci);
+    return t;
 }
 
 // THE tool catalogue: which tools the current selection context offers.
