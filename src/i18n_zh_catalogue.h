@@ -380,6 +380,7 @@ inline const TrEntry kZhCatalogue[] = {
     { "Add Constraint", "添加约束" },
     { "Add Custom Material", "添加自定义材料" },
     { "Add Plane...", "添加平面…" },
+    { "Add Plane", "添加平面" },
     { "Add one by right-clicking a sketch element in sketch-edit mode and picking \"Add Constraint\".", "在草图编辑模式下右键点击草图元素，选择“添加约束”即可添加。" },
     { "Align", "对齐" },
     { "Also switches numeric fields between the in-app number pad and the system keyboard.", "同时切换数值输入使用应用内数字键盘还是系统键盘。" },

@@ -561,6 +561,7 @@ void Application::renderModernLayout() {
                         case ToolAction::SketchSvg:
                         case ToolAction::SketchAirfoil:        return 3;
                         case ToolAction::MergeFaces:
+                        case ToolAction::AddPlane:
                         case ToolAction::RemoveFace:           return 4;
                         default: return 0;
                     }

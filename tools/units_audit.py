@@ -38,6 +38,7 @@ OVERRIDE = [
     # so the tool reports them as settled rather than guessing - every row it
     # cannot classify should be a decision someone made, not a silence.
     ("src/app/FaceOpControllers.cpp", "sclAStep", "percent"),
+    ("src/app/FaceOpControllers.cpp", "inputNumber(id, &t, 0.0f, 0.0f", "percent"),   # Scale Face's typed % (pctField)
     ("src/app/FaceOpControllers.cpp", "sclBStep", "percent"),
     ("src/app/FaceOpControllers.cpp", "twistStep", "angle"),
     ("src/app/Application_Viewport.cpp", "##bubbleDia", "CONVERTED"),   # commits via parseLength below

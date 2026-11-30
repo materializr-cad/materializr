@@ -940,6 +940,7 @@ void Application::renderImTouchLayout() {
                                t.action == ToolAction::Scale) {
                         transform.push_back(&t); continue;
                     } else if (t.action == ToolAction::MergeFaces ||
+                               t.action == ToolAction::AddPlane ||
                                t.action == ToolAction::RemoveFace) {
                         repair.push_back(&t); continue;
                     }

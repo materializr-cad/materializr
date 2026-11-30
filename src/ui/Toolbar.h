@@ -55,7 +55,10 @@ enum class ToolAction {
     // construction" for the tools. Appended for the same no-shift reason.
     SketchConstruction,
     // Sketch corner tool: round (fillet) or bevel (chamfer) a corner of two lines.
-    SketchCorner
+    SketchCorner,
+    // Construction plane from the selected face (the tool picks the mode from the
+    // selection: flat face -> parallel to it, cylinder -> tangent). Appended, no shift.
+    AddPlane
 };
 
 class Toolbar {

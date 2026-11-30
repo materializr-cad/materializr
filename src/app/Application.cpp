@@ -3350,6 +3350,11 @@ void Application::handleToolAction(int action) {
             break;
         }
 
+        case ToolAction::AddPlane: {
+            beginConstructionPlane();   // picks parallel-to-face / tangent from the selection
+            break;
+        }
+
         case ToolAction::MergeFaces: {
             auto trackBodies = trackBodyChanges(); // re-tessellate only what changes
             // The repair half of #81, for geometry that was ALREADY split when
@@ -6422,8 +6427,10 @@ std::vector<int> Application::bodiesCreatedFromSketch(int sketchId) const {
 // faces count as one patch, so an edge two selected faces share (the seam
 // between two halves of a split face) is inside the patch, not on its rim.
 // Seam and degenerate edges of a curved face are not real edges to round.
-// Replaces the face selection with the edge selection, which is what the
-// edge-op gesture reads (and what stays selected if it is cancelled).
+// The rim edges are ADDED to the face selection, not swapped for it: the edge-op gesture
+// reads the edges, while the face stays picked so the toolbar keeps showing the face's tools
+// (an edge-only selection flipped it to the edge toolbar mid-operation, #196). Both stay
+// selected if it is cancelled.
 bool Application::selectEdgesAroundSelectedFaces() {
     if (!m_selection || !m_document) return false;
     int bodyId = -1;
@@ -6456,7 +6463,6 @@ bool Application::selectEdgesAroundSelectedFaces() {
         rim.push_back(ee);
     }
     if (rim.empty()) return false;
-    m_selection->clear();
     for (const auto& ee : rim) m_selection->addToSelection(ee);
     return true;
 }

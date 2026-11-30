@@ -542,6 +542,12 @@ std::vector<Toolbar::RailTool> Toolbar::railTools() const {
                 "across a flat face that an imported STEP part arrives with - "
                 "they also confuse Unfold and sketch-on-face. Refuses if the "
                 "faces aren't really one surface.");
+        // A construction plane from the picked face: parallel to a flat one, tangent to a
+        // cylinder (the plane tool's dialog offers the other cylinder modes). One face only -
+        // two flat faces are the Midplane case, which the Plane menu already covers.
+        if (m_selection->selectedFaceCount() == 1 && (m_selFacePlanar || m_canEditDiameter))
+            add(MZ_ICON_PLANE, "Add Plane", ToolAction::AddPlane, false,
+                "Create a construction plane derived from the current selection.");
         add(MZ_ICON_UNFOLD, "Unfold", ToolAction::Unfold, false,
             "Flatten the selected faces into a 2D cut pattern (SVG / tiled PDF).");
         {
@@ -711,6 +717,9 @@ void Toolbar::renderAddPlaneMenu() {
                         haveCyl = true;
                 }
             } else if (e.type == SelectionType::Edge) {
+                // Edges that ride along with a face pick (Fillet / Chamfer add the face's rim
+                // to the selection) are not an edge the user chose to derive from.
+                if (m_selection->hasSelectedFaces()) continue;
                 BRepAdaptor_Curve ad(TopoDS::Edge(e.shape));
                 if (ad.GetType() == GeomAbs_Line) straightEdge = true;
             }
@@ -760,6 +769,9 @@ void Toolbar::renderAddAxisMenu() {
                         haveCyl = true;
                 }
             } else if (e.type == SelectionType::Edge) {
+                // Edges that ride along with a face pick (Fillet / Chamfer add the face's rim
+                // to the selection) are not an edge the user chose to derive from.
+                if (m_selection->hasSelectedFaces()) continue;
                 BRepAdaptor_Curve ad(TopoDS::Edge(e.shape));
                 if (ad.GetType() == GeomAbs_Line) straightEdge = true;
             }
@@ -1193,7 +1205,10 @@ ToolAction Toolbar::renderFaceTools() {
     // is wrong right again - and mostly wanted on imported parts, so they belong
     // together. Each still appears only when the selection can use it: that gate
     // is catalogOffers(), i.e. the same catalogue the rails read.
-    if (catalogOffers(ToolAction::RemoveFace) || catalogOffers(ToolAction::MergeFaces)) {
+    // Classic keeps its Plane menu for a cylinder (tangent / perpendicular / longitudinal),
+    // so the plain button is the flat face's alone.
+    const bool addPlaneBtn = m_selFacePlanar && catalogOffers(ToolAction::AddPlane);
+    if (catalogOffers(ToolAction::RemoveFace) || catalogOffers(ToolAction::MergeFaces) || addPlaneBtn) {
         ImGui::Separator();
         ImGui::TextColored(materializr::accentText(), "%s", materializr::tr("Repair"));
         ImGui::Separator();
@@ -1206,13 +1221,16 @@ ToolAction Toolbar::renderFaceTools() {
             "STEP parts arrive with flat surfaces split into pieces - the seam "
             "lines across an otherwise flat face, which also confuse Unfold and "
             "sketch-on-face.");
+        if (addPlaneBtn)
+            btn(ToolAction::AddPlane, "Add Plane",
+                "Create a construction plane derived from the current selection.");
     }
 
     if (action == ToolAction::None)
         action = renderCatalogRemainder({
             ToolAction::SketchOnFace, ToolAction::PushPull, ToolAction::ExtrudeSketch,
             ToolAction::Shell, ToolAction::ScaleFace, ToolAction::Taper,
-            ToolAction::RemoveFace, ToolAction::MergeFaces,
+            ToolAction::RemoveFace, ToolAction::MergeFaces, ToolAction::AddPlane,
             ToolAction::Fillet, ToolAction::Chamfer,
             ToolAction::ProjectSketch, ToolAction::EditDiameter,
             ToolAction::Thread, ToolAction::Unfold, ToolAction::EditFilletChamfer,

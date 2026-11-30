@@ -7,11 +7,11 @@ classifier is heuristic; rows it cannot decide are pinned in the script's OVERRI
 
 ## Controls by dimension
 
-- CONVERTED: 163
+- CONVERTED: 164
 - absolute-mm: 2
 - angle: 42
 - count: 1
-- percent: 19
+- percent: 20
 - px/ui: 5
 - ratio: 7
 - seconds: 5
@@ -149,12 +149,14 @@ classifier is heuristic; rows it cannot decide are pinned in the script's OVERRI
 | angle | src/app/FaceOpControllers.cpp | `touchui::amountField("taperAmt", nullptr, &m_angle, "deg", 1,` |
 | CONVERTED | src/app/FaceOpControllers.cpp | `if (materializr::lengthStepperRow("projDepthStep", &m_depth,` |
 | CONVERTED | src/app/FaceOpControllers.cpp | `materializr::amountLengthField("projAmt", nullptr, &m_depth, /*allowSign=*/false, 0.1f, 10.0f))` |
+| percent | src/app/FaceOpControllers.cpp | `bool edited = materializr::inputNumber(id, &t, 0.0f, 0.0f, "%.0f",` |
 | percent | src/app/FaceOpControllers.cpp | `if (materializr::stepperRow("scaleStep", &m_pctU,` |
 | percent | src/app/FaceOpControllers.cpp | `touchui::amountField("scaleAmt", nullptr, &m_pctU, "%", 0,` |
 | percent | src/app/FaceOpControllers.cpp | `if (materializr::stepperRow("scaleUStep", &m_pctU,` |
 | percent | src/app/FaceOpControllers.cpp | `touchui::amountField("scaleUAmt", nullptr, &m_pctU, "%", 0,` |
 | percent | src/app/FaceOpControllers.cpp | `if (materializr::stepperRow("scaleVStep", &m_pctV,` |
 | percent | src/app/FaceOpControllers.cpp | `touchui::amountField("scaleVAmt", nullptr, &m_pctV, "%", 0,` |
+| CONVERTED | src/app/FaceOpControllers.cpp | `const materializr::LengthEdit e = materializr::lengthField("##lenFld", &t);` |
 | CONVERTED | src/app/FaceOpControllers.cpp | `if (materializr::lengthStepperRow("lenStep", &m_len,` |
 | CONVERTED | src/app/FaceOpControllers.cpp | `materializr::amountLengthField("lenAmt", nullptr, &m_len, /*allowSign=*/false, 0.5f, std::max(m_lenMax, 1.0f))` |
 | CONVERTED | src/app/FaceOpControllers.cpp | `if (materializr::amountLengthField("rcylAmt", nullptr, &v, /*allowSign=*/false)) {` |

@@ -946,12 +946,40 @@ void ScaleFaceController::panelBody(const IopContext& ctx, bool& changed) {
         ImGui::PopTextWrapPos();
     }
 
+    // A typed percentage. Numeric only (ImGui drops anything else, the touch pad has no
+    // letters), and held to the range the arrows and steppers allow: a value outside it is
+    // not previewed while it is being typed ("1" on the way to "150" must not snap to 5),
+    // and is pulled into range when the field is left. im-touch has its own amount wells
+    // (cornerCommitUi) and keeps those.
+    auto pctField = [&](const char* id, float& v) {
+        float t = v;
+        ImGui::SetNextItemWidth(materializr::uiW(90.0f));
+        bool edited = materializr::inputNumber(id, &t, 0.0f, 0.0f, "%.0f",
+                                               ImGuiInputTextFlags_CharsDecimal);
+        const float lo = 5.0f, hi = maxPct();
+        bool ch = false;
+        if (edited && t >= lo && t <= hi && t != v) { v = t; ch = true; }
+        if (ImGui::IsItemDeactivatedAfterEdit()) {
+            const float c = std::min(hi, std::max(lo, t));
+            if (c != v) { v = c; ch = true; }
+        }
+        ImGui::SameLine();
+        ImGui::TextUnformatted("%");
+        return ch;
+    };
+
     if (ImGui::Checkbox(materializr::tr("Uniform"), &m_uniform) && m_uniform) {
         m_pctV = m_pctU;
         changed = true;
     }
     if (m_uniform) {
-        ImGui::TextDisabled(materializr::tr("Scale: %.0f %%"), m_pctU);
+        if (ctx.cornerCommitUi) {
+            ImGui::TextDisabled(materializr::tr("Scale: %.0f %%"), m_pctU);
+        } else {
+            ImGui::TextUnformatted(materializr::tr("Scale"));
+            ImGui::SameLine();
+            if (pctField("##scaleFld", m_pctU)) { m_pctV = m_pctU; changed = true; }
+        }
         if (materializr::stepperRow("scaleStep", &m_pctU,
                                     /*allowNegative=*/true, 5.0f, maxPct(),
                                     /*zeroValue=*/100.0f)) {
@@ -972,7 +1000,9 @@ void ScaleFaceController::panelBody(const IopContext& ctx, bool& changed) {
         const ImVec4 redCol (0.92f, 0.35f, 0.35f, 1.0f); // matches the red arrow
         const ImVec4 blueCol(0.35f, 0.59f, 0.92f, 1.0f); // matches the blue arrow
         ImGui::TextColored(redCol, "%s", materializr::tr("Red line"));
-        ImGui::SameLine(); ImGui::TextDisabled("%.0f %%", m_pctU);
+        ImGui::SameLine();
+        if (ctx.cornerCommitUi) ImGui::TextDisabled("%.0f %%", m_pctU);
+        else if (pctField("##scaleUFld", m_pctU)) changed = true;
         if (materializr::stepperRow("scaleUStep", &m_pctU,
                                     /*allowNegative=*/true, 5.0f, maxPct(),
                                     /*zeroValue=*/100.0f))
@@ -982,7 +1012,9 @@ void ScaleFaceController::panelBody(const IopContext& ctx, bool& changed) {
                                  /*allowSign=*/false, 5.0f, maxPct()))
             changed = true;
         ImGui::TextColored(blueCol, "%s", materializr::tr("Blue line"));
-        ImGui::SameLine(); ImGui::TextDisabled("%.0f %%", m_pctV);
+        ImGui::SameLine();
+        if (ctx.cornerCommitUi) ImGui::TextDisabled("%.0f %%", m_pctV);
+        else if (pctField("##scaleVFld", m_pctV)) changed = true;
         if (materializr::stepperRow("scaleVStep", &m_pctV,
                                     /*allowNegative=*/true, 5.0f, maxPct(),
                                     /*zeroValue=*/100.0f))
@@ -993,7 +1025,23 @@ void ScaleFaceController::panelBody(const IopContext& ctx, bool& changed) {
             changed = true;
     }
     ImGui::TextDisabled("%s", materializr::tr("Or drag the two arrows on the face."));
-    ImGui::TextDisabled("%s", materializr::trFormat("Length: %s", materializr::fmtLength(m_len)).c_str());
+    if (ctx.cornerCommitUi) {
+        ImGui::TextDisabled("%s", materializr::trFormat("Length: %s", materializr::fmtLength(m_len)).c_str());
+    } else {
+        // Typed like the percentages: held between half a millimetre and the depth the face
+        // can be scaled over, applied when it is in range and pulled into it on leaving.
+        ImGui::TextUnformatted(materializr::trFormat("Length (%s)", materializr::unitSuffix()).c_str());
+        ImGui::SameLine();
+        float t = m_len;
+        ImGui::SetNextItemWidth(materializr::uiW(90.0f));
+        const materializr::LengthEdit e = materializr::lengthField("##lenFld", &t);
+        const float lo = 0.5f, hi = std::max(m_lenMax, 1.0f);
+        if (e.changed && t >= lo && t <= hi && t != m_len) { m_len = t; changed = true; }
+        if (ImGui::IsItemDeactivatedAfterEdit()) {
+            const float c = std::min(hi, std::max(lo, t));
+            if (c != m_len) { m_len = c; changed = true; }
+        }
+    }
     if (materializr::lengthStepperRow("lenStep", &m_len,
                                 /*allowNegative=*/true, 0.5f,
                                 std::max(m_lenMax, 1.0f))) {

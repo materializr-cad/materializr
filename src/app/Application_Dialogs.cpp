@@ -1388,7 +1388,7 @@ void Application::renderScalePanel() {
     }
 
     materializr::toolDialogPlace(uiScale());
-    ImGui::SetNextWindowSize(uiSz(230, 0));
+    ImGui::SetNextWindowSize(uiSz(280, 0));
     materializr::toolDialogBegin("##ScalePanel", nullptr,
         ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings |
         ImGuiWindowFlags_AlwaysAutoResize, materializr::tr("Scale"));
@@ -1484,7 +1484,7 @@ void Application::renderScalePanel() {
     }
 
     ImGui::Spacing();
-    if (ImGui::Button(materializr::tr("Apply"), materializr::uiSz(95, 0))) {
+    if (ImGui::Button(materializr::tr("Apply"), materializr::uiSz(86, 0))) {
         if (m_selection->hasSelectedBodies()) {
             int bodyId = m_selection->getSelection()[0].bodyId;
             float sx = 1.0f, sy = 1.0f, sz = 1.0f;       // per-WORLD-axis ratios
@@ -1569,9 +1569,19 @@ void Application::renderScalePanel() {
         }
     }
     ImGui::SameLine();
-    if (ImGui::Button(materializr::tr("Reset"), materializr::uiSz(95, 0))) {
+    if (ImGui::Button(materializr::tr("Reset"), materializr::uiSz(86, 0))) {
         m_scalePct[0] = m_scalePct[1] = m_scalePct[2] = 100.0f;
         for (int i = 0; i < 3; ++i) m_scaleMmEdit[i].focused = false;
+    }
+    // The other type-in panels (Move, Rotate) have a Close; this one had none, so the
+    // only way out of Scale was to pick another tool (#196). Back to Move with the
+    // gizmo hidden, selection kept - what Move's own Close does.
+    ImGui::SameLine();
+    if (ImGui::Button(materializr::tr("Close"), materializr::uiSz(86, 0))) {
+        m_scalePct[0] = m_scalePct[1] = m_scalePct[2] = 100.0f;
+        for (int i = 0; i < 3; ++i) m_scaleMmEdit[i].focused = false;
+        m_gizmo->setMode(GizmoMode::Translate);
+        m_selection->setNavigationOnly(true);
     }
     ImGui::End();
 }
