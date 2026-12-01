@@ -280,7 +280,7 @@ classifier is heuristic; rows it cannot decide are pinned in the script's OVERRI
 
 - CONVERTED: 1
 - allowed-by-hand: 93
-- comment: 328
+- comment: 329
 - diagnostic: 13
 - identifier/other: 14
 
@@ -442,6 +442,7 @@ classifier is heuristic; rows it cannot decide are pinned in the script's OVERRI
 | comment | src/app/Application_Viewport.cpp | `// the step (base 1 mm -> 10 mm) the drawn grid sat up to a full` |
 | comment | src/app/Application_Viewport.cpp | `// 1-mm lines are clutter that drowns the major (10-mm) lines.` |
 | comment | src/app/Application_Viewport.cpp | `// coarsen them pinned the trim/pick radius at its 10 mm cap the` |
+| comment | src/app/Application_Viewport.cpp | `// A distance too short to draw as a dimension line on screen (a 0.2 mm` |
 | comment | src/app/Application_Viewport.cpp | `// Push/pull STARTS at 0 mm (no change), and drawDim draws` |
 | comment | src/app/Application_Viewport.cpp | `// the analogue of the mm readout for moves. Uses the cached pivot` |
 | comment | src/app/Application_Viewport.cpp | `// format hid everything under 0.1 mm. (No <cstring> needed -` |

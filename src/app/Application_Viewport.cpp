@@ -1507,6 +1507,63 @@ void Application::renderViewport() {
                 }
             };
 
+            // A distance too short to draw as a dimension line on screen (a 0.2 mm
+            // extrude seen from afar): the two arrowheads of drawDim pile onto one
+            // another, the value pill sits on top of them, and below ~2 px nothing
+            // was drawn at all, so the direction was lost (#224). Draw a fixed-size
+            // arrow from the start point in the direction the distance points, and
+            // set the value off to the side on a leader line. Returns false when the
+            // span is long enough for drawDim to cope.
+            auto drawShortDim = [&](glm::vec3 aW, glm::vec3 nW, float dist, const char* label) -> bool {
+                const float s3 = uiScale();
+                ImVec2 sa, sb;
+                if (!toImg(aW, sa) || !toImg(aW + nW * dist, sb)) return false;
+                if (std::hypot(sb.x - sa.x, sb.y - sa.y) >= 90.0f * s3) return false;
+                // Direction on screen from a unit step along the normal, so it is
+                // still known when the span itself has shrunk to nothing.
+                ImVec2 su;
+                ImVec2 d(0.0f, -1.0f);
+                if (toImg(aW + nW * (dist < 0.0f ? -1.0f : 1.0f), su)) {
+                    ImVec2 t(su.x - sa.x, su.y - sa.y);
+                    const float L = std::hypot(t.x, t.y);
+                    if (L > 1e-3f) d = ImVec2(t.x / L, t.y / L);
+                }
+                const ImVec2 perp(-d.y, d.x);
+                const float len = 56.0f * s3, ah = 13.0f * s3;
+                const ImU32 col     = IM_COL32(255, 200, 60, 255);
+                const ImU32 outline = IM_COL32(20, 20, 28, 230);
+                const ImVec2 tip(sa.x + d.x * len, sa.y + d.y * len);
+                dl->AddLine(sa, tip, outline, 5.0f);
+                dl->AddLine(sa, tip, col, 3.0f);
+                const ImVec2 base(tip.x - d.x * ah, tip.y - d.y * ah);
+                const ImVec2 w1(base.x + perp.x * ah * 0.5f, base.y + perp.y * ah * 0.5f);
+                const ImVec2 w2(base.x - perp.x * ah * 0.5f, base.y - perp.y * ah * 0.5f);
+                dl->AddTriangleFilled(ImVec2(tip.x + d.x * 1.6f, tip.y + d.y * 1.6f),
+                                      ImVec2(base.x + perp.x * (ah * 0.5f + 1.6f), base.y + perp.y * (ah * 0.5f + 1.6f)),
+                                      ImVec2(base.x - perp.x * (ah * 0.5f + 1.6f), base.y - perp.y * (ah * 0.5f + 1.6f)),
+                                      outline);
+                dl->AddTriangleFilled(tip, w1, w2, col);
+                // Value pill beside the arrow's middle, joined to it by a leader.
+                const ImVec2 ts = ImGui::CalcTextSize(label);
+                const ImVec2 mid((sa.x + tip.x) * 0.5f, (sa.y + tip.y) * 0.5f);
+                const float gap = 46.0f * s3;
+                const ImVec2 c(mid.x + perp.x * gap, mid.y + perp.y * gap);
+                const ImVec2 tp(c.x - ts.x * 0.5f, c.y - ts.y * 0.5f);
+                const ImVec2 r0(tp.x - 4, tp.y - 3), r1(tp.x + ts.x + 4, tp.y + ts.y + 3);
+                // Leader ends where it meets the pill, not at its centre.
+                const float hw = ts.x * 0.5f + 4.0f, hh = ts.y * 0.5f + 3.0f;
+                const float k = std::min(std::abs(perp.x) > 1e-3f ? hw / std::abs(perp.x) : 1e9f,
+                                         std::abs(perp.y) > 1e-3f ? hh / std::abs(perp.y) : 1e9f);
+                const ImVec2 le(c.x - perp.x * k, c.y - perp.y * k);
+                dl->AddLine(mid, le, outline, 3.0f);
+                dl->AddLine(mid, le, col, 1.5f);
+                dl->AddCircleFilled(mid, 2.5f * s3, col);
+                dl->AddRectFilled(r0, r1, IM_COL32(20, 20, 28, 235), 3.0f);
+                dl->AddRect(r0, r1, col, 3.0f, 0, 1.5f);
+                materializr::drawTextSafe(dl, tp, col, label);
+                return true;
+            };
+
             // Revolve indicator - yellow arced arrow showing the rotation
             // axis + current angle while the Revolve popup is up. Now
             // CLICKABLE: press on the arc to grab it, drag tangentially to
@@ -1838,9 +1895,11 @@ void Application::renderViewport() {
             }
             if (m_extrudeCtl.active()) {
                 std::snprintf(dbuf, sizeof(dbuf), "%s", materializr::fmtLength(std::abs(m_extrudeCtl.distance())).c_str());
-                drawDim(m_extrudeCtl.origin(),
-                        m_extrudeCtl.origin() + m_extrudeCtl.normal() * m_extrudeCtl.distance(), dbuf,
-                        DimStyle::Bold);
+                if (!drawShortDim(m_extrudeCtl.origin(), m_extrudeCtl.normal(),
+                                  m_extrudeCtl.distance(), dbuf))
+                    drawDim(m_extrudeCtl.origin(),
+                            m_extrudeCtl.origin() + m_extrudeCtl.normal() * m_extrudeCtl.distance(), dbuf,
+                            DimStyle::Bold);
             } else if (m_ppCtl.active() && m_ppCtl.hasArrow()) {
                 // Arrow out of the face + signed-distance measurement.
                 // Push/pull STARTS at 0 mm (no change), and drawDim draws
@@ -1851,9 +1910,10 @@ void Application::renderViewport() {
                 // face centre along ±normal, in the Bold palette.
                 if (std::abs(m_ppCtl.distance()) > 0.05f) {
                     std::snprintf(dbuf, sizeof(dbuf), "%s", materializr::fmtLength(m_ppCtl.distance()).c_str());
-                    drawDim(m_ppCtl.origin(),
-                            m_ppCtl.origin() + m_ppCtl.normal() * m_ppCtl.distance(), dbuf,
-                            DimStyle::Bold);
+                    if (!drawShortDim(m_ppCtl.origin(), m_ppCtl.normal(), m_ppCtl.distance(), dbuf))
+                        drawDim(m_ppCtl.origin(),
+                                m_ppCtl.origin() + m_ppCtl.normal() * m_ppCtl.distance(), dbuf,
+                                DimStyle::Bold);
                 } else {
                     ImVec2 so, sn;
                     if (toImg(m_ppCtl.origin(), so) &&

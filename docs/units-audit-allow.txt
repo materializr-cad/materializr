@@ -157,6 +157,7 @@ src/app/Application_Viewport.cpp: // 0.05 mm-per-pixel, which felt sluggish zoom
 src/app/Application_Viewport.cpp: // the step (base 1 mm -> 10 mm) the drawn grid sat up to a full
 src/app/Application_Viewport.cpp: // 1-mm lines are clutter that drowns the major (10-mm) lines.
 src/app/Application_Viewport.cpp: // coarsen them pinned the trim/pick radius at its 10 mm cap the
+src/app/Application_Viewport.cpp: // A distance too short to draw as a dimension line on screen (a 0.2 mm
 src/app/Application_Viewport.cpp: // Push/pull STARTS at 0 mm (no change), and drawDim draws
 src/app/Application_Viewport.cpp: // the analogue of the mm readout for moves. Uses the cached pivot
 src/app/Application_Viewport.cpp: // format hid everything under 0.1 mm. (No <cstring> needed -
