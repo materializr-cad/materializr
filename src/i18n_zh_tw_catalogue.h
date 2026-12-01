@@ -75,6 +75,7 @@ inline const TrEntry kZhTwCatalogue[] = {
     { "Move Left", "左移" },
     { "Move Right", "右移" },
     { "Drag the ring to rotate the selection", "拖動圓環以旋轉所選對象" },
+    { "Drag the ring to rotate the mirror line", "拖動圓環以旋轉鏡像線" },
     { "Tabs", "標籤" },
     { "Import", "導入" },
     { "Export", "導出" },

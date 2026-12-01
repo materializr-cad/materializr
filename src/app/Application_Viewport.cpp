@@ -1348,6 +1348,17 @@ void Application::renderViewport() {
                         m_selectionHighlight->highlightShapes(
                             shapes, view, proj,
                             glm::vec3(0.25f * k, 0.7f * k, 1.0f * k));
+                    // And the sketch(es) the step was built from, in the same
+                    // cyan the sketch-edit steps use (#218).
+                    for (int sid : opSourceSketches(op)) {
+                        std::shared_ptr<Sketch> sk;
+                        if (sid == m_activeSketchId && m_activeSketch) sk = m_activeSketch;
+                        else if (m_document) sk = m_document->getSketch(sid);
+                        if (sk)
+                            m_sketchRenderer->renderSketchHighlight(
+                                sk.get(), glm::vec3(0.2f * k, 0.8f * k, 1.0f * k),
+                                4.0f, view, proj);
+                    }
                 }
             }
         }
@@ -2693,8 +2704,52 @@ void Application::renderViewport() {
                                     return (m_mirrorGizmoHandle == h)
                                                ? IM_COL32(255, 240, 80, 255) : base;
                                 };
-                                dl->AddCircle(aS, gRing, gcol(IM_COL32(220, 180, 60, 220),
-                                              SketchGizmoHandle::Rotate), 64, 2.5f);
+                                // Hover the ring: same highlight and hint as the selection
+                                // gizmo (#214).
+                                const ImVec2 mp = ImGui::GetIO().MousePos;
+                                const bool ringHot =
+                                    m_mirrorGizmoHandle == SketchGizmoHandle::Rotate ||
+                                    (m_mirrorGizmoHandle == SketchGizmoHandle::None && !gt &&
+                                     std::abs(std::hypot(mp.x - aS.x, mp.y - aS.y) - gRing) < 8.0f);
+                                const ImU32 ringCol = ringHot ? IM_COL32(255, 240, 80, 255)
+                                                              : IM_COL32(220, 180, 60, 220);
+                                dl->AddCircle(aS, gRing, ringCol, 64, 2.5f);
+                                // Two small arrowheads on the ring, pointing away from each
+                                // other along it, say "drag me round" (#189, #214).
+                                {
+                                    const float phi = -0.785398f;
+                                    const glm::vec2 rad(std::cos(phi), std::sin(phi));
+                                    const glm::vec2 tg(-rad.y, rad.x);
+                                    const ImVec2 pr(aS.x + rad.x * gRing, aS.y + rad.y * gRing);
+                                    const float hw = gt ? 9.0f : 6.0f;
+                                    const float hl = gt ? 14.0f : 10.0f;
+                                    for (int dir = -1; dir <= 1; dir += 2) {
+                                        const glm::vec2 d = tg * static_cast<float>(dir);
+                                        dl->AddTriangleFilled(
+                                            ImVec2(pr.x + d.x * (hl + 3.0f), pr.y + d.y * (hl + 3.0f)),
+                                            ImVec2(pr.x + d.x * 3.0f + rad.x * hw, pr.y + d.y * 3.0f + rad.y * hw),
+                                            ImVec2(pr.x + d.x * 3.0f - rad.x * hw, pr.y + d.y * 3.0f - rad.y * hw),
+                                            ringCol);
+                                    }
+                                }
+                                if (ringHot && m_mirrorGizmoHandle == SketchGizmoHandle::None)
+                                    ImGui::SetTooltip("%s", materializr::tr("Drag the ring to rotate the mirror line"));
+                                // While rotating: a notch at every 5 degrees (what the drag
+                                // snaps to), longer at the quarter turns.
+                                if (m_mirrorGizmoHandle == SketchGizmoHandle::Rotate) {
+                                    for (int deg = 0; deg < 360; deg += 5) {
+                                        const float a = static_cast<float>(deg) * static_cast<float>(M_PI) / 180.0f;
+                                        glm::vec2 dsc = std::cos(a) * gvx + std::sin(a) * gvy;
+                                        if (glm::length(dsc) < 1e-4f) continue;
+                                        dsc = glm::normalize(dsc);
+                                        const bool quarter = (deg % 90) == 0;
+                                        const float len = quarter ? 14.0f : 6.0f;
+                                        dl->AddLine(ImVec2(aS.x + dsc.x * (gRing - len), aS.y + dsc.y * (gRing - len)),
+                                                    ImVec2(aS.x + dsc.x * gRing, aS.y + dsc.y * gRing),
+                                                    IM_COL32(220, 180, 60, quarter ? 230 : 160),
+                                                    quarter ? 2.5f : 1.5f);
+                                    }
+                                }
                                 dl->AddLine(aS, gex, gcol(IM_COL32(230, 70, 70, 230),
                                             SketchGizmoHandle::MoveX), 3.0f);
                                 dl->AddLine(aS, gey, gcol(IM_COL32(90, 200, 90, 230),

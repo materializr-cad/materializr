@@ -9777,6 +9777,12 @@ void Application::run() {
                         }
                     }
                     m_historyPanel->setHighlightStep(hl);
+                    std::set<int> linked;
+                    if (m_selection)
+                        for (const auto& e : m_selection->getSelection())
+                            if (e.type == SelectionType::Sketch && e.sketchId >= 0)
+                                linked.insert(e.sketchId);
+                    m_historyPanel->setLinkedSketches(std::move(linked));
                 }
                 if (classicLayout() && !landingPageUp() && m_showHistory) {
                     m_historyPanel->render();

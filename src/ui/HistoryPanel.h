@@ -50,6 +50,11 @@ public:
     void setHighlightStep(int step) { m_highlightStep = step; }
     int getHighlightStep() const { return m_highlightStep; }
 
+    // Sketches currently selected in the Items list. Every step built from, or
+    // editing, one of them is tinted in the list, so the user can find where a
+    // sketch was used among hundreds of steps (#218).
+    void setLinkedSketches(std::set<int> ids) { m_linkedSketches = std::move(ids); }
+
     // The step row the cursor is currently over (-1 if none), refreshed each
     // render. Drives the viewport's hover-preview highlight of an op's
     // geometry; the pinned/edited step (getEditingStep) drives the persistent
@@ -65,6 +70,7 @@ private:
     materializr::EventBus* m_eventBus = nullptr;
     int m_editingStep = -1;
     int m_highlightStep = -1; // step owning the viewport-selected sketch element
+    std::set<int> m_linkedSketches;   // sketches selected in the Items list
     int m_hoveredStep = -1;   // step row under the cursor this frame (hover preview)
     int m_enableFailStep = -1; // re-enabled step that still can't compute (#54)
     bool m_showProperties = false;

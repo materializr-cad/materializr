@@ -164,11 +164,30 @@ void HistoryPanel::renderContent() {
         // Orange to match the in-viewport element highlight; editing (blue) wins.
         bool isHighlighted = (i == m_highlightStep) && !isCurrentlyEditing;
 
+        // The sketches this step is built from (or edits). Named in the row so a
+        // step far back in a long history says what it applies to, and tinted
+        // when one of them is selected in the Items list (#218).
+        std::set<int> stepSketches = opSourceSketches(op);
+        if (m_document) {
+            int cs = sketchIdForCascade(op, *m_document);
+            // A reloaded edit may have lost its live target but still knows the id.
+            if (cs < 0)
+                if (auto* se = dynamic_cast<const SketchEditOp*>(op)) cs = se->getSketchId();
+            if (cs >= 0) stepSketches.insert(cs);
+        }
+        bool isLinked = false;
+        for (int sid : stepSketches)
+            if (m_linkedSketches.count(sid)) { isLinked = true; break; }
+        isLinked = isLinked && !isCurrentlyEditing && !isHighlighted;
+
         ImGui::PushID(i);
         if (isCurrentlyEditing) {
             ImGui::PushStyleColor(ImGuiCol_Header, ImVec4(0.3f, 0.5f, 1.0f, 0.3f));
         } else if (isHighlighted) {
             ImGui::PushStyleColor(ImGuiCol_Header, ImVec4(1.0f, 0.55f, 0.1f, 0.30f));
+        } else if (isLinked) {
+            // Cyan, like the sketch outline the viewport draws for a step.
+            ImGui::PushStyleColor(ImGuiCol_Header, ImVec4(0.2f, 0.8f, 1.0f, 0.28f));
         }
         // Colour precedence: dim (inactive/disabled) wins so the active row set
         // reads clearly; otherwise a frozen step is amber so it's easy to spot.
@@ -204,20 +223,42 @@ void HistoryPanel::renderContent() {
                 if (t != nullptr && head != t) detail = t + detail.substr(cut);
             }
         }
+        std::string sketchSuffix;
+        if (m_document && !stepSketches.empty()) {
+            std::string names;
+            for (int sid : stepSketches) {
+                const std::string nm = m_document->getSketchName(sid);
+                if (nm.empty() || detail.find(nm) != std::string::npos) continue;
+                if (!names.empty()) names += ", ";
+                names += nm;
+            }
+            if (!names.empty()) sketchSuffix = " (" + names + ")";
+        }
         char label[256];
-        std::snprintf(label, sizeof(label), "%d. %s%s%s",
+        std::snprintf(label, sizeof(label), "%d. %s%s%s%s",
                       i + 1,
                       detail.c_str(),
+                      sketchSuffix.c_str(),
                       isDisabled ? " [disabled]" : "",
                       isFrozen ? " (frozen)" : "");
-        bool selected = (i == m_editingStep) || isHighlighted;
+        bool selected = (i == m_editingStep) || isHighlighted || isLinked;
         // Fit the row to the panel: a plain Selectable hard-clips at the edge, so a
         // long step name just stopped mid-word. Cut with an ellipsis and keep the
         // whole text in a tooltip. "###row" keeps the
         // widget id fixed, so the context menu survives a resize re-cutting the text.
         const std::string fullLabel = label;
-        const std::string shownLabel =
+        // When the row is too long, shorten the step text and keep the sketch
+        // name: which sketch a step belongs to is what the suffix is for.
+        std::string shownLabel =
             fitWithEllipsis(fullLabel, ImGui::GetContentRegionAvail().x - 6.0f);
+        if (shownLabel != fullLabel && !sketchSuffix.empty() && fullLabel.size() > sketchSuffix.size() + 12) {
+            const std::string tail = sketchSuffix +
+                (isDisabled ? " [disabled]" : "") + (isFrozen ? " (frozen)" : "");
+            const std::string head = fullLabel.substr(0, fullLabel.size() - tail.size());
+            const float room = ImGui::GetContentRegionAvail().x - 6.0f -
+                               ImGui::CalcTextSize(tail.c_str()).x;
+            if (room > 60.0f) shownLabel = fitWithEllipsis(head, room) + tail;
+        }
         const std::string rowLabel = shownLabel + "###row";
         if (ImGui::Selectable(rowLabel.c_str(), selected)) {
             // Re-clicking the active step toggles it off, clearing the orange
@@ -239,7 +280,7 @@ void HistoryPanel::renderContent() {
         if (pushedText) {
             ImGui::PopStyleColor();
         }
-        if (isCurrentlyEditing || isHighlighted) {
+        if (isCurrentlyEditing || isHighlighted || isLinked) {
             ImGui::PopStyleColor();
         }
         if (i == m_enableFailStep) {
