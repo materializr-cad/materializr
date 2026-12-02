@@ -2794,10 +2794,13 @@ void Application::renderViewport() {
                                 }
                                 if (ringHot && m_mirrorGizmoHandle == SketchGizmoHandle::None)
                                     ImGui::SetTooltip("%s", materializr::tr("Drag the ring to rotate the mirror line"));
-                                // While rotating: a notch at every 5 degrees (what the drag
-                                // snaps to), longer at the quarter turns.
+                                // While rotating: a notch at every step the drag snaps to -
+                                // the Angle snap setting, or every 5 degrees when that is
+                                // off - longer at the quarter turns.
                                 if (m_mirrorGizmoHandle == SketchGizmoHandle::Rotate) {
-                                    for (int deg = 0; deg < 360; deg += 5) {
+                                    const int mSnap = m_sketchTool->getAngleSnapDeg();
+                                    const int mStep = mSnap > 0 ? mSnap : 5;
+                                    for (int deg = 0; deg < 360 && mStep <= 90; deg += mStep) {
                                         const float a = static_cast<float>(deg) * static_cast<float>(M_PI) / 180.0f;
                                         glm::vec2 dsc = std::cos(a) * gvx + std::sin(a) * gvy;
                                         if (glm::length(dsc) < 1e-4f) continue;
@@ -6527,7 +6530,15 @@ void Application::renderViewport() {
                             if (glm::length(v0) > 1e-4f && glm::length(v1) > 1e-4f) {
                                 float dRad = std::atan2(v1.y, v1.x) - std::atan2(v0.y, v0.x);
                                 float deg = (m_mirrorGizmoStartAngle + dRad) * 180.0f / static_cast<float>(M_PI);
-                                deg = std::round(deg / 5.0f) * 5.0f; // snap to 5° increments
+                                // Soft snap to the Angle snap setting (0 = off, a smooth
+                                // drag), the same rule as the selection gizmo's ring.
+                                const int snapDeg = m_sketchTool->getAngleSnapDeg();
+                                if (snapDeg > 0) {
+                                    const float inc = static_cast<float>(snapDeg);
+                                    const float snapped = std::round(deg / inc) * inc;
+                                    if (std::abs(deg - snapped) < std::min(3.0f, inc * 0.25f))
+                                        deg = snapped;
+                                }
                                 m_sketchTool->setMirrorAngle(deg * static_cast<float>(M_PI) / 180.0f);
                             }
                         } else {
