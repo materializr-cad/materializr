@@ -439,6 +439,31 @@ int Window::pollEvents(int waitMs) {
             handleFingerEvent(e.type, (std::int64_t)e.tfinger.fingerID, e.tfinger.x, e.tfinger.y);
             continue;   // don't also route finger events through the backend
         }
+        // Stylus HOVER. SDL's pen->mouse synthesis is off (above), so a pen
+        // that is merely near the glass produced no mouse at all: no button
+        // highlight, no tooltip, and the sketch cursor / snap marker never
+        // followed it (#223; beta.6, which still had the synthesis, did). Feed
+        // the hover position to ImGui ourselves, as a pure move - never a
+        // button - and only while the pen is NOT in contact and no finger
+        // gesture is running. Contact still arrives as pen-touch FINGER events,
+        // so taps and drags go through the gesture machine exactly as before.
+        if (materializr::touchInputActive()) {
+            if (e.type == SDL_EVENT_PEN_MOTION) {
+                const bool inContact = (e.pmotion.pen_state & SDL_PEN_INPUT_DOWN) != 0;
+                if (!inContact && m_fingers.empty() && !m_leftDown && !m_twoFinger) {
+                    ImGuiIO& hio = ImGui::GetIO();
+                    hio.AddMouseSourceEvent(ImGuiMouseSource_Pen);
+                    hio.AddMousePosEvent(e.pmotion.x, e.pmotion.y);
+                }
+                continue;
+            }
+            if (e.type == SDL_EVENT_PEN_PROXIMITY_OUT) {
+                // The pen left detection range: stop hovering whatever was under it.
+                if (m_fingers.empty() && !m_leftDown && !m_twoFinger)
+                    ImGui::GetIO().AddMousePosEvent(-FLT_MAX, -FLT_MAX);
+                continue;
+            }
+        }
         // The OS cancelled the touch (Android sends ACTION_CANCEL when a system
         // gesture such as a three-finger swipe/screenshot claims the fingers),
         // or the window lost focus mid-touch. No FINGER_UP follows either, so
