@@ -1,7 +1,38 @@
+# Everything here is excluded from the Docker build context (COPY . . in the
+# Dockerfile). The AppImage build only reads src/, assets/, shaders/, tests/,
+# CMakeLists.txt, the metainfo and icon.png - the rest only bloats the context,
+# and every changed byte in it invalidates the layer cache (BuildKit stored
+# multi-GB copies of build trees and the Android SDK output, build after build).
+#
+# Patterns are relative to the context root (unlike .gitignore, not recursive).
+
+# Build output: build/, build-tests/, build-check/, build-local/, build-V7_9_3/, ...
 build/
+build*/
 dist/
 venv/
+__pycache__/
+*.AppImage
+*.o
+*.a
+
+# VCS, editor and agent state
 .git/
 .claude/
-*.AppImage
-__pycache__/
+.agents/
+.crush/
+.cache/
+.idea/
+.vscode/
+
+# Not part of the Linux desktop build
+android/
+ios/
+relay/
+docs/
+fastlane/
+metadata/
+wip-tests/
+compile_commands.json
+*.mzr
+*.stl
