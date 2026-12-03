@@ -1378,6 +1378,7 @@ private:
     bool modernLayout()  const { return m_uiLayout == UiLayout::Modern;  }
     bool imTouchLayout() const { return m_uiLayout == UiLayout::ImTouch; }
     // im-touch only: the transparent model tree on the right edge.
+    int  m_imTouchSketchAnchor = -1;   // Shift-range anchor in the im-touch Sketches list (#219)
     bool m_imTouchTree = true;
     // im-touch only: browser-tree group expansion (session-local; boots
     // fully expanded like Fusion's browser). No other layout reads these.

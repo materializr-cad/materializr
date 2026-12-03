@@ -22,6 +22,7 @@
 #include <functional>
 #include <map>
 #include <set>
+#include <string>
 #include <vector>
 
 namespace materializr {
@@ -227,6 +228,34 @@ inline std::set<int> opSourceSketches(const Operation* op) {
             if (gl->getRailSketchId(k) >= 0) src.insert(gl->getRailSketchId(k));
     }
     return src;
+}
+
+// Every sketch a history step is built from OR edits: opSourceSketches plus the
+// sketch a Modify-sketch / sketch-transform step targets. The one lookup the
+// History panel (Classic/Modern) and the im-touch timeline share, so a row names
+// the same sketches and lights up for the same selection everywhere (#218).
+inline std::set<int> opAllSketches(const Operation* op, const Document& doc) {
+    std::set<int> ids = opSourceSketches(op);
+    int cs = sketchIdForCascade(op, doc);
+    // A reloaded edit may have lost its live target but still knows the id.
+    if (cs < 0)
+        if (auto* se = dynamic_cast<const SketchEditOp*>(op)) cs = se->getSketchId();
+    if (cs >= 0) ids.insert(cs);
+    return ids;
+}
+
+// " (Sketch 1, Sketch 2)" for a step row, or "" when there is nothing to add.
+// A name already present in `detail` (the step's own text) is not repeated.
+inline std::string sketchNameSuffix(const Document& doc, const std::set<int>& ids,
+                                    const std::string& detail) {
+    std::string names;
+    for (int sid : ids) {
+        const std::string nm = doc.getSketchName(sid);
+        if (nm.empty() || detail.find(nm) != std::string::npos) continue;
+        if (!names.empty()) names += ", ";
+        names += nm;
+    }
+    return names.empty() ? std::string() : " (" + names + ")";
 }
 
 // Which bodies each sketch drives: sketch id -> bodies touched (created or

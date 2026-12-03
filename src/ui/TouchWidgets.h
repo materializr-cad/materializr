@@ -77,9 +77,11 @@ void sectionHeader(const char* text);
 // Returns true on press.
 // A non-empty `label` widens the box into a pill (icon + name to its right)
 // so a strip of steps reads as words, not a wall of identical glyphs.
+// A non-zero `outline` rings the box in that colour (a step linked to the
+// current selection).
 bool timelineBox(const char* id, const char* icon, bool current, bool editing,
                  bool dim, ImU32 iconCol = 0, float side = 0.0f,
-                 const char* label = nullptr);
+                 const char* label = nullptr, ImU32 outline = 0);
 
 // Calculator-style value readout for the number pad: large right-aligned
 // text in a framed well. `dim` styles placeholder/default values. `width`

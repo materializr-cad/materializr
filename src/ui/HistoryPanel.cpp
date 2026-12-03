@@ -167,14 +167,9 @@ void HistoryPanel::renderContent() {
         // The sketches this step is built from (or edits). Named in the row so a
         // step far back in a long history says what it applies to, and tinted
         // when one of them is selected in the Items list (#218).
-        std::set<int> stepSketches = opSourceSketches(op);
-        if (m_document) {
-            int cs = sketchIdForCascade(op, *m_document);
-            // A reloaded edit may have lost its live target but still knows the id.
-            if (cs < 0)
-                if (auto* se = dynamic_cast<const SketchEditOp*>(op)) cs = se->getSketchId();
-            if (cs >= 0) stepSketches.insert(cs);
-        }
+        std::set<int> stepSketches;
+        if (m_document) stepSketches = opAllSketches(op, *m_document);
+        else            stepSketches = opSourceSketches(op);
         bool isLinked = false;
         for (int sid : stepSketches)
             if (m_linkedSketches.count(sid)) { isLinked = true; break; }
@@ -224,16 +219,8 @@ void HistoryPanel::renderContent() {
             }
         }
         std::string sketchSuffix;
-        if (m_document && !stepSketches.empty()) {
-            std::string names;
-            for (int sid : stepSketches) {
-                const std::string nm = m_document->getSketchName(sid);
-                if (nm.empty() || detail.find(nm) != std::string::npos) continue;
-                if (!names.empty()) names += ", ";
-                names += nm;
-            }
-            if (!names.empty()) sketchSuffix = " (" + names + ")";
-        }
+        if (m_document && !stepSketches.empty())
+            sketchSuffix = sketchNameSuffix(*m_document, stepSketches, detail);
         char label[256];
         std::snprintf(label, sizeof(label), "%d. %s%s%s%s",
                       i + 1,

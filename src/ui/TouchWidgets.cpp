@@ -479,7 +479,7 @@ void sectionHeader(const char* text) {
 }
 
 bool timelineBox(const char* id, const char* icon, bool current, bool editing,
-                 bool dim, ImU32 iconCol, float side, const char* label) {
+                 bool dim, ImU32 iconCol, float side, const char* label, ImU32 outline) {
     const float s = uiScale();
     if (side <= 0.0f) side = 48.0f * s;
 
@@ -515,6 +515,8 @@ bool timelineBox(const char* id, const char* icon, bool current, bool editing,
         bg = current ? accentDeep() : pressBg();
     dl->AddRectFilled(p, ImVec2(p.x + boxW, p.y + boxH),
                       ImGui::GetColorU32(bg), radius(10.0f * s));
+    if (outline)
+        dl->AddRect(p, ImVec2(p.x + boxW, p.y + boxH), outline, radius(10.0f * s), 0, 2.0f * s);
     if (editing)
         dl->AddRect(p, ImVec2(p.x + boxW, p.y + boxH),
                     ImGui::GetColorU32(accentDeep()), radius(10.0f * s), 0, 2.0f * s);

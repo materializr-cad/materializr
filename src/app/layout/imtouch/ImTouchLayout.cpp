@@ -15,6 +15,7 @@
 #include <algorithm>   // std::min - viewport-capped popup height
 #include "core/Document.h"
 #include "core/History.h"
+#include "core/SketchCascadeTarget.h"
 #include "core/Operation.h"
 #include "core/SelectionManager.h"
 #include "modeling/DeleteOp.h"          // Items tree: body delete via History
@@ -585,7 +586,29 @@ void Application::renderImTouchLayout() {
                             e.sketchId = id;
                             // multiOk: Multi / Ctrl add to the selection, like
                             // bodies here and like the Items panel.
-                            pick(e, /*multiOk=*/true);
+                            // Shift takes the range from the anchor row to this
+                            // one, as the Items panel's Sketches list does (#219).
+                            int ra = -1, rb = -1;
+                            for (int k = 0; k < static_cast<int>(sketchIds.size()); ++k) {
+                                if (sketchIds[k] == m_imTouchSketchAnchor) ra = k;
+                                if (sketchIds[k] == id)                    rb = k;
+                            }
+                            if (ImGui::GetIO().KeyShift && ra >= 0 && rb >= 0 && m_selection) {
+                                if (ra > rb) std::swap(ra, rb);
+                                m_selection->clear();
+                                for (int k = ra; k <= rb; ++k) {
+                                    if (m_inSketchMode && sketchIds[k] == m_activeSketchId) continue;
+                                    SelectionEntry se;
+                                    se.type = SelectionType::Sketch;
+                                    se.sketchId = sketchIds[k];
+                                    m_selection->addToSelection(se);
+                                }
+                            } else {
+                                pick(e, /*multiOk=*/true);
+                                if (!(m_multiSelectToggle || ImGui::GetIO().KeyCtrl) ||
+                                    m_imTouchSketchAnchor < 0)
+                                    m_imTouchSketchAnchor = id;
+                            }
                         }
                         // Double-tap OPENS the sketch for editing, as in the
                         // other layouts. The one being drawn can't be re-entered.
@@ -1253,6 +1276,12 @@ void Application::renderImTouchLayout() {
             static unsigned s_seenRev = ~0u;
             const bool historyMoved = (s_seenRev != m_history->revision());
 
+            std::set<int> linkedSketches;   // sketches selected in the model tree
+            if (m_selection)
+                for (const auto& e : m_selection->getSelection())
+                    if (e.type == SelectionType::Sketch && e.sketchId >= 0)
+                        linkedSketches.insert(e.sketchId);
+
             bool wantOpen = false;
             for (int i = 0; i < steps; ++i) {
                 const Operation* op = m_history->getStep(i);
@@ -1262,12 +1291,24 @@ void Application::renderImTouchLayout() {
                 ImU32 tint = 0;
                 if (i == failedAt)          tint = red;
                 else if (op->isReloaded())  tint = amber;
+                // A step built from / editing a sketch that is selected in the
+                // model tree lights up cyan, and its pill names the sketch(es)
+                // - the same cues the History panel gives in the other layouts
+                // (#218). A failed step stays red.
+                const std::set<int> stepSketches = opAllSketches(op, *m_document);
+                bool linked = false;
+                for (int sid : stepSketches)
+                    if (linkedSketches.count(sid)) { linked = true; break; }
+                const ImU32 cyan = ImGui::GetColorU32(ImVec4(0.2f, 0.8f, 1.0f, 1.0f));
+                if (linked && i != failedAt) tint = cyan;
                 const bool dim = (i > curr) || !op->isEnabled();
                 std::string stepName = op->name();
                 if (stepName.empty()) stepName = op->typeId();
+                stepName += sketchNameSuffix(*m_document, stepSketches, stepName);
                 if (touchui::timelineBox("step", stepIcon(op->typeId()),
                                          i == curr, i == m_imTouchHistoryEdit,
-                                         dim, tint, 0.0f, stepName.c_str())) {
+                                         dim, tint, 0.0f, stepName.c_str(),
+                                         linked ? cyan : 0)) {
                     m_imTouchHistoryEdit = (m_imTouchHistoryEdit == i) ? -1 : i;
                     wantOpen = (m_imTouchHistoryEdit == i);
                     // Drive the viewport's orange edited-element highlight.
@@ -1308,6 +1349,7 @@ void Application::renderImTouchLayout() {
                     const int i = m_imTouchHistoryEdit;
                     std::string detail = op->description();
                     if (detail.empty()) detail = op->name();
+                    detail += sketchNameSuffix(*m_document, opAllSketches(op, *m_document), detail);
                     ImGui::TextColored(touchui::textPrimary(), "%d. %s",
                                        i + 1, detail.c_str());
                     if (!op->isEnabled())
