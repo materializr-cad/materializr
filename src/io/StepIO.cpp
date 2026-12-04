@@ -1,5 +1,6 @@
 #include "StepIO.h"
 #include "../core/Document.h"
+#include "StepExportPrep.h"
 
 #include <STEPControl_Reader.hxx>
 #include <STEPControl_Writer.hxx>
@@ -202,9 +203,10 @@ ExportResult StepIO::exportBodies(const std::string& filePath, const Document& d
             if (shape.IsNull()) {
                 continue;
             }
-            TopoDS_Shape outShape = shape;
+            const TopoDS_Shape prepared = stepSafeShape(shape);   // #227
+            TopoDS_Shape outShape = prepared;
             try {
-                BRepBuilderAPI_Transform xf(shape, yUpToZUp, /*copy=*/true);
+                BRepBuilderAPI_Transform xf(prepared, yUpToZUp, /*copy=*/true);
                 if (xf.IsDone() && !xf.Shape().IsNull()) outShape = xf.Shape();
             } catch (...) {}
             IFSelect_ReturnStatus status = writer.Transfer(outShape, STEPControl_AsIs);

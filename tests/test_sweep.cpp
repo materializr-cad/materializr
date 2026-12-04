@@ -8,6 +8,7 @@
 #include "core/SketchCascadeTarget.h"
 #include "modeling/OperationFactory.h"
 #include "modeling/Sketch.h"
+#include "io/StepExportPrep.h"
 #include "modeling/SweepOp.h"
 
 #include <BRepBuilderAPI_MakeEdge.hxx>
@@ -20,6 +21,9 @@
 #include <BRepGProp.hxx>
 #include <BRepPrimAPI_MakeCylinder.hxx>
 #include <GC_MakeArcOfCircle.hxx>
+#include <Interface_Static.hxx>
+#include <STEPControl_Reader.hxx>
+#include <STEPControl_Writer.hxx>
 #include <GProp_GProps.hxx>
 #include <Geom_Circle.hxx>
 #include <TopoDS.hxx>
@@ -27,6 +31,7 @@
 #include <gp_Ax3.hxx>
 #include <gp_Circ.hxx>
 #include <cmath>
+#include <cstdio>
 #include <memory>
 
 using namespace materializr;
@@ -311,4 +316,31 @@ TEST(Sweep, AHandDrawnPolylineWithATiltedCircleAtItsFarEnd) {
     EXPECT_TRUE(BRepCheck_Analyzer(s).IsValid());
     const double expected = kPi * 6.25 * lp.Mass();
     EXPECT_NEAR(volumeOf(s), expected, expected * 0.03);
+}
+
+// #227: a sweep round a bend, exported to STEP and read back, lost its elbow (the
+// surface-of-revolution face came back spanning 270 degrees instead of 90).
+TEST(Sweep, ABentSweepSurvivesAStepRoundTrip) {
+    BRepBuilderAPI_MakeWire mw;
+    mw.Add(BRepBuilderAPI_MakeEdge(gp_Pnt(0, 0, 0), gp_Pnt(30, 0, 0)).Edge());
+    mw.Add(BRepBuilderAPI_MakeEdge(gp_Pnt(30, 0, 0), gp_Pnt(30, 30, 0)).Edge());
+    TopoDS_Shape s = SweepOp::build(disc({0, 0, 0}, gp_Dir(1, 0, 0), 3.0), mw.Wire(), true);
+    ASSERT_FALSE(s.IsNull());
+    ASSERT_TRUE(hasRevolutionFace(s)) << "the elbow should be a surface of revolution";
+
+    auto roundTrip = [](const TopoDS_Shape& in) {
+        STEPControl_Writer w;
+        Interface_Static::SetCVal("write.step.schema", "AP214");
+        w.Transfer(in, STEPControl_AsIs);
+        const char* path = "test_sweep_227.step";
+        w.Write(path);
+        STEPControl_Reader r;
+        r.ReadFile(path);
+        r.TransferRoots();
+        TopoDS_Shape out = r.OneShape();
+        std::remove(path);
+        return out;
+    };
+    const double v = volumeOf(s);
+    EXPECT_NEAR(volumeOf(roundTrip(stepSafeShape(s))), v, v * 1e-3);
 }

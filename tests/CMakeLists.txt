@@ -645,7 +645,7 @@ add_test(NAME test_pattern_multibody COMMAND test_pattern_multibody)
 
 # test_sweep - a profile swept along a path (#167)
 add_executable(test_sweep test_sweep.cpp)
-target_link_libraries(test_sweep PRIVATE materializr_core gtest gtest_main)
+target_link_libraries(test_sweep PRIVATE materializr_core gtest gtest_main ${OCCT_DATAEXCHANGE_LIBS} TKXSBase)
 add_test(NAME test_sweep COMMAND test_sweep)
 
 # test_stl_import - STL triangle soup sews into a clean 6-face solid (parked feature)
