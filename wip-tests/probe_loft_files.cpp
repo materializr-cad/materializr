@@ -23,7 +23,7 @@ static void stats(const char* tag, const TopoDS_Shape& s) {
 }
 TEST(Probe, LoftFile) {
     const char* p = std::getenv("MZR_PROBE_FILE");
-    ASSERT_NE(p, nullptr);
+    if (!p) GTEST_SKIP() << "set MZR_PROBE_FILE to a project file to run this probe";
     Document doc;
     auto r = ProjectIO::load(p, doc, nullptr);
     ASSERT_TRUE(r.success) << r.errorMessage;

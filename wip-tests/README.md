@@ -1,4 +1,4 @@
-# wip-tests — staged headless regression tests (review, then promote)
+# wip-tests - staged headless regression tests (review, then promote)
 
 **Gitignored** (`/wip-tests/` in `.gitignore`). These are new headless (no-GUI,
 no-GL) gtest suites written 2026-07-07/08 to widen core-functionality coverage
@@ -6,7 +6,7 @@ so future releases don't regress silently. Each `.cpp` is picked up automaticall
 by a `file(GLOB ...)` block appended to `tests/CMakeLists.txt` (also uncommitted)
 and built as its own ctest target linking `materializr_core`.
 
-## Build & run (this dev box — has system OCCT)
+## Build & run (this dev box - has system OCCT)
 ```
 cmake -B build -S . -DBUILD_TESTS=ON -DFETCHCONTENT_FULLY_DISCONNECTED=ON   # last flag: offline
 cmake --build build --target <name> -j$(nproc)
@@ -22,7 +22,7 @@ has no system OCCT yet (it was provisioned for the Android cross-build only), so
 these can't build/run there until either OCCT dev is installed or they're built
 **inside the AppImage Docker image** (which already carries the OCCT/SDL deps).
 
-## Inventory (all passing on the dev box as of writing — 24 cases / 12 files)
+## Inventory (all passing on the dev box as of writing - 24 cases / 12 files)
 | file | what it guards |
 |------|----------------|
 | test_pushpull_sketch_hole | **today's bug (9707f39)**: a sketch-region profile on a face cuts/extrudes THAT region, not the whole host face |
@@ -39,14 +39,14 @@ these can't build/run there until either OCCT dev is installed or they're built
 | test_split_body | midplane split → two halves summing to the original |
 | test_fillet_chamfer | fillet/chamfer of box corners → valid solid, volume reduced |
 
-## Ideas not yet written (need face-selection or slow setup — flagged for you)
-- Thread validity (thread-per-turn breakthrough) — slow; probes exist in tests/
-- ShellOp plain-box hollow volume — needs open-face anchor setup
-- Taper / ScaleFace / MoveFace direction correctness — need a picked face
+## Ideas not yet written (need face-selection or slow setup - flagged for you)
+- Thread validity (thread-per-turn breakthrough) - slow; probes exist in tests/
+- ShellOp plain-box hollow volume - needs open-face anchor setup
+- Taper / ScaleFace / MoveFace direction correctness - need a picked face
 - occt-outward-normal cavity-wall push direction (pocket interior wall)
-- Threads-last refusal + preview single-flight — these live in Application, not
+- Threads-last refusal + preview single-flight - these live in Application, not
   the ops, so they're not unit-testable without the app harness (would need the
-  Xvfb+XTEST rig — see the headless-desktop-test-rig memory).
+  Xvfb+XTEST rig - see the headless-desktop-test-rig memory).
 
 ## Promotion
 When you're happy with one, move it into `tests/` and add a normal

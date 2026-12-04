@@ -1,6 +1,6 @@
 ---
 name: fix-a-bug
-description: Diagnose and fix a bug in Materializr — geometry/modeling defects, UI and rendering glitches, crashes. Use whenever something behaves wrong and needs to be traced to a cause and repaired, rather than a new capability being added.
+description: Diagnose and fix a bug in Materializr - geometry/modeling defects, UI and rendering glitches, crashes. Use whenever something behaves wrong and needs to be traced to a cause and repaired, rather than a new capability being added.
 user-invocable: true
 ---
 
@@ -10,18 +10,18 @@ user-invocable: true
 
 This determines everything about how you verify the fix.
 
-**Testable half** — `src/core/`, `src/modeling/`, `src/io/`, `src/i18n.cpp`.
+**Testable half** - `src/core/`, `src/modeling/`, `src/io/`, `src/i18n.cpp`.
 These are compiled into the `materializr_core` static library that the test
 suite links against (`tests/CMakeLists.txt`). A bug here can and should be
 pinned with a failing unit test before you touch anything.
 
-**Not testable half** — `src/ui/`, `src/app/`, `src/viewport/`. These are NOT
+**Not testable half** - `src/ui/`, `src/app/`, `src/viewport/`. These are NOT
 in `materializr_core`. There is no way to unit-test them; you verify by
 building and running the app and looking at it. Do not waste turns trying to
 write a test for a panel-layout or picking bug.
 
 If you're unsure which half a symptom lives in, that's the first thing to find
-out — search for the behavior before theorizing about the cause.
+out - search for the behavior before theorizing about the cause.
 
 ## Reproduce before you diagnose
 
@@ -42,7 +42,7 @@ cmake --build build -j$(nproc)
 ./build/materializr
 ```
 
-`build/` already exists — rebuilds are incremental. Only reconfigure if you
+`build/` already exists - rebuilds are incremental. Only reconfigure if you
 changed CMake files. A full rebuild of this project is slow; don't trigger one
 casually.
 
@@ -50,8 +50,8 @@ casually.
 
 95 files live in `tests/`, split by intent:
 
-- `test_*.cpp` — unit tests asserting specific behavior
-- `probe_*.cpp` — coverage probes and fuzzers (`probe_validity_fuzz`,
+- `test_*.cpp` - unit tests asserting specific behavior
+- `probe_*.cpp` - coverage probes and fuzzers (`probe_validity_fuzz`,
   `probe_fillet_repair`, …)
 
 Each test is its own executable. To add one, follow the existing pattern in
@@ -63,7 +63,7 @@ target_link_libraries(test_my_thing PRIVATE materializr_core gtest gtest_main)
 ```
 
 If the bug is in a source file not yet listed in the `materializr_core`
-`add_library(...)` block, add it there — otherwise your test won't link.
+`add_library(...)` block, add it there - otherwise your test won't link.
 
 Run them:
 
