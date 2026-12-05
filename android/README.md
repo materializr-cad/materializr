@@ -77,7 +77,11 @@ storage and sets `HOME`/`CSF_*` accordingly (see `src/android_platform.cpp`).
   ImGui (docking) + GLM, and links the cross-built OCCT toolkits as imported
   `.so` targets plus the NDK's GLESv3/EGL/z/log.
 - `MaterializrActivity` (extends `SDLActivity`) loads `libSDL3.so` + `libmain.so`;
-  the OCCT toolkits load transitively via `DT_NEEDED`.
+  the OCCT toolkits load transitively via `DT_NEEDED`. Only the ~30 toolkits
+  the app actually uses are linked/staged (see `MZ_OCCT_TOOLKITS` in
+  `app/jni/src/CMakeLists.txt` and `copy-occt-libs.sh`) - shipping the whole
+  cross-built set made the loader run unused toolkits' static constructors at
+  startup, which crashed armeabi-v7a (#229).
 
 ## Remaining work (tracked)
 
@@ -93,5 +97,9 @@ storage and sets `HOME`/`CSF_*` accordingly (see `src/android_platform.cpp`).
    (Until then ImGui falls back to its built-in font - the app still boots.)
 4. **Touch UI pass** - multi-select toggle (replacing Ctrl), soft-keyboard for
    numeric fields, larger ImGui hit targets / touch-tuned style.
-5. **Multi-ABI** - currently arm64-v8a only; add armeabi-v7a/x86_64 by
-   re-running the OCCT/FreeType cross-build per ABI if needed.
+5. **Multi-ABI** - arm64-v8a is the shipping target; armeabi-v7a (32-bit ARM)
+   builds with `ABI=armeabi-v7a android/scripts/setup-deps.sh` +
+   `./gradlew assembleDebug -PtargetAbi=armeabi-v7a` and is EXPERIMENTAL:
+   the #229 startup crash is fixed (aligned IncAllocator patch + trimmed
+   toolkit set) but nothing has run it on a real armv7 device yet. x86_64 by
+   re-running the OCCT/FreeType cross-build per ABI.

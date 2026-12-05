@@ -45,6 +45,13 @@ android {
         //   -PallAbi  → single build with BOTH ABIs, for an app bundle
         //               (bundleRelease). Play splits per device, so the AAB
         //               replaces the two per-ABI APKs there.
+        // -PtargetAbi=armeabi-v7a → EXPERIMENTAL 32-bit ARM (#93/#229). Run
+        //               `ABI=armeabi-v7a android/scripts/setup-deps.sh` first
+        //               (it also applies patches/occt-incallocator-align8.patch,
+        //               the fix for the #229 startup SIGBUS on 32-bit ARM), then
+        //               `./gradlew assembleDebug -PtargetAbi=armeabi-v7a`.
+        //               Not part of any release channel until verified on a
+        //               real armv7 device (the emulator dropped 32-bit guests).
         // versionCode is UNIFIED across all variants as of 1.5.0 (was
         // per-ABI 35/36/39 when the APKs themselves went to Play; the
         // sideload APKs and the AAB now share one code per release).

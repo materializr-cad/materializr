@@ -90,6 +90,32 @@ fetch "https://github.com/Open-Cascade-SAS/OCCT/archive/refs/tags/$OCCT_TAG.tar.
 OCCT_DIR="$SRC/OCCT-${OCCT_TAG#V}"
 [ -d "$OCCT_DIR" ] || tar -xzf "$DL/occt.tar.gz" -C "$SRC"
 
+# ── OCCT patch: 8-byte-aligned IncAllocator allocations (#229) ───────────────
+# NCollection_IncAllocator::AllocateOptimal bumps CurPointer by the exact
+# requested size, so one odd-sized allocation (VrmlData_Node::setName("")
+# copies 1 byte) leaves every later pointer unaligned. 32-bit ARM faults
+# (SIGBUS / BUS_ADRALN) on the STRD/LDRD/LDM that clang emits for 64-bit
+# field pairs, which crashed the app at dlopen on armeabi-v7a (#229:
+# libTKDEVRML.so's static VrmlData_Scene ctor). The patch rounds every
+# allocation up to 8 bytes. Skipped automatically when already applied
+# (idempotent re-runs); a failed apply is a hard error, never silent.
+OCCT_ALIGN_PATCH="$REPO/android/scripts/patches/occt-incallocator-align8.patch"
+INCALLOC_CXX="$OCCT_DIR/src/NCollection/NCollection_IncAllocator.cxx"
+if [ -f "$OCCT_ALIGN_PATCH" ]; then
+    if ! grep -q "anAlignedSize" "$INCALLOC_CXX"; then
+        command -v patch >/dev/null || {
+            echo "ERROR: 'patch' not found but $OCCT_ALIGN_PATCH must be applied." >&2
+            exit 1
+        }
+        patch -p1 -d "$OCCT_DIR" --no-backup-if-mismatch < "$OCCT_ALIGN_PATCH" || {
+            echo "ERROR: failed to apply $OCCT_ALIGN_PATCH - the OCCT source may" >&2
+            echo "       have changed (OCCT_TAG bump?). Re-extract it and retry." >&2
+            exit 1
+        }
+        echo "Applied OCCT patch: $(basename "$OCCT_ALIGN_PATCH")"
+    fi
+fi
+
 # (No BRepFont patch needed on 7.9.3: upstream switched the offending line to
 # `const auto* aTags = &anOutline->tags[...]`, so the char*/unsigned char*
 # aliasing clang rejected on arm64 is gone. Re-add a patch here only if a future

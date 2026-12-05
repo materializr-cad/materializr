@@ -80,11 +80,37 @@ target_include_directories(main SYSTEM PRIVATE "${OCCT_INC}")
 target_link_libraries(main PRIVATE SDL3::SDL3 imgui_lib glm::glm)
 
 # OpenCASCADE. The desktop build lists ~21 toolkits and relies on the system
-# OCCT's DT_NEEDED to pull the rest transitively (TKG2d, etc.). Under Android's
-# --no-undefined link, every transitively-needed toolkit must be on the line, so
-# we link the whole cross-built set. --no-as-needed (in LINK_FLAGS, before the
-# libs) keeps them all regardless of the cyclic dependency order.
-file(GLOB OCCT_SO_PATHS "${OCCT_LIB}/libTK*.so")
+# OCCT's DT_NEEDED to pull the rest transitively (TKG2d, etc.). The old
+# file(GLOB libTK*.so) here linked ALL ~51 cross-built toolkits, so
+# libmain.so carried a DT_NEEDED on every one of them and the loader
+# dlopen'd - and ran the static constructors of - toolkits the app never
+# calls. On armeabi-v7a that included libTKDEVRML.so, whose global
+# `static VrmlData_Scene MyDefaultScene` crashed the app at launch with
+# SIGBUS/BUS_ADRALN (#229). Link only the toolkits the app actually uses
+# (the same set as the desktop build in the top-level CMakeLists.txt) plus
+# their known transitive deps; --no-as-needed keeps every listed .so in
+# DT_NEEDED regardless of cyclic dependency order.
+set(MZ_OCCT_TOOLKITS
+    # Direct: toolkits the app's own code calls into.
+    TKernel TKMath TKG3d TKBRep TKGeomBase TKGeomAlgo TKTopAlgo TKPrim
+    TKBool TKBO TKFillet TKOffset TKShHealing TKMesh TKXSBase
+    TKDESTEP TKDEIGES TKDESTL TKBin TKService TKV3d
+    # Transitive: pulled in by DT_NEEDED of the above (TKG2d under TKG3d,
+    # TKDE/TKXCAF/TKVCAF under the data-exchange toolkits, ...). Listed
+    # explicitly so the --no-undefined link resolves without relying on
+    # loader behavior, and so copy-occt-libs.sh stages exactly this set.
+    TKG2d TKDE TKHLR TKCAF TKLCAF TKCDF TKBinL TKXCAF TKVCAF)
+set(OCCT_SO_PATHS "")
+foreach(_tk IN LISTS MZ_OCCT_TOOLKITS)
+    set(_occt_so "${OCCT_LIB}/lib${_tk}.so")
+    if(EXISTS "${_occt_so}")
+        list(APPEND OCCT_SO_PATHS "${_occt_so}")
+    else()
+        message(FATAL_ERROR
+            "OCCT toolkit lib${_tk}.so not found in ${OCCT_LIB}. "
+            "Re-run: ABI=${ANDROID_ABI} android/scripts/setup-deps.sh")
+    endif()
+endforeach()
 list(LENGTH OCCT_SO_PATHS _occt_count)
 message(STATUS "Linking ${_occt_count} OpenCASCADE toolkits from ${OCCT_LIB}")
 target_link_options(main PRIVATE "-Wl,--no-as-needed")

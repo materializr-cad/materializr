@@ -6,7 +6,7 @@ fetches and (where needed) cross-compiles them.
 
 | Component | Version | License | Role |
 |---|---|---|---|
-| [OpenCASCADE Technology](https://github.com/Open-Cascade-SAS/OCCT) | 7.8.1 | LGPL-2.1 (with exception) | CAD geometry kernel |
+| [OpenCASCADE Technology](https://github.com/Open-Cascade-SAS/OCCT) | 7.9.3 | LGPL-2.1 (with exception) | CAD geometry kernel |
 | [SDL3](https://github.com/libsdl-org/SDL) | 3.4.18 | Zlib | Windowing, input, GL context (desktop + Android) |
 | [Dear ImGui](https://github.com/ocornut/imgui) | docking | MIT | UI |
 | [GLM](https://github.com/g-truc/glm) | 1.0.1 | MIT | Vector/matrix math |
@@ -16,6 +16,16 @@ OpenCASCADE is LGPL: it is linked as shared libraries (`libTK*.so`), so the
 LGPL's dynamic-linking allowance applies. The cross-build disables the Draw
 (Tcl/Tk) harness and other optional modules; see `scripts/setup-deps.sh` for the
 exact configuration.
+
+One source patch is applied on top of the pinned OCCT tarball:
+`scripts/patches/occt-incallocator-align8.patch` makes
+`NCollection_IncAllocator` round every allocation up to 8 bytes. Upstream
+bumps the block pointer by the exact requested size, so one odd-sized
+allocation leaves later pointers unaligned - and 32-bit ARM faults on the
+STRD/LDRD that clang emits for 64-bit fields (the app died at dlopen on
+armeabi-v7a, #229). `setup-deps.sh` applies it automatically; if a future
+OCCT bump makes it fail to apply, the script stops with an error rather than
+building unpatched.
 
 ## Bundled fonts
 

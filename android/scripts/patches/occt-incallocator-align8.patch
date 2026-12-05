@@ -1,0 +1,45 @@
+--- a/src/NCollection/NCollection_IncAllocator.cxx
++++ b/src/NCollection/NCollection_IncAllocator.cxx
+@@ -97,10 +97,18 @@
+ void* NCollection_IncAllocator::AllocateOptimal(const size_t theSize)
+ {
+   Standard_Mutex::Sentry aLock(myMutex);
++  // Round the requested size up to a multiple of 8 so that every pointer
++  // handed out by this allocator is 8-byte aligned, as the class header
++  // promises. Without this, an odd-sized allocation (e.g. the 1-byte copy
++  // in VrmlData_Node::setName("")) leaves every following pointer at an
++  // odd offset, and 32-bit ARM faults (SIGBUS / BUS_ADRALN) on the
++  // STRD/LDRD/LDM instructions clang emits for 64-bit field pairs - which
++  // killed the app at dlopen on armeabi-v7a (materializr issue #229).
++  const size_t anAlignedSize = (theSize + 7) & ~static_cast<size_t>(7);
+   // Allocating using general block
+   IBlock* aBlock = nullptr;
+   // Use allocated blocks
+-  if (myAllocationHeap && myAllocationHeap->AvailableSize >= theSize)
++  if (myAllocationHeap && myAllocationHeap->AvailableSize >= anAlignedSize)
+   {
+     aBlock = myAllocationHeap;
+   }
+@@ -110,9 +118,9 @@
+     {
+       increaseBlockSize();
+     }
+-    if (myBlockSize < theSize)
++    if (myBlockSize < anAlignedSize)
+     {
+-      myBlockSize = static_cast<unsigned>(theSize);
++      myBlockSize = static_cast<unsigned>(anAlignedSize);
+     }
+     void* aBufferBlock       = Standard::AllocateOptimal(myBlockSize + sizeof(IBlock));
+     aBlock                   = new (aBufferBlock) IBlock(aBufferBlock, myBlockSize);
+@@ -122,8 +130,8 @@
+     myAllocationHeap         = aBlock;
+   }
+   void* aRes = aBlock->CurPointer;
+-  aBlock->CurPointer += theSize;
+-  aBlock->AvailableSize -= theSize;
++  aBlock->CurPointer += anAlignedSize;
++  aBlock->AvailableSize -= anAlignedSize;
+   if (aBlock->AvailableSize < 16)
+   {
+     myAllocationHeap  = aBlock->NextBlock;
