@@ -64,6 +64,7 @@ inline void resetFpuForOcct() {
 #include "core/Document.h"
 #include "core/History.h"
 #include "core/SketchCascadeTarget.h"
+#include "core/ModelDiagnostics.h"
 #include "core/SelectionManager.h"
 #include "ui/Toolbar.h"
 #include "ui/TouchIcons.h"
@@ -338,6 +339,10 @@ Application::Application(bool safeMode, float uiScaleOverride)
             flushActiveSketchToDocument();
             ProjectHistory hist = captureProjectHistory();
             return ProjectIO::save(path, *m_document, &hist, nullptr).success;
+        };
+        h.modelDiagnostics = [this]() -> std::string {
+            if (!m_document) return {};
+            return modelDiagnostics(*m_document, m_history, m_projectSavedBy, m_resyncedAtLoad);
         };
         h.projectName = [this]() -> std::string { return projectDisplayName(); };
         h.toast = [this](const std::string& t) { showToast(t); };
@@ -5391,8 +5396,10 @@ bool Application::loadProjectAt(const std::string& path) {
     // on a heavy model (see flushPendingCascadesBeforeSave). Follow
     // the sketches once after opening such a file; it is silent unless a body
     // actually changes, and a replay that cannot follow leaves the model as saved.
-    if (!result.savedByVersion.empty() &&
-        UpdateChecker::compareVersions(result.savedByVersion, "1.8.0-beta.5") <= 0)
+    m_projectSavedBy = result.savedByVersion;
+    m_resyncedAtLoad = !result.savedByVersion.empty() &&
+        UpdateChecker::compareVersions(result.savedByVersion, "1.8.0-beta.5") <= 0;
+    if (m_resyncedAtLoad)
         resyncModelToSketches(/*manual=*/false);
     // Home view = the ViewCube Home button: default isometric orientation AND
     // zoom-to-fit the loaded geometry (computed from the OCCT body bounds, which

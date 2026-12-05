@@ -24,6 +24,7 @@ find_package(CURL REQUIRED)
 add_library(materializr_core STATIC
     ${CMAKE_SOURCE_DIR}/src/core/Base64.cpp
     ${CMAKE_SOURCE_DIR}/src/core/Document.cpp
+    ${CMAKE_SOURCE_DIR}/src/core/ModelDiagnostics.cpp
     ${CMAKE_SOURCE_DIR}/src/core/Material.cpp
     ${CMAKE_SOURCE_DIR}/src/core/History.cpp
     ${CMAKE_SOURCE_DIR}/src/core/SelectionManager.cpp
@@ -1370,3 +1371,8 @@ add_test(NAME test_reload_then_move COMMAND test_reload_then_move)
 add_executable(test_combine_sketches test_combine_sketches.cpp)
 target_link_libraries(test_combine_sketches PRIVATE materializr_core gtest gtest_main)
 add_test(NAME test_combine_sketches COMMAND test_combine_sketches)
+
+# test_model_diagnostics - the numbers-only model block appended to bug-report logs
+add_executable(test_model_diagnostics test_model_diagnostics.cpp)
+target_link_libraries(test_model_diagnostics PRIVATE materializr_core gtest gtest_main)
+add_test(NAME test_model_diagnostics COMMAND test_model_diagnostics)

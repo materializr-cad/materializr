@@ -23,6 +23,7 @@ public:
     struct Hooks {
         std::function<std::string()> layoutName;                    // "Classic" / "Modern" / "ImTouch"
         std::function<std::string()> projectName;                   // shown beside "Include your model"
+        std::function<std::string()> modelDiagnostics;              // numbers about the open model, for the log
         std::function<bool(const std::string&)> saveProjectCopy;   // writes the current project there
         std::function<void(const std::string&)> toast;
     };

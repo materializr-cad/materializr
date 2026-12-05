@@ -2664,6 +2664,8 @@ private:
     bool m_contextMenuPending = false;
 
     // Project file + dirty tracking
+    std::string m_projectSavedBy;              // version that wrote the opened file ("" = none)
+    bool m_resyncedAtLoad = false;             // opening it replayed the model from its sketches (bug-report diagnostics)
     std::string m_currentProjectPath;          // empty until first save/load
     // Human name of the current project ("Materializr mug.materializr"). On
     // Android m_currentProjectPath can be a content:// document URI (so

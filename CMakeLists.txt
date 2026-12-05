@@ -313,6 +313,7 @@ add_executable(materializr
     src/core/Base64.cpp
     src/core/LogCapture.cpp
     src/core/Document.cpp
+    src/core/ModelDiagnostics.cpp
     src/core/History.cpp
     src/core/SelectionManager.cpp
     src/core/MeshGuard.cpp

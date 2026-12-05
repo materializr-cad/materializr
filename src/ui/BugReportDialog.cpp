@@ -263,7 +263,12 @@ bool BugReportDialog::saveAttachments(std::string& attachmentsMd, std::vector<Re
         }
     }
     if (m_includeLog && logcapture::available()) {
-        const std::string text = logcapture::snapshot();
+        std::string text = logcapture::snapshot();
+        // Numbers about the model (no names or paths): in-app reports are filed by a
+        // bot, so the reporter is never asked a follow-up and rarely sends the project.
+        if (m_hooks.modelDiagnostics) {
+            try { text += "\n" + m_hooks.modelDiagnostics(); } catch (...) {}
+        }
         const std::string p = m_dir + stem + ".log";
         if (!text.empty() && writeFile(p, std::vector<uint8_t>(text.begin(), text.end()))) {
             m_savedFiles.push_back(p);
