@@ -645,7 +645,15 @@ add_test(NAME test_pattern_multibody COMMAND test_pattern_multibody)
 
 # test_sweep - a profile swept along a path (#167)
 add_executable(test_sweep test_sweep.cpp)
-target_link_libraries(test_sweep PRIVATE materializr_core gtest gtest_main ${OCCT_DATAEXCHANGE_LIBS} TKXSBase)
+# The STEP round-trip test needs the STEP toolkits. OCCT_DATAEXCHANGE_LIBS is only
+# set in the non-Windows branch of the top-level file (Windows links the umbrella
+# ${OpenCASCADE_LIBRARIES} instead), so it is empty there and the test failed to link.
+if(WIN32)
+    set(_mzr_step_libs ${OpenCASCADE_LIBRARIES})
+else()
+    set(_mzr_step_libs ${OCCT_DATAEXCHANGE_LIBS} TKXSBase)
+endif()
+target_link_libraries(test_sweep PRIVATE materializr_core gtest gtest_main ${_mzr_step_libs})
 add_test(NAME test_sweep COMMAND test_sweep)
 
 # test_stl_import - STL triangle soup sews into a clean 6-face solid (parked feature)
