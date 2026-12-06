@@ -1516,3 +1516,164 @@ TEST(SketchOffsetTool, TheSelectionOffsetWasChosenWithStaysSelected) {
     tool.setMode(SketchToolMode::Line);   // drawing something else drops the highlight, as before
     EXPECT_TRUE(tool.getSelectedLines().empty());
 }
+
+// #222: the reporter's own sketch (Bug_Offset.mzr): a wavy spline outline whose arches have a
+// radius of curvature of only ~0.7-0.9 mm. Offsetting it 0.2 mm left sharp cusps at the arch
+// peaks (the chord across a tight bend) and, once committed, a spline refit that wandered up to
+// 0.45 mm off the true parallel curve. The preview showed the raw polyline, so it looked right.
+namespace {
+const float kPts[][2] = {
+    {20, -10},
+    {0, -20},
+    {-20, -10},
+    {17.1132, -5},
+    {14.2265, -10},
+    {11.3397, -5},
+    {8.453, -10},
+    {0, -5},
+    {-8.453, -10},
+    {-14, -5},
+    {-15.3397, -10},
+    {-17.1132, -5},
+    {-19.5992, -9.68054},
+    {-19.3627, -9.20602},
+    {-19.136, -8.72669},
+    {-18.9146, -8.24492},
+    {-18.6947, -7.76245},
+    {-18.4729, -7.28083},
+    {-18.2455, -6.80185},
+    {-18.0072, -6.32823},
+    {-17.7457, -5.86708},
+    {-17.4428, -5.43297},
+    {-16.4294, -7.17149},
+    {-15.9395, -9.22574},
+    {-14.8835, -9.45715},
+    {-14.5981, -7.36489},
+    {-14.0831, -5.33131},
+    {-12.5234, -6.43158},
+    {-11.222, -8.09495},
+    {-9.75234, -9.60554},
+    {-7.79205, -10.1461},
+    {-5.93714, -9.16742},
+    {-4.31628, -7.81422},
+    {-2.7028, -6.45192},
+    {-0.894788, -5.37631},
+    {1.15501, -5.48288},
+    {2.9382, -6.6048},
+    {4.56055, -7.95665},
+    {6.18807, -9.30202},
+    {8.06169, -10.2209},
+    {9.63298, -9.02217},
+    {10.4049, -7.05815},
+    {11.8475, -5.81242},
+    {12.2009, -6.57442},
+    {12.5128, -7.3548},
+    {12.817, -8.13822},
+    {13.1406, -8.91372},
+    {13.5291, -9.65777},
+    {14.8369, -9.78298},
+    {15.2488, -9.05224},
+    {15.5803, -8.28009},
+    {15.8854, -7.49701},
+    {16.1937, -6.7152},
+    {16.5335, -5.94674},
+    {17.4829, -5.43462},
+    {17.9565, -6.12583},
+    {18.3354, -6.87579},
+    {18.6803, -7.64215},
+    {19.0152, -8.41296},
+    {19.3593, -9.17966}
+};
+const int kSpline0[] = {3};
+const int kSpline1[] = {12, 13, 14, 15};
+const int kSpline2[] = {22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36};
+const int kSpline3[] = {42, 43, 44, 45, 46, 47, 4, 48, 49};
+const int kLines[][2] = {{0, 1}, {1, 2}, {0, 1}, {1, 2}};
+
+Sketch makeBug222Sketch() {
+    Sketch sk;
+    std::vector<int> id;
+    for (const auto& p : kPts) id.push_back(sk.addPoint({p[0], p[1]}));
+    for (const auto& l : kLines) sk.addLine(id[l[0]], id[l[1]]);
+    for (const auto* s : {kSpline0, kSpline1, kSpline2, kSpline3}) {
+        const size_t n = (s == kSpline0) ? sizeof(kSpline0) : (s == kSpline1) ? sizeof(kSpline1)
+                       : (s == kSpline2) ? sizeof(kSpline2) : sizeof(kSpline3);
+        std::vector<int> ids;
+        for (size_t i = 0; i < n / sizeof(int); ++i) ids.push_back(id[s[i]]);
+        sk.addSpline(ids);
+    }
+    return sk;
+}
+
+// Middle of the longest spline span: a click that lands on the wavy chain.
+glm::vec2 bug222Click(const Sketch& sk) {
+    glm::vec2 click{0.0f, 0.0f};
+    float best = 0.0f;
+    for (const auto& sp : sk.getSplines()) {
+        const auto s = sk.sampleSpline2D(sp, 24);
+        for (size_t i = 0; i + 1 < s.size(); ++i) {
+            const float l = glm::length(s[i + 1] - s[i]);
+            if (l > best) { best = l; click = (s[i] + s[i + 1]) * 0.5f; }
+        }
+    }
+    return click;
+}
+
+// Sharpest turn (radians) anywhere in a dense run, ignoring the long straight steps.
+float sharpestTurn(const std::vector<std::vector<glm::vec2>>& runs, glm::vec2* at) {
+    float worst = 0.0f;
+    for (const auto& r : runs)
+        for (size_t i = 1; i + 1 < r.size(); ++i) {
+            const glm::vec2 a = r[i] - r[i - 1], b = r[i + 1] - r[i];
+            if (glm::length(a) < 1e-6f || glm::length(b) < 1e-6f) continue;
+            if (std::max(glm::length(a), glm::length(b)) > 0.5f) continue;
+            const float turn = std::acos(glm::clamp(glm::dot(glm::normalize(a), glm::normalize(b)), -1.0f, 1.0f));
+            if (turn > worst) { worst = turn; if (at) *at = r[i]; }
+        }
+    return worst;
+}
+
+} // namespace
+
+TEST(SketchOffsetBug222, TheOffsetOfATightWavyCurveHasNoCusps) {
+    Sketch sk = makeBug222Sketch();
+    OffsetChain ch = walkOffsetChain(sk, bug222Click(sk), 0.5f);
+    ASSERT_TRUE(ch.valid());
+    for (float d : {0.2f, -0.2f}) {
+        OffsetResult res = offsetChain(ch, d, OffsetCorners::Round);
+        ASSERT_TRUE(res.valid) << "d=" << d;
+        materializr::pruneOffset(res, ch, d);
+        std::vector<std::vector<glm::vec2>> runs;
+        materializr::densifySegs(res.segs, runs);
+        glm::vec2 at{};
+        const float turn = sharpestTurn(runs, &at);
+        EXPECT_LT(turn, 1.0472f)
+            << "d=" << d << ": a " << turn * 57.2958f << " degree kink at (" << at.x << ", " << at.y
+            << "); the true parallel curve is smooth because the radius (~0.7 mm) exceeds d";
+    }
+}
+
+TEST(SketchOffsetBug222, TheCommittedCurveStaysOnTheTrueOffset) {
+    Sketch sk = makeBug222Sketch();
+    OffsetChain ch = walkOffsetChain(sk, bug222Click(sk), 0.5f);
+    ASSERT_TRUE(ch.valid());
+    for (float d : {0.2f, -0.2f}) {
+        OffsetResult res = offsetChain(ch, d, OffsetCorners::Round);
+        ASSERT_TRUE(res.valid) << "d=" << d;
+        materializr::pruneOffset(res, ch, d);
+
+        Sketch out;
+        std::set<int> pts, els;
+        materializr::applyOffset(out, res, nullptr, pts, els, false);
+
+        float worst = 0.0f;
+        glm::vec2 at{};
+        for (const auto& sp : out.getSplines())
+            for (const auto& q : out.sampleSpline2D(sp, 24)) {
+                const float dev = std::abs(distanceToChain(ch, q) - std::abs(d));
+                if (dev > worst) { worst = dev; at = q; }
+            }
+        EXPECT_LT(worst, 0.05f) << "d=" << d << ": the committed spline is " << worst
+                                << " mm from the true offset at (" << at.x << ", " << at.y << ")";
+    }
+}

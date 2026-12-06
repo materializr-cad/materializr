@@ -633,7 +633,28 @@ OffsetResult offsetChain(const OffsetChain& ch, float d, OffsetCorners corners) 
                                 const float a = a0 + da * static_cast<float>(k) / steps;
                                 s.pts.push_back(q[i] + glm::vec2(std::cos(a), std::sin(a)) * d);
                             }
-                        } else {                                   // closing: both ends
+                        } else {                                   // closing side
+                            // Radius of curvature the sampling implies here. When it is
+                            // larger than |d| the true parallel curve is smooth through
+                            // this bend, so the chord across it (both end points) would
+                            // only leave a false cusp (#222: arches of ~0.8 mm radius
+                            // offset by 0.2 mm). Take the one point on the bisector,
+                            // pushed out to d/cos(turn/2) so it is exactly d from both
+                            // neighbouring chords and pruning keeps it. Only when the
+                            // radius is <= |d| is a cusp unavoidable (the offset really
+                            // does cross itself) - then keep both ends and let
+                            // pruneOffset cut the loop out.
+                            const float la = glm::length(q[i] - q[i - 1]);
+                            const float lb = glm::length(q[i + 1] - q[i]);
+                            const float radius = 0.5f * (la + lb) / turn;
+                            if (radius > std::abs(d) && turn < 1.2f) {
+                                glm::vec2 bis = tin + tout;
+                                const float bl = glm::length(bis);
+                                if (bl > 1e-9f) {
+                                    s.pts.push_back(q[i] + rightNormal(bis / bl) * (d / std::cos(0.5f * turn)));
+                                    continue;
+                                }
+                            }
                             s.pts.push_back(q[i] + n0 * d);
                             s.pts.push_back(q[i] + n1 * d);
                         }
@@ -1133,37 +1154,61 @@ float distToPolyline(const std::vector<glm::vec2>& poly, glm::vec2 q) {
 // Choose control points for a spline through `curve`.
 //
 // The offset of a B-spline is not a B-spline, so this is a FIT, not an
-// identity: pick n control points evenly along the offset curve, interpolate
-// through them the way Sketch does, and measure how far that lands from the
-// curve we actually want. Double n until it is inside `tol` (or the cap is
-// hit). Starting at the source's own control-point count means an unremarkable
-// offset reproduces the source's density exactly.
+// identity: pick control points along the offset curve, interpolate through
+// them the way Sketch does, and measure how far that lands from the curve we
+// actually want. Start with the source's own control-point count, evenly by
+// arc length, so an unremarkable offset reproduces the source's density
+// exactly. While the fit is outside `tol`, add a control point where it is
+// worst - that puts the extra points on the tight bends that need them
+// instead of spreading them over straight stretches (#222: uniform doubling
+// ran out of points on 0.8 mm-radius arches and left the curve 0.1 mm off).
 std::vector<glm::vec2> fitSplineCtrl(const std::vector<glm::vec2>& curve,
                                      int srcCtrlCount, float tol, int cap) {
     int n = std::max(3, srcCtrlCount > 0 ? srcCtrlCount : 4);
     if (n > cap) n = cap;
-    std::vector<glm::vec2> ctrl;
 
-    auto sampleAt = [&](int count) {
-        std::vector<glm::vec2> out;
-        out.reserve(static_cast<size_t>(count));
-        OffsetSeg probe;                       // reuse the arc-length walker
-        probe.kind = OffsetSeg::Kind::Spline;
-        probe.pts = curve;
-        for (int i = 0; i < count; ++i)
-            out.push_back(probe.at(static_cast<float>(i) / (count - 1)));
-        return out;
+    OffsetSeg probe;                           // reuse the arc-length walker
+    probe.kind = OffsetSeg::Kind::Spline;
+    probe.pts = curve;
+
+    // Cumulative arc length, to turn a point on the curve back into a parameter.
+    std::vector<float> cum(curve.size(), 0.0f);
+    for (size_t i = 1; i < curve.size(); ++i) cum[i] = cum[i - 1] + glm::length(curve[i] - curve[i - 1]);
+    const float total = cum.empty() ? 0.0f : cum.back();
+    auto paramOf = [&](glm::vec2 q) {
+        float best = std::numeric_limits<float>::max(), bt = 0.0f;
+        for (size_t i = 0; i + 1 < curve.size(); ++i) {
+            const glm::vec2 ab = curve[i + 1] - curve[i];
+            const float len2 = glm::dot(ab, ab);
+            const float u = len2 > 1e-12f ? glm::clamp(glm::dot(q - curve[i], ab) / len2, 0.0f, 1.0f) : 0.0f;
+            const float dd = glm::length(q - (curve[i] + ab * u));
+            if (dd < best) { best = dd; bt = cum[i] + u * std::sqrt(len2); }
+        }
+        return total > 1e-9f ? bt / total : 0.0f;
     };
 
+    std::vector<float> ts;
+    for (int i = 0; i < n; ++i) ts.push_back(static_cast<float>(i) / (n - 1));
+
+    std::vector<glm::vec2> ctrl;
     for (;;) {
-        ctrl = sampleAt(n);
-        if (n >= cap) break;
+        ctrl.clear();
+        for (float t : ts) ctrl.push_back(probe.at(t));
+        if (static_cast<int>(ts.size()) >= cap) break;
         // How far does the curve Sketch would actually build land from ours?
         std::vector<glm::vec2> got = Sketch::interpolate2D(ctrl, 12, false);
         float worst = 0.0f;
-        for (glm::vec2 q : got) worst = std::max(worst, distToPolyline(curve, q));
+        glm::vec2 worstAt{0.0f};
+        for (glm::vec2 q : got) {
+            const float dd = distToPolyline(curve, q);
+            if (dd > worst) { worst = dd; worstAt = q; }
+        }
         if (worst <= tol) break;
-        n = std::min(cap, n * 2);
+        const float tNew = paramOf(worstAt);
+        auto it = std::lower_bound(ts.begin(), ts.end(), tNew);
+        // Too close to an existing control point to help: stop rather than loop.
+        if ((it != ts.end() && *it - tNew < 1e-4f) || (it != ts.begin() && tNew - *(it - 1) < 1e-4f)) break;
+        ts.insert(it, tNew);
     }
     return ctrl;
 }
