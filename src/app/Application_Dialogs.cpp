@@ -1602,9 +1602,17 @@ void Application::renderInteractionsPanel() {
     // needs the least width.
     const bool touchRagged = materializr::touchMode();
     auto row = [touchRagged](const char* action, const char* keys) {
+        const float startX = ImGui::GetCursorPosX();
         ImGui::TextUnformatted(action);
         if (touchRagged) ImGui::SameLine();
-        else             ImGui::SameLine(120.0f);
+        else {
+            // The binding column is 120 px, but never closer than a gap after
+            // the label: a long action ("Move / Rotate / Scale", #233) or a
+            // wider font used to run into its own keys.
+            const float afterLabel = startX + ImGui::GetItemRectSize().x +
+                                     ImGui::GetStyle().ItemSpacing.x * 2.0f;
+            ImGui::SameLine(std::max(120.0f, afterLabel));
+        }
         ImGui::TextColored(materializr::accentText(), "%s", keys);
     };
     if (materializr::touchMode()) {
@@ -1657,9 +1665,11 @@ void Application::renderInteractionsPanel() {
     }
     row("Delete selected", lab(KeyAction::Delete).c_str());
     ImGui::SeparatorText(materializr::tr("Transform (body)"));
-    row("Move / Rotate / Scale",
-        (lab(KeyAction::GizmoTranslate) + " / " + lab(KeyAction::GizmoRotate) + " / " +
-         lab(KeyAction::GizmoScale)).c_str());
+    // One action per line (#233): the three names in one label were wider than
+    // the fixed key column and overprinted the W / E / R beside them.
+    row("Move",   lab(KeyAction::GizmoTranslate).c_str());
+    row("Rotate", lab(KeyAction::GizmoRotate).c_str());
+    row("Scale",  lab(KeyAction::GizmoScale).c_str());
     ImGui::SeparatorText(materializr::tr("Sketch"));
     row("Start", "Pick a base plane / face");
     row("Finish / Cancel", "Enter / Esc");

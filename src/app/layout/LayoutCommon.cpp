@@ -337,6 +337,13 @@ void Application::renderViewportTabBar() {
         if (ImGuiTabBar* tb = ImGui::GetCurrentTabBar())
             if (ImGuiTabItem* ti = ImGui::TabBarFindTabByID(tb, tabId))
                 visualOrder.emplace_back(ImGui::TabBarGetTabOrder(tb, ti), m_sessions[i].get());
+        // Pop the tab's own id BEFORE the menu. A visible (selected) tab pushes its id
+        // and a hidden one does not, and the popup's id hashes the id stack. Right-
+        // clicking an inactive tab makes ImGui select it, the sync below hands the
+        // selection straight back, and the menu then looked up a different id and was
+        // dropped on the next press - before its item could fire on release. Every
+        // item in an inactive tab's menu (Close Tab, Save, Move) did nothing (#232).
+        if (visible) ImGui::EndTabItem();
         if (ImGui::BeginPopupContextItem("tabctx")) {
             m_tabCtxMenuSeen = true;
             renderTabMenuItems(i);
@@ -347,7 +354,6 @@ void Application::renderViewportTabBar() {
         // whatever now sits at `i` (#184).
         const bool listChanged = m_sessions.size() != tabsBefore || genBefore != m_tabBarGen;
         if (visible) {
-            ImGui::EndTabItem();
             // Outside sync frames, a visible non-active tab = a user click.
             // A refused switch re-arms the sync so the visual snaps back.
             //
