@@ -388,8 +388,13 @@ void BugReportDialog::render() {
         ImGui::Spacing();
         ImGui::TextColored(accentText(), "%s", tr("Report sent. Thank you!"));
         ImGui::Spacing();
-        ImGui::TextWrapped("%s", tr("It was filed as a public issue on GitHub, where you can follow the replies:"));
+        ImGui::TextWrapped("%s", tr("It was filed as a public issue on GitHub:"));
         ImGui::TextWrapped("%s", m_sentUrl.c_str());
+        ImGui::Spacing();
+        // Reports are filed by a bot account, so GitHub has no address to tell
+        // when we reply. Say so, and keep the link where it can be found again.
+        hint(tr("You won't be notified when we reply. Bookmark this link and check the issue "
+                "page for responses or questions."));
         ImGui::EndChild();
         ImGui::Separator();
         const ImGuiStyle& st = ImGui::GetStyle();
@@ -437,7 +442,8 @@ void BugReportDialog::render() {
     ImGui::InputTextMultiline("##bugDesc", m_desc, sizeof(m_desc), ImVec2(-1, uiSz(0, 130).y));
     if (reportSenderAvailable())
         hint(tr("Your report is filed as a public issue on GitHub, so the screenshot and log "
-                "can be seen by anyone. Don't include anything private."));
+                "can be seen by anyone. Don't include anything private. You won't be notified "
+                "of replies: after sending you get a link to the issue, so check it for responses."));
     else
         hint(tr("This opens a pre-filled issue on GitHub in your browser. Nothing is sent from "
                 "the app - you review it there and submit it with your GitHub account."));
