@@ -158,6 +158,27 @@ TEST(CameraOrbitExit, UprightAndUpsideDownViewsKeepTheirHorizon) {
     }
 }
 
+TEST(CameraOrbitExit, AnElevatedUprightViewKeepsTheWorldUpTurntable) {
+    // The viewport's Ortho button squares nothing up when no face is selected: it
+    // flattens the perspective view as it stands, e.g. 30 degrees above the
+    // horizon, screen-up = world up. Its screen-up is then the PROJECTION of world
+    // Y, which is not a unit axis, and the turntable used to pivot about that tilted
+    // vector - so the orbit after the button tumbled instead of staying level.
+    for (float elev : {20.0f, 35.0f, 60.0f})
+    for (float sg : {1.0f, -1.0f}) {
+        const float e = glm::radians(elev);
+        const glm::vec3 dir(std::cos(e) * 0.6f, sg * std::sin(e), std::cos(e) * 0.8f);
+        Camera cam = orthoView(glm::normalize(dir), {0, sg, 0});
+        cam.orbit(30.0f, 0.0f);
+        cam.tick(1.0f / 60.0f);
+        EXPECT_NEAR(glm::length(cam.getUp() - glm::vec3(0, sg, 0)), 0.0f, kEps)
+            << "elev " << elev << " sg " << sg;
+        // A pure yaw drag keeps the elevation: the horizon stays level.
+        const glm::vec3 d = glm::normalize(cam.getPosition() - cam.getTarget());
+        EXPECT_NEAR(d.y, sg * std::sin(e), 2e-3f) << "elev " << elev << " sg " << sg;
+    }
+}
+
 TEST(CameraOrbitExit, TopViewTipsOffTheHorizonIntoWorldUp) {
     Camera cam = orthoView({0, 1, 0}, {0, 0, -1});
     cam.orbit(0.0f, 5.0f);

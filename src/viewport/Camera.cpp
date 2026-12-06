@@ -73,6 +73,15 @@ static glm::vec3 levelAxisFor(const glm::vec3& dir, const glm::vec3& up, const g
     glm::vec3 u = up - dir * glm::dot(up, dir);
     if (glm::length(u) < 1e-4f) return prev;
     u = glm::normalize(u);
+    // A screen-up that is just world up (or down) seen at an angle - the view is
+    // elevated, the picture is level - pivots about world Y itself. lookAt with Y
+    // projects to the very same screen-up, so nothing rolls; keeping the projected,
+    // tilted vector instead made the orbit after the Ortho button tumble.
+    for (float sg : {1.0f, -1.0f}) {
+        const glm::vec3 wy(0.0f, sg, 0.0f);
+        const glm::vec3 p = wy - dir * glm::dot(wy, dir);
+        if (glm::length(p) > 1e-4f && glm::dot(u, glm::normalize(p)) > 0.9995f) return wy;
+    }
     for (int i = 0; i < 3; ++i)          // an axis-aligned view stays exactly aligned
         for (float sg : {-1.0f, 1.0f}) {
             glm::vec3 a(0.0f);
