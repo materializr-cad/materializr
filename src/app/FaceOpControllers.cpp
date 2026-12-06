@@ -517,6 +517,14 @@ int ProjectSketchController::onBegin(const IopContext& ctx) {
     }
     if (body < 0) return -1;
 
+    // Radial walls are offered on a cylinder only (the one round face the wrap
+    // handles); new projections start with them on.
+    m_faceIsCylinder = false;
+    m_radial = true;
+    try {
+        m_faceIsCylinder = BRepAdaptor_Surface(m_face).GetType() == GeomAbs_Cylinder;
+    } catch (...) {}
+
     m_sketchIds = ctx.doc.getAllSketchIds();
     if (m_sketchIds.empty()) {
         std::fprintf(stderr, "[ProjectSketch] no sketches in document\n");
@@ -559,6 +567,7 @@ std::unique_ptr<Operation> ProjectSketchController::buildOp(
     op->setMode(m_mode == 1 ? ProjectSketchOp::Mode::Emboss
                             : ProjectSketchOp::Mode::Engrave);
     op->setMirror(m_mirror);
+    op->setRadial(m_faceIsCylinder && m_radial);
     return op;
 }
 
@@ -710,6 +719,13 @@ void ProjectSketchController::panelBody(const IopContext& ctx,
         ImGui::SameLine();
         if (ImGui::RadioButton(materializr::tr("Mirrored"), &dir, 1)) changed = true;
         m_mirror = dir == 1;
+    }
+
+    // Round face: the walls can run along the radius, so a wide mark keeps square
+    // edges all the way round instead of cutting in along the sketch's normal.
+    if (m_faceIsCylinder) {
+        if (ImGui::Checkbox(materializr::tr("Radial walls"), &m_radial)) changed = true;
+        ImGui::TextDisabled("%s", materializr::tr("Cut or raise along the radius of the cylinder, not straight in."));
     }
 
     ImGui::TextDisabled("%s", materializr::trFormat("Depth: %s", materializr::fmtLength(m_depth)).c_str());

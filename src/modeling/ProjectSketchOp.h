@@ -36,6 +36,12 @@ public:
     // looking along the sketch normal). Off = project as drawn.
     void setMirror(bool m) { m_mirror = m; }
     bool getMirror() const { return m_mirror; }
+    // On a CYLINDER face: cut/raise with walls that run along the radius (the mark
+    // keeps square edges however far round the wall it sits) rather than straight
+    // along the sketch's normal. Ignored on other faces. Off = the original stamp,
+    // which is what files saved before this option hold.
+    void setRadial(bool r) { m_radial = r; }
+    bool getRadial() const { return m_radial; }
 
     int    getBodyId() const { return m_bodyId; }
     int    getSketchId() const { return m_sketchId; }
@@ -68,5 +74,6 @@ private:
     double m_depth = 1.0;
     Mode m_mode = Mode::Engrave;
     bool m_mirror = false;
+    bool m_radial = false;
     TopoDS_Shape m_previousShape;   // for undo
 };

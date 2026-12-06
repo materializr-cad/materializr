@@ -1681,6 +1681,8 @@ inline const TrEntry kZhCatalogue[] = {
     { "Along a sketch line", "沿草图直线" },
     { "Also autosave every few minutes", "另外每隔几分钟自动保存" },
     { "As drawn", "按绘制方向" },
+    { "Radial walls", "径向壁" },
+    { "Cut or raise along the radius of the cylinder, not straight in.", "沿圆柱半径切入或凸起，而不是沿直线向内。" },
     { "Big model: the body updates when you finish the sketch.", "模型较大：完成草图后实体才会更新。" },
     { "Built for fingers. A full-screen model with floating buttons and big touch targets. Made for tablets.", "为手指而设计。全屏模型、浮动按钮和大触控区域。适合平板。" },
     { "Chord", "弦长" },

@@ -32,6 +32,11 @@
 #include <atomic>
 #include <chrono>
 #include <BRepPrimAPI_MakePrism.hxx>
+#include <BRepBuilderAPI_Sewing.hxx>
+#include <BRepBuilderAPI_MakeSolid.hxx>
+#include <BRepOffsetAPI_ThruSections.hxx>
+#include <TopoDS_Shell.hxx>
+#include <TopoDS_Solid.hxx>
 #include <BRepAlgoAPI_Cut.hxx>
 #include <BRepAlgoAPI_Fuse.hxx>
 #include <BRepCheck_Analyzer.hxx>
@@ -137,10 +142,16 @@ TopoDS_Face singleWireFace(const Handle(Geom_Surface)& surf, TopoDS_Wire w) {
 // so it never splits at the silhouette or seam the way ray-projection does -
 // a wide logo wraps cleanly all the way around. `uO` is the angle of the front
 // (where the sketch faces), so the sketch origin lands centred there.
+//
+// `buildOn` (default: `cyl` itself) is the surface the loop is drawn on. The (u,v)
+// numbers always come from `cyl`'s radius, so a concentric cylinder of another
+// radius gets the SAME loop in angle and height - the radial stamp's two ends.
 TopoDS_Wire wrapWireOnCylinder(const TopoDS_Wire& w,
                                const Handle(Geom_CylindricalSurface)& cyl,
                                const gp_Pnt& O, const gp_Dir& sketchX,
-                               const gp_Dir& sketchY, double uO) {
+                               const gp_Dir& sketchY, double uO,
+                               Handle(Geom_CylindricalSurface) buildOn = nullptr) {
+    if (buildOn.IsNull()) buildOn = cyl;
     const gp_Ax3& ax = cyl->Position();
     const gp_Pnt P = ax.Location();
     const gp_Dir Z = ax.Direction();
@@ -201,7 +212,7 @@ TopoDS_Wire wrapWireOnCylinder(const TopoDS_Wire& w,
             double len = a.Distance(b);
             if (len < 1e-12) continue;
             Handle(Geom2d_Line) ln = new Geom2d_Line(a, gp_Dir2d(gp_Vec2d(a, b)));
-            TopoDS_Edge e = BRepBuilderAPI_MakeEdge(ln, cyl, 0.0, len);
+            TopoDS_Edge e = BRepBuilderAPI_MakeEdge(ln, buildOn, 0.0, len);
             BRepLib::BuildCurve3d(e);
             mw.Add(e);
         }
@@ -216,9 +227,8 @@ TopoDS_Wire wrapWireOnCylinder(const TopoDS_Wire& w,
 // orientation search chased its tail (a six-bladed aperture logo failed
 // both flip attempts). Single-wire faces orient reliably, and the cut
 // needs no orientation reasoning at all.
-TopoDS_Shape faceOnSurface(const TopoDS_Face& target, TopoDS_Wire outer,
+TopoDS_Shape faceOnSurface(const Handle(Geom_Surface)& surf, TopoDS_Wire outer,
                            const std::vector<TopoDS_Wire>& holes) {
-    Handle(Geom_Surface) surf = BRep_Tool::Surface(target);
     TopoDS_Face outerF = singleWireFace(surf, outer);
     if (outerF.IsNull()) return TopoDS_Shape();
     if (holes.empty()) return outerF;
@@ -240,6 +250,51 @@ TopoDS_Shape faceOnSurface(const TopoDS_Face& target, TopoDS_Wire outer,
         TopoDS_Shape res = cut.Shape();
         if (res.IsNull() || faceArea(res) <= 0.0) return TopoDS_Shape();
         return res;
+    } catch (...) { return TopoDS_Shape(); }
+}
+
+// The RADIAL stamp for a wrapped mark: the region on the cylinder of radius rA and
+// the same region on the concentric cylinder of radius rB, joined by walls that run
+// along the radius (ruled between the two loops, which differ only in radius) -
+// so a wide mark keeps square edges all the way round instead of cutting in along
+// the sketch's normal. Null when the pieces will not close into a solid.
+TopoDS_Shape radialStamp(const TopoDS_Wire& outerA, const std::vector<TopoDS_Wire>& holesA,
+                         const Handle(Geom_CylindricalSurface)& surfA,
+                         const TopoDS_Wire& outerB, const std::vector<TopoDS_Wire>& holesB,
+                         const Handle(Geom_CylindricalSurface)& surfB) {
+    try {
+        TopoDS_Shape fa = faceOnSurface(surfA, outerA, holesA);
+        TopoDS_Shape fb = faceOnSurface(surfB, outerB, holesB);
+        if (fa.IsNull() || fb.IsNull()) return TopoDS_Shape();
+        BRepBuilderAPI_Sewing sew(1e-3);
+        sew.Add(fa);
+        sew.Add(fb);
+        auto wall = [&](const TopoDS_Wire& a, const TopoDS_Wire& b) {
+            BRepOffsetAPI_ThruSections ts(Standard_False, Standard_True);
+            ts.AddWire(a);
+            ts.AddWire(b);
+            ts.Build();
+            if (!ts.IsDone()) return false;
+            sew.Add(ts.Shape());
+            return true;
+        };
+        if (!wall(outerA, outerB)) return TopoDS_Shape();
+        for (size_t i = 0; i < holesA.size() && i < holesB.size(); ++i)
+            if (!wall(holesA[i], holesB[i])) return TopoDS_Shape();
+        sew.Perform();
+        TopoDS_Shape sewn = sew.SewedShape();
+        TopoDS_Shell shell;
+        for (TopExp_Explorer ex(sewn, TopAbs_SHELL); ex.More(); ex.Next()) {
+            shell = TopoDS::Shell(ex.Current());
+            break;
+        }
+        if (shell.IsNull()) return TopoDS_Shape();
+        BRepBuilderAPI_MakeSolid ms(shell);
+        if (!ms.IsDone()) return TopoDS_Shape();
+        TopoDS_Solid solid = ms.Solid();
+        BRepLib::OrientClosedSolid(solid);
+        if (!BRepCheck_Analyzer(solid).IsValid()) return TopoDS_Shape();
+        return solid;
     } catch (...) { return TopoDS_Shape(); }
 }
 
@@ -396,7 +451,8 @@ bool ProjectSketchOp::execute(Document& doc) {
             }
         }
         const bool doMirror = m_mirror && mirrorTrsf.Form() != gp_Identity;
-        auto projectWire = [&](const TopoDS_Wire& wir0) -> TopoDS_Wire {
+        auto projectWire = [&](const TopoDS_Wire& wir0,
+                               const Handle(Geom_CylindricalSurface)& on = nullptr) -> TopoDS_Wire {
             TopoDS_Wire wir = wir0;
             if (doMirror) {
                 try {
@@ -405,7 +461,7 @@ bool ProjectSketchOp::execute(Document& doc) {
             }
             return cyl.IsNull()
                 ? projectNearest(wir, m_targetFace, dir, org)
-                : wrapWireOnCylinder(wir, cyl, org, sketchX, sketchY, uO);
+                : wrapWireOnCylinder(wir, cyl, org, sketchX, sketchY, uO, on);
         };
 
         // One stamp tool per region: project outer + hole wires, rebuild as
@@ -414,6 +470,40 @@ bool ProjectSketchOp::execute(Document& doc) {
         // tangent contact.
         const double eps = 0.05;
         const gp_Vec dv(dir);
+
+        // Radial walls (cylinders only): the stamp runs between two concentric
+        // cylinders - rA just clear of the surface, rB at the full depth - and its
+        // walls follow the radius, instead of the straight push along the sketch's
+        // normal. "Out" is away from the material: larger radius on an outside
+        // wall, smaller inside a bore.
+        const bool radial = m_radial && !cyl.IsNull();
+        Handle(Geom_CylindricalSurface) surfA, surfB;
+        if (radial) {
+            double outSign = 1.0;
+            try {
+                BRepGProp_Face gf(m_targetFace);
+                double u1, u2, v1, v2;
+                gf.Bounds(u1, u2, v1, v2);
+                gp_Pnt pc;
+                gp_Vec nv;
+                gf.Normal(0.5 * (u1 + u2), 0.5 * (v1 + v2), pc, nv);
+                const gp_Ax3& cax = cyl->Position();
+                gp_Vec rad(cax.Location(), pc);
+                rad -= gp_Vec(cax.Direction()) * rad.Dot(gp_Vec(cax.Direction()));
+                if (nv.Dot(rad) < 0.0) outSign = -1.0;
+            } catch (...) {}
+            const double r = cyl->Radius();
+            const bool eng = m_mode == Mode::Engrave;
+            const double rA = r + outSign * (eng ? eps : -eps);
+            const double rB = r - outSign * (eng ? m_depth : -m_depth);
+            if (rA < 1e-3 || rB < 1e-3) {
+                std::fprintf(stderr,
+                    "[ProjectSketch] depth reaches the axis of the cylinder\n");
+                return false;
+            }
+            surfA = new Geom_CylindricalSurface(cyl->Position(), rA);
+            surfB = new Geom_CylindricalSurface(cyl->Position(), rB);
+        }
         TopTools_ListOfShape tools;
         double toolVolume = 0.0;
         int skipped = 0;
@@ -433,6 +523,25 @@ bool ProjectSketchOp::execute(Document& doc) {
             std::fprintf(stderr,
                 "[ProjectSketch] region %zu: projecting outer wire onto face.\n",
                 ri);
+            if (radial) {
+                TopoDS_Wire oA = projectWire(reg.outerWire, surfA);
+                TopoDS_Wire oB = projectWire(reg.outerWire, surfB);
+                if (oA.IsNull() || oB.IsNull()) { skipped++; continue; }
+                std::vector<TopoDS_Wire> hA, hB;
+                bool ok = true;
+                for (const auto& hw : reg.holeWires) {
+                    TopoDS_Wire a = projectWire(hw, surfA), b = projectWire(hw, surfB);
+                    if (a.IsNull() || b.IsNull()) { ok = false; break; }
+                    hA.push_back(a);
+                    hB.push_back(b);
+                }
+                TopoDS_Shape stamp = ok ? radialStamp(oA, hA, surfA, oB, hB, surfB)
+                                        : TopoDS_Shape();
+                if (stamp.IsNull()) { skipped++; continue; }
+                toolVolume += std::abs(shapeVolume(stamp));
+                tools.Append(stamp);
+                continue;
+            }
             TopoDS_Wire outer = projectWire(reg.outerWire);
             if (outer.IsNull()) { skipped++; continue; }
             std::vector<TopoDS_Wire> holes;
@@ -443,7 +552,7 @@ bool ProjectSketchOp::execute(Document& doc) {
                 holes.push_back(ph);
             }
             if (!holesOk) { skipped++; continue; }
-            TopoDS_Shape sub = faceOnSurface(m_targetFace, outer, holes);
+            TopoDS_Shape sub = faceOnSurface(tsurf, outer, holes);
             if (sub.IsNull()) { skipped++; continue; }
 
             gp_Trsf shift;
@@ -618,6 +727,7 @@ std::string ProjectSketchOp::serializeParams() const {
                   m_bodyId, m_sketchId, m_depth, static_cast<int>(m_mode));
     blob += buf;
     if (m_mirror) blob += ";mirror=1";
+    if (m_radial) blob += ";radial=1";
     if (!m_regionFilter.empty()) {
         blob += ";regions=";
         for (size_t i = 0; i < m_regionFilter.size(); ++i) {
@@ -680,6 +790,7 @@ bool ProjectSketchOp::deserializeParams(const std::string& blob) {
             any = true;
         }
         else if (key == "mirror") { m_mirror = std::atoi(val.c_str()) != 0; any = true; }
+        else if (key == "radial") { m_radial = std::atoi(val.c_str()) != 0; any = true; }
         else if (key == "regions") {
             m_regionFilter.clear();
             size_t p = 0;

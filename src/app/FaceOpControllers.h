@@ -129,6 +129,8 @@ private:
     float m_depth = 1.0f;
     int   m_mode = 0;               // 0=Engrave, 1=Emboss
     bool  m_mirror = false;         // false = as drawn, true = mirrored
+    bool  m_faceIsCylinder = false; // the radial-walls option only exists then
+    bool  m_radial = true;          // walls along the radius (cylinder faces)
     int   m_cycleMode = 0;          // 0=all, 1=loops only, 2=islands only
 };
 

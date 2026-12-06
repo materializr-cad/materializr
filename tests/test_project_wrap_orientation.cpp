@@ -12,6 +12,7 @@
 #include "modeling/ProjectSketchOp.h"
 #include "modeling/Sketch.h"
 
+#include <BRepCheck_Analyzer.hxx>
 #include <BRepGProp.hxx>
 #include <BRepPrimAPI_MakeCylinder.hxx>
 #include <GProp_GProps.hxx>
@@ -164,4 +165,126 @@ TEST(ProjectCascade, FollowsItsSketchAndGoesWhenTheSketchIsDeleted) {
     ASSERT_TRUE(hist.undo(doc));
     GProp_GProps g4; BRepGProp::VolumeProperties(doc.getBody(body), g4);
     EXPECT_NEAR(g4.Mass(), g2.Mass(), 1e-6);
+}
+
+// ---- Radial walls (cylinders) --------------------------------------------------
+// A wrapped mark used to be pushed straight along the sketch's normal, so a wide
+// one cut in at a slant toward its sides (the Takuya report: "the edges cut
+// diagonally into the side"). With radial walls the stamp is the region between two
+// concentric cylinders, so its volume is exact: area * (depth -/+ depth^2 / 2r).
+namespace {
+struct WrapResult { bool ok = false; double delta = 0.0; bool valid = false; };
+
+WrapResult wrapRect(bool radial, ProjectSketchOp::Mode mode, double depth, bool withHole,
+                    bool serializeRoundTrip = false, float halfWidth = 6.0f) {
+    WrapResult out;
+    Document doc;
+    TopoDS_Shape cylShape =
+        BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(0, 0, 0), gp_Dir(0, 1, 0)), 10.0, 40.0).Shape();
+    gp_Trsf mv;
+    mv.SetTranslation(gp_Vec(0, -20, 0));
+    cylShape.Move(TopLoc_Location(mv));
+    const int body = doc.addBody(cylShape, "Cyl");
+    auto sk = std::make_shared<Sketch>();
+    sk->setPlane(gp_Pln(gp_Ax3(gp_Pnt(0, 0, 30), gp_Dir(0, 0, 1), gp_Dir(1, 0, 0))));
+    auto rect = [&](float x0, float y0, float x1, float y1) {
+        const glm::vec2 p[] = {{x0, y0}, {x1, y0}, {x1, y1}, {x0, y1}};
+        int id[4];
+        for (int i = 0; i < 4; ++i) id[i] = sk->addPoint(p[i]);
+        for (int i = 0; i < 4; ++i) sk->addLine(id[i], id[(i + 1) % 4]);
+    };
+    rect(-halfWidth, 2, halfWidth, 8);     // 12 x 6 = 72, about +/-34 degrees round
+    if (withHole) rect(-2, 4, 2, 6);       // 4 x 2 = 8 left out
+    const int sid = doc.addSketch(sk, "Mark");
+
+    TopoDS_Face side;
+    for (TopExp_Explorer e(doc.getBody(body), TopAbs_FACE); e.More(); e.Next()) {
+        BRepAdaptor_Surface a(TopoDS::Face(e.Current()));
+        if (a.GetType() == GeomAbs_Cylinder) side = TopoDS::Face(e.Current());
+    }
+    if (side.IsNull()) return out;
+    GProp_GProps g0; BRepGProp::VolumeProperties(doc.getBody(body), g0);
+
+    ProjectSketchOp op;
+    op.setBody(body);
+    op.setTargetFace(side);
+    op.setSketchId(sid);
+    op.setDepth(depth);
+    op.setMode(mode);
+    op.setRadial(radial);
+    if (withHole) {
+        // Only the region that HAS the hole: the island inside it is a region of
+        // its own and would otherwise be engraved too, filling the hole back in.
+        const auto regions = sk->buildRegions();
+        for (size_t i = 0; i < regions.size(); ++i)
+            if (!regions[i].holeWires.empty()) op.setRegionFilter({static_cast<int>(i)});
+    }
+    if (serializeRoundTrip) {
+        ProjectSketchOp copy;
+        if (!copy.deserializeParams(op.serializeParams()) || copy.getRadial() != radial) return out;
+    }
+    if (!op.execute(doc)) return out;
+    GProp_GProps g1; BRepGProp::VolumeProperties(doc.getBody(body), g1);
+    out.ok = true;
+    out.delta = mode == ProjectSketchOp::Mode::Engrave ? g0.Mass() - g1.Mass()
+                                                       : g1.Mass() - g0.Mass();
+    out.valid = BRepCheck_Analyzer(doc.getBody(body)).IsValid();
+    return out;
+}
+} // namespace
+
+TEST(ProjectRadial, EngraveRemovesTheExactRadialSlab) {
+    const auto r = wrapRect(true, ProjectSketchOp::Mode::Engrave, 2.0, false);
+    ASSERT_TRUE(r.ok);
+    EXPECT_TRUE(r.valid);
+    EXPECT_NEAR(r.delta, 72.0 * (2.0 - 4.0 / 20.0), 72.0 * 1.8 * 0.01);
+}
+
+TEST(ProjectRadial, EmbossAddsTheExactRadialSlab) {
+    const auto r = wrapRect(true, ProjectSketchOp::Mode::Emboss, 2.0, false);
+    ASSERT_TRUE(r.ok);
+    EXPECT_TRUE(r.valid);
+    EXPECT_NEAR(r.delta, 72.0 * (2.0 + 4.0 / 20.0), 72.0 * 2.2 * 0.01);
+}
+
+TEST(ProjectRadial, AMarkWithAHoleKeepsTheHoleUntouched) {
+    const auto r = wrapRect(true, ProjectSketchOp::Mode::Engrave, 1.5, true);
+    ASSERT_TRUE(r.ok);
+    EXPECT_TRUE(r.valid);
+    EXPECT_NEAR(r.delta, (72.0 - 8.0) * (1.5 - 2.25 / 20.0), 64.0 * 1.4 * 0.01);
+}
+
+TEST(ProjectRadial, TheStraightStampIsStillWhatTheOptionOffGives) {
+    // Nothing changes for existing projects: the straight push removes a different
+    // (larger) amount than the radial one for the same wide mark.
+    const auto straight = wrapRect(false, ProjectSketchOp::Mode::Engrave, 2.0, false);
+    const auto radial = wrapRect(true, ProjectSketchOp::Mode::Engrave, 2.0, false);
+    ASSERT_TRUE(straight.ok);
+    ASSERT_TRUE(radial.ok);
+    EXPECT_GT(std::fabs(straight.delta - radial.delta), 0.5);
+}
+
+TEST(ProjectRadial, TheOptionSurvivesSaveAndReload) {
+    ProjectSketchOp op;
+    op.setRadial(true);
+    ProjectSketchOp copy;
+    ASSERT_TRUE(copy.deserializeParams(op.serializeParams()));
+    EXPECT_TRUE(copy.getRadial());
+    ProjectSketchOp plain, plainCopy;
+    ASSERT_TRUE(plainCopy.deserializeParams(plain.serializeParams()));
+    EXPECT_FALSE(plainCopy.getRadial()) << "files saved before the option stay as they were";
+}
+
+TEST(ProjectRadial, AMarkWiderThanTheSilhouetteWrapsRoundWithSquareEdges) {
+    // Takuya's case: lettering wider than the cylinder is across. 35 mm on a 10 mm
+    // radius runs 200 degrees round - far past the silhouette, where a straight push
+    // cuts in at a slant. The radial stamp still removes the exact slab.
+    for (auto mode : {ProjectSketchOp::Mode::Engrave, ProjectSketchOp::Mode::Emboss}) {
+        const auto r = wrapRect(true, mode, 1.0, false, false, 17.5f);
+        ASSERT_TRUE(r.ok) << (mode == ProjectSketchOp::Mode::Engrave ? "engrave" : "emboss");
+        EXPECT_TRUE(r.valid);
+        const double k = mode == ProjectSketchOp::Mode::Engrave ? (1.0 - 1.0 / 20.0)
+                                                                : (1.0 + 1.0 / 20.0);
+        EXPECT_NEAR(r.delta, 35.0 * 6.0 * k, 35.0 * 6.0 * k * 0.01);
+    }
 }
