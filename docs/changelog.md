@@ -5,12 +5,78 @@ All notable changes to Materializr are documented here. Format loosely follows
 
 ## [Unreleased]
 
+## [1.8.1-beta.1] - 2026-12-06
+
+Beta (Settings > Include pre-release builds). Changes since 1.8.0, from the tester lists
+of 11-25 to 12-06.
+
 ### Added
 
-- **Report a Bug sends from inside the app on iOS / iPadOS too.** Send files the
-  report as a GitHub issue, as on desktop and Android, instead of opening a
-  pre-filled GitHub page; that page is still the fallback. The "Log" attachment
-  is now offered on iOS as well. `PRIVACY.md` is updated to match.
+- **Traditional Chinese (繁體中文)** is the eighth interface language (#208).
+- **Tabs can be reordered and closed without switching to them.** Drag in Classic and
+  Modern; Move Left / Move Right is in every layout's tab menu. Ctrl+T opens and Ctrl+W
+  closes a tab, the Home Screen strip has a menu, and closing a tab goes back to where you
+  were, Home Screen included (#184, #192).
+- **Tool dialogs open in one shared spot,** clear of the ViewCube, framed the same way,
+  and remember where you drag them. Scale Face takes typed values, the Construction Plane's
+  typed Move has its own dialog and a Move / Rotate gizmo toggle, and the AI Assistant
+  opens where you left the last dialog (#196, #201).
+- **ViewCube: an orthographic view on demand,** next to Home. It orbits as a level
+  turntable.
+- **Home Screen:** "Remove from list" on a recent project (#217), and Modern and im-touch
+  get the logo menu button that Classic's menu bar has (#197).
+- **Add Axis along edges** makes one axis per selected straight edge (#198).
+- **Project onto a cylinder** has a radial-walls option for marks wrapped around it.
+- **Sketch list:** Shift selects a range of sketches, and the History names the sketch a
+  step uses (#218, #219).
+- **Report a Bug sends from inside the app on iOS / iPadOS too,** as on desktop and
+  Android, instead of opening a pre-filled GitHub page (that page is still the fallback).
+  The Log attachment is offered there as well. The log now carries a block of numbers
+  about the open model, and the dialog says that replies are not notified and points to
+  the issue link. `PRIVACY.md` is updated to match.
+
+### Changed
+
+- **Dragging a point onto another point joins them,** and so does carrying one there with
+  the move gizmo (#203, #213).
+- **Offset and Mirror no longer weld new points to anything within 0.3 mm.** A small
+  offset used to land on top of the line it was made from (#216, #222).
+- **Offset keeps its selection** lit and selected, remembers Round or Sharp corners across
+  restarts, and Cancelling Mirror keeps the selection it started from (#199, #200, #220,
+  #221).
+- **Small Push, Extrude and Subtract values** show a fixed-size direction arrow with the
+  value on a leader line (#224). The sketch rotate ring and the Mirror ring say what they
+  are and show the steps they snap to; the Mirror ring follows the Angle snap setting
+  (#189, #214).
+- **Subtract into an imported STL** now says meshes can't be cut, instead of "doesn't
+  reach any body" (#210).
+- **Linux and macOS keep `imgui.ini` in the config folder,** not the folder the program
+  was started from (#191).
+- **Classic: the Move, Rotate and Scale rows of the Interactions panel** are one row each,
+  with the key beside the label (#233).
+
+### Fixed
+
+- **Offset on tight spline bends.** The offset of a spline with sharp arches (about 0.2 to
+  0.8 mm radius) showed false points where it cut across a bend, and the applied curve
+  could drift up to 0.1 mm from the preview. Both are fixed (#222).
+- **Touch: picking Move from a menu no longer clears the selection.** A tap on a menu or
+  window in front of the 3D view was also read as a tap on the view once it closed, so
+  Transform > Move could clear what you had just selected and close Move again (#223).
+- **STEP export:** bent sweeps no longer lose their elbow when the file is imported again
+  (#227).
+- **Android: a hovering stylus moves the cursor again** (button highlights, tooltips, the
+  sketch cursor). This was a regression in 1.8.0 (#223).
+- **Classic: every item in an inactive tab's right-click menu** (Save, Save As, Move,
+  Close Tab) did nothing; they work now (#232).
+- **Moving one of two circles drawn from the same centre** no longer drags the other
+  (#215).
+- **Tabs:** closing a tab's menu by clicking away or right-clicking a background tab no
+  longer switches to it, opening a deleted project from the Home Screen no longer leaves an
+  empty tab, and deleting a point between two lines keeps the line (#184, #190, #192).
+- **Combine Sketches:** absorbed lines and constraints stay on the copied elements.
+- im-touch: the step editor popup no longer runs off the bottom of an iPad screen, and a
+  rail tool held for reordering is not dropped by panel scrolling (#180).
 
 ## [1.8.0] - 2026-11-23
 
