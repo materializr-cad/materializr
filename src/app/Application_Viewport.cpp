@@ -4022,6 +4022,12 @@ void Application::renderViewport() {
 
         bool viewportHovered = ImGui::IsItemHovered();
         if (materializr::touchMode()) {
+            // Window queues a tap for EVERY quick touch, wherever it lands. Note
+            // whether this press began on the canvas itself: a tap on a flyout or
+            // window in front of it must not be picked up here once that closes,
+            // which cleared the selection the tapped item was about to use (#223).
+            if (ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+                m_touchPressOnCanvas = viewportHovered;
             // ImGui drops IsItemHovered() a couple of frames into a press-drag - the
             // window-move grab claims the ActiveId, so the plain Image stops reading
             // as hovered and this whole input block (incl. the live sketch preview's
@@ -5682,10 +5688,19 @@ void Application::renderViewport() {
                     // lift frame is at the tap position (no motion parked it), so
                     // the same downstream branches select the right thing. Desktop
                     // keeps click-to-select on press.
+                    // Window sees the tap before ImGui does: ImGui applies a
+                    // touch's position, press and release on successive frames.
+                    // Leave the tap queued until all of it has been applied, so
+                    // m_touchPressOnCanvas describes THIS press.
+                    const bool tapSettled =
+                        !ImGui::IsMouseDown(ImGuiMouseButton_Left) &&
+                        ImGui::GetCurrentContext()->InputEventsQueue.Size == 0;
                     float _tapSelX = 0.0f, _tapSelY = 0.0f;
                     const bool selectClicked =
                         materializr::touchMode()
-                            ? (m_window && m_window->consumeSingleTap(_tapSelX, _tapSelY))
+                            ? (tapSettled && m_window &&
+                               m_window->consumeSingleTap(_tapSelX, _tapSelY) &&
+                               m_touchPressOnCanvas)
                             : ImGui::IsMouseClicked(ImGuiMouseButton_Left);
                     (void)_tapSelX; (void)_tapSelY;
                     bool regionConsumedClick = false;
@@ -5870,7 +5885,8 @@ void Application::renderViewport() {
                     // SKIPPED on the escalation frame - so the body can't be reverted
                     // back to a face even when a quick tap's down+up share one frame.
                     const bool touchDbl =
-                        materializr::touchMode() && m_window && m_window->consumeDoubleTap();
+                        materializr::touchMode() && tapSettled && m_window &&
+                        m_window->consumeDoubleTap() && m_touchPressOnCanvas;
                     const bool bodyEscalate = touchDbl ||
                         (!materializr::touchMode() &&
                          ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left));

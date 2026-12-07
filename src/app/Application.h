@@ -1323,6 +1323,7 @@ private:
     // block alive while a left press-drag that began over the viewport is in
     // flight so onMouseMove keeps following the finger. Cleared on button-up.
     bool m_viewportInputLatch = false;
+    bool m_touchPressOnCanvas = false; // the current/last touch press hit the 3D canvas
     // Touch: a menu-bar toggle that force-raises the system soft keyboard (some
     // Android builds don't reliably auto-raise it on field focus). OR'd with
     // io.WantTextInput; typed text still flows into whatever field is focused.
