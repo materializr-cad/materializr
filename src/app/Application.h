@@ -274,6 +274,7 @@ private:
     int m_tabBarGen = 0;
     // The tool-dialog spot as last written to settings (see saveRememberedUiStateIfChanged).
     materializr::ToolDialogSpot m_savedDialogSpot;
+    int m_savedDialogSizesRev = 0;   // toolDialogSizes().rev as last written
     // Re-order the tabs to `order` (every session exactly once), as the Classic tab
     // bar's drag reports it. Ignored if it isn't a permutation of the current tabs.
     void applyTabOrder(const std::vector<const ProjectSession*>& order);

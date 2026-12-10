@@ -2424,6 +2424,7 @@ AppSettings Application::currentSettings() const {
         s.toolDialogSpotSet = sp.set;
         s.toolDialogRightOff = sp.rightOff / us;
         s.toolDialogTopOff = sp.topOff / us;
+        s.toolDialogSizes = materializr::serializeToolDialogSizes();
     }
     s.orbitButton = m_orbitButton;
     s.panButton = m_panButton;
@@ -2550,8 +2551,11 @@ void Application::saveRememberedUiStateIfChanged() {
     const bool spotChanged = sp.set != m_savedDialogSpot.set ||
                              sp.rightOff != m_savedDialogSpot.rightOff ||
                              sp.topOff != m_savedDialogSpot.topOff;
-    const bool spotDue = spotChanged && !ImGui::IsMouseDown(ImGuiMouseButton_Left);
+    const int sizesRev = materializr::toolDialogSizes().rev;
+    const bool spotDue = (spotChanged || sizesRev != m_savedDialogSizesRev) &&
+                         !ImGui::IsMouseDown(ImGuiMouseButton_Left);
     if (sw == m_savedToolSwitches && m_menuSectionsOpen == m_savedMenuSections && !spotDue) return;
+    m_savedDialogSizesRev = sizesRev;
     m_savedToolSwitches = sw;
     m_savedMenuSections = m_menuSectionsOpen;
     m_savedDialogSpot = sp;
@@ -2621,6 +2625,8 @@ void Application::applyAppSettings(const AppSettings& s) {
         sp.rightOff = std::min(0.0f, s.toolDialogRightOff * us);
         sp.topOff = std::max(0.0f, s.toolDialogTopOff * us);
         m_savedDialogSpot = sp;
+        materializr::parseToolDialogSizes(s.toolDialogSizes);
+        m_savedDialogSizesRev = materializr::toolDialogSizes().rev;
     }
     if (m_touchRailW < 64.0f)  m_touchRailW = 64.0f;
     if (m_touchRailW > 208.0f) m_touchRailW = 208.0f;   // 2-column rail range

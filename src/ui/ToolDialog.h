@@ -81,6 +81,68 @@ inline void toolDialogPlace(float s) {
     ImGui::SetNextWindowPos(toolDialogCorner(s), ImGuiCond_Appearing, ImVec2(1.0f, 0.0f));
 }
 
+// Resizing (#234). Most tool dialogs size themselves to their content and cannot be resized, which
+// is a problem on a small screen or for a long translated label. They now get a grip in the bottom
+// right corner (mouse or finger). Dragging it fixes the dialog at that size, remembered per dialog;
+// double-clicking the grip gives it back to its content. Dialogs that already resize themselves
+// (they carry neither NoResize nor AlwaysAutoResize) are left alone.
+struct ToolDialogResizeState { std::string key; bool grip = false; };
+inline ToolDialogResizeState& toolDialogResizeState() { static ToolDialogResizeState s; return s; }
+
+inline std::string toolDialogSizeKey(const char* name) {
+    std::string k(name);
+    const size_t hh = k.find("###");
+    if (hh != std::string::npos) return k.substr(hh + 3);   // the stable id, not the translated title
+    const size_t h2 = k.find("##");
+    if (h2 != std::string::npos && h2 > 0) k.erase(h2);
+    return k;
+}
+
+inline void toolDialogResizeGrip(float s) {
+    ToolDialogResizeState& st = toolDialogResizeState();
+    if (!st.grip || st.key.empty()) return;
+    ImGuiWindow* win = ImGui::GetCurrentWindow();
+    const ImVec2 pos = ImGui::GetWindowPos(), sz = ImGui::GetWindowSize();
+    const float g = 22.0f * s;
+    const ImRect bb(ImVec2(pos.x + sz.x - g, pos.y + sz.y - g), ImVec2(pos.x + sz.x, pos.y + sz.y));
+    const ImGuiID id = win->GetID("##tdresize");
+    bool hov = false, held = false;
+    ImGui::KeepAliveID(id);   // ButtonBehavior alone does not: ImGui would drop the drag after a frame
+    ImGui::ButtonBehavior(bb, id, &hov, &held, ImGuiButtonFlags_PressedOnClick);
+    if (hov || held) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeNWSE);
+
+    ToolDialogSizes& sizes = toolDialogSizes();
+    if (hov && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+        if (sizes.bySize.erase(st.key)) ++sizes.rev;       // back to sizing itself
+    } else if (held) {
+        // Anchored to where the drag began, so the corner follows the pointer exactly.
+        static ImVec2 s_startSize, s_startMouse;
+        static ImGuiID s_dragId = 0;
+        const ImVec2 mp = ImGui::GetIO().MousePos;
+        if (s_dragId != id || ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+            // The press position ImGui recorded, not the pointer now: with on-demand drawing a
+            // fast drag can already have moved by the first frame that sees it held.
+            s_dragId = id; s_startSize = sz; s_startMouse = ImGui::GetIO().MouseClickedPos[0];
+        }
+        const ToolDialogHost& h = toolDialogHost();
+        const float maxW = h.w > 0 ? h.w : 4000.0f, maxH = h.h > 0 ? h.h : 4000.0f;
+        const float w = std::min(std::max(s_startSize.x + (mp.x - s_startMouse.x), 220.0f * s), maxW);
+        const float hh = std::min(std::max(s_startSize.y + (mp.y - s_startMouse.y), 100.0f * s), maxH);
+        if (std::fabs(w - sz.x) > 0.5f || std::fabs(hh - sz.y) > 0.5f) {
+            sizes.bySize[st.key] = {w / s, hh / s};
+            ++sizes.rev;
+            ImGui::SetWindowSize(ImVec2(w, hh));
+        }
+    }
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const ImU32 col = ImGui::GetColorU32(ImGuiCol_Text, (hov || held) ? 0.7f : 0.30f);
+    const ImVec2 br(bb.Max.x - 4.0f * s, bb.Max.y - 4.0f * s);
+    for (int i = 1; i <= 3; ++i) {
+        const float o = i * 4.5f * s;
+        dl->AddLine(ImVec2(br.x - o, br.y), ImVec2(br.x, br.y - o), col, std::max(1.0f, s));
+    }
+}
+
 // Begin() for a tool dialog, framed the way the layout frames them - the same for every
 // tool, so none looks like a one-off:
 //  - Classic: ImGui's own title bar (no collapse arrow - a tool dialog has nothing to fold).
@@ -94,6 +156,22 @@ inline bool toolDialogBegin(const char* name, bool* open, ImGuiWindowFlags flags
     // Never scroll sideways: focusing a field wider than the window (a long translated
     // label) scrolled the whole dialog left, cutting off the first characters of every row.
     ImGui::SetNextWindowScroll(ImVec2(0.0f, -1.0f));
+    {   // Resizing (#234): see toolDialogResizeGrip.
+        ToolDialogResizeState& rs = toolDialogResizeState();
+        rs.grip = (flags & (ImGuiWindowFlags_NoResize | ImGuiWindowFlags_AlwaysAutoResize)) != 0;
+        rs.key = toolDialogSizeKey(name);
+        if (rs.grip) {
+            const float s = uiScale();
+            const auto& m = toolDialogSizes().bySize;
+            const auto it = m.find(rs.key);
+            if (it != m.end()) {
+                flags &= ~ImGuiWindowFlags_AlwaysAutoResize;
+                ImGui::SetNextWindowSizeConstraints(ImVec2(220.0f * s, 100.0f * s), ImVec2(FLT_MAX, FLT_MAX));
+                ImGui::SetNextWindowSize(ImVec2(it->second.first * s, it->second.second * s), ImGuiCond_Always);
+            }
+            flags |= ImGuiWindowFlags_NoResize;   // our grip does the resizing
+        }
+    }
     const bool hidden = name[0] == '#' && name[1] == '#';
     if (!toolDialogHost().grip) {
         // The title bar is the one place a dialog's name is shown in Classic, so it is
@@ -139,6 +217,7 @@ inline void toolDialogRemember(float s, bool align = true) {
     if (h.w <= 0.0f) return;
     ImGuiWindow* win = ImGui::GetCurrentWindow();
     const bool moving = (g.MovingWindow != nullptr && g.MovingWindow == win);
+    toolDialogResizeGrip(s);
     const ImVec2 sz = ImGui::GetWindowSize();
 
     ImGuiStorage* st = ImGui::GetStateStorage();

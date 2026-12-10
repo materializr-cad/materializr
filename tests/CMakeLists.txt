@@ -696,6 +696,12 @@ add_executable(test_topo_gen test_topo_gen.cpp)
 target_link_libraries(test_topo_gen PRIVATE materializr_core gtest gtest_main)
 add_test(NAME test_topo_gen COMMAND test_topo_gen)
 
+# test_tool_dialog_sizes - saved tool-dialog sizes parse and serialize (#234)
+add_executable(test_tool_dialog_sizes test_tool_dialog_sizes.cpp)
+target_include_directories(test_tool_dialog_sizes PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_tool_dialog_sizes PRIVATE gtest gtest_main)
+add_test(NAME test_tool_dialog_sizes COMMAND test_tool_dialog_sizes)
+
 # bench_stl_import - manual stopwatch for STL import stages (not run by ctest)
 add_executable(bench_stl_import bench_stl_import.cpp)
 target_link_libraries(bench_stl_import PRIVATE materializr_core)

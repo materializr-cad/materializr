@@ -84,6 +84,8 @@ struct AppSettings {
     bool  toolDialogSpotSet = false;
     float toolDialogRightOff = 0.0f;
     float toolDialogTopOff = 0.0f;
+    // Sizes the user dragged tool dialogs to ("name=w,h;..." in logical px, see ui/ToolDialogSpot.h).
+    std::string toolDialogSizes;
 #if defined(MZ_MOBILE)
     // Touch-first default: trackpad mode (one-finger drag = orbit, two-finger
     // pan/zoom). Just the first-run default - the Settings dialog can rebind to
