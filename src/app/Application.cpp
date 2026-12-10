@@ -4072,11 +4072,37 @@ void Application::handleShortcuts() {
     // both switches gizmo mode AND inserts the character, which is rude.
     if (!m_inSketchMode) {
         bool changed = false;
+        // The toolbar's Move / Rotate buttons "arm" the gizmo for a selected sketch,
+        // construction plane or axis (the viewport only draws, and only applies typed
+        // values through, an armed gizmo). W / E / R must do the same, or they change the
+        // mode of a gizmo that never shows for anything but a body (#238).
+        auto armGizmoForSelection = [this](bool allowAxis) {
+            for (const auto& e : m_selection->getSelection()) {
+                if ((e.type == SelectionType::Sketch ||
+                     e.type == SelectionType::SketchRegion) && e.sketchId >= 0) {
+                    m_sketchGizmoArmed = true;
+                    m_sketchGizmoArmedFor = e.sketchId;
+                    return;
+                }
+                if (e.type == SelectionType::Plane && e.planeId >= 0) {
+                    m_planeGizmoArmed = true;
+                    m_planeGizmoArmedFor = e.planeId;
+                    return;
+                }
+                if (allowAxis && e.type == SelectionType::Axis && e.axisId >= 0) {
+                    m_axisGizmoArmed = true;
+                    m_axisGizmoArmedFor = e.axisId;
+                    return;
+                }
+            }
+        };
         if (keyPressed(KeyAction::GizmoTranslate)) {
             m_gizmo->setMode(GizmoMode::Translate); changed = true;
+            armGizmoForSelection(/*allowAxis=*/true);
         }
         if (keyPressed(KeyAction::GizmoRotate)) {
             m_gizmo->setMode(GizmoMode::Rotate); changed = true;
+            armGizmoForSelection(/*allowAxis=*/false);   // an infinite axis has no rotate handle
         }
         if (keyPressed(KeyAction::GizmoScale)) {
             m_gizmo->setMode(GizmoMode::Scale); changed = true;
