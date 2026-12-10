@@ -1677,3 +1677,85 @@ TEST(SketchOffsetBug222, TheCommittedCurveStaysOnTheTrueOffset) {
                                 << " mm from the true offset at (" << at.x << ", " << at.y << ")";
     }
 }
+
+// #222 (reopened): the reporter's Bug_Offset_2 sketch (two closed-looking splines). The preview was
+// right but the committed spline was refitted with too few control points and strayed up to 1.4 mm
+// from the preview (fitSplineCtrl stopped at its cap, or when the worst-fit point mapped to a
+// parameter next to an existing control point).
+namespace {
+const double kPts2[][2] = {
+    {12, 3},
+    {18, -8},
+    {10, -3.3812},
+    {9, -11},
+    {7, -5},
+    {-4, -11.3509},
+    {-7.08932, -6},
+    {-21, -9.72735},
+    {-17.3218, 4},
+    {-30, -1},
+    {-19, 17},
+    {12.1386, 3.14415},
+    {17.1528, -4.08427},
+    {17.0716, -7.92846},
+    {15.1057, -6.5179},
+    {12.8235, -4.8085},
+    {9.49078, -5.41489},
+    {9.41171, -6.89525},
+    {9.40186, -8.05534},
+    {9.40333, -9.37894},
+    {7.90715, -7.03814},
+    {3.89202, -6.58798},
+    {2.03939, -8.03448},
+    {-0.165978, -9.77383},
+    {-2.6707, -11.3368},
+    {-5.6186, -9.04204},
+    {-7.83999, -6.07066},
+    {-21.2378, -9.73162},
+    {-17.4026, 3.74542},
+    {-30.2475, -0.948966},
+    {-24.8005, 12.0194},
+    {-19.5784, 16.9943},
+    {-12.689, 16.9155},
+    {0.406069, 11.276},
+    {12.1351, 3.14746}
+};
+const std::vector<std::vector<int>> kSplines2 = {
+    {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 0},
+    {11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34}
+};
+Sketch makeBug222Sketch2() {
+    Sketch sk;
+    std::vector<int> id;
+    for (const auto& p : kPts2) id.push_back(sk.addPoint({static_cast<float>(p[0]), static_cast<float>(p[1])}));
+    for (const auto& s : kSplines2) {
+        std::vector<int> ids;
+        for (int i : s) ids.push_back(id[i]);
+        sk.addSpline(ids);
+    }
+    return sk;
+}
+} // namespace
+
+TEST(SketchOffsetBug222, TheCommittedCurveStaysOnTheOffsetForTheSecondReportedSketch) {
+    Sketch sk = makeBug222Sketch2();
+    for (const auto& sp0 : sk.getSplines()) {
+        const auto s0 = sk.sampleSpline2D(sp0, 24);
+        glm::vec2 click = s0[s0.size() / 2];
+        OffsetChain ch = walkOffsetChain(sk, click, 0.5f);
+        ASSERT_TRUE(ch.valid());
+        for (float d : {0.1f, -0.1f, 0.2f, -0.2f, 0.5f, -0.5f}) {
+            OffsetResult res = offsetChain(ch, d, OffsetCorners::Round);
+            ASSERT_TRUE(res.valid) << "d=" << d;
+            materializr::pruneOffset(res, ch, d);
+            Sketch out;
+            std::set<int> pts, els;
+            materializr::applyOffset(out, res, nullptr, pts, els, false);
+            float worst = 0.0f;
+            for (const auto& sp : out.getSplines())
+                for (const auto& q : out.sampleSpline2D(sp, 24))
+                    worst = std::max(worst, std::abs(distanceToChain(ch, q) - std::abs(d)));
+            EXPECT_LT(worst, 0.1f) << "d=" << d << ": the committed spline is " << worst << " mm from the true offset";
+        }
+    }
+}
