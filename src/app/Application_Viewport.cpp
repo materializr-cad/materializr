@@ -7684,7 +7684,8 @@ void Application::renderViewport() {
 
         // Bottom-left: selection / sketch-shape actions.
         bool selectionContext = !m_inSketchMode ||
-            (m_sketchTool && m_sketchTool->getMode() == SketchToolMode::Select);
+            (m_sketchTool && (m_sketchTool->getMode() == SketchToolMode::Select ||
+                              m_sketchTool->getMode() == SketchToolMode::Reference));  // #236
         bool placing = m_inSketchMode && m_sketchTool && m_sketchTool->isPlacing();
         // In the modern/im-touch layouts the Multi-Select toggle is hosted in
         // their own chrome instead (down here it overlapped the FULL pill).

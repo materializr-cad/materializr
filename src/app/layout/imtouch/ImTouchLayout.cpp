@@ -209,8 +209,11 @@ void Application::renderImTouchLayout() {
         const float bh = 44.0f * s;
         // Multi-Select (moved off the bottom-left viewport bar): 3D selection and
         // sketch Select/move mode only.
+        // Reference too: Ctrl+click copies a whole connected contour there, and touch
+        // has no Ctrl (#236).
         const bool showMulti = !m_inSketchMode ||
-            (m_sketchTool && m_sketchTool->getMode() == SketchToolMode::Select);
+            (m_sketchTool && (m_sketchTool->getMode() == SketchToolMode::Select ||
+                              m_sketchTool->getMode() == SketchToolMode::Reference));
         if (showMulti) {
             if (touchui::pillButton("multi", MZ_ICON_SELECT, materializr::tr("Multi"),
                                     m_multiSelectToggle))

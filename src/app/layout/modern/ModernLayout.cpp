@@ -104,8 +104,10 @@ void Application::renderModernLayout() {
         // and in sketch Select/move mode, hidden in the sketch draw tools where
         // adding to a selection is meaningless. Its old home was the bottom-left
         // viewport bar, where it overlapped the FULL pill.
+        // Reference too: its Ctrl+click copies a whole contour and touch has no Ctrl (#236).
         const bool showMulti = !m_inSketchMode ||
-            (m_sketchTool && m_sketchTool->getMode() == SketchToolMode::Select);
+            (m_sketchTool && (m_sketchTool->getMode() == SketchToolMode::Select ||
+                              m_sketchTool->getMode() == SketchToolMode::Reference));
         // Context-clear labels so nobody discards a whole sketch by reflex: while
         // a draw tool is running the buttons act on its SHAPE (Finish / Cancel);
         // with no tool running (e.g. Select/move) they act on the SKETCH, and say

@@ -3853,6 +3853,7 @@ void Application::renderConstructionPlanePanel() {
         ImGuiWindowFlags_NoSavedSettings |
         ImGuiWindowFlags_AlwaysAutoResize);
     materializr::toolDialogRemember(uiScale());
+    const bool planeAppearing = ImGui::IsWindowAppearing();
 
     ImGui::TextColored(materializr::accentText(), "%s", materializr::tr("Alignment"));
     bool kindChanged = false;
@@ -3927,6 +3928,7 @@ void Application::renderConstructionPlanePanel() {
         }
     }
     ImGui::Text("%s", materializr::tr("Distance")); ImGui::SameLine();
+    if (planeAppearing && !materializr::touchMode()) ImGui::SetKeyboardFocusHere(); // #237
     ImGui::SetNextItemWidth(100);
     bool offsetChanged = false;
     if (materializr::inputNumberText("##planeoffset", m_planeOpOffsetBuf, sizeof(m_planeOpOffsetBuf),
@@ -5318,6 +5320,8 @@ void Application::renderTextToolPanel() {
             std::snprintf(buf, sizeof(buf), "%s",
                           m_sketchTool->getTextString().c_str());
         }
+        // Ready to type as soon as the tool is picked (#237); not on touch (keyboard).
+        if (ImGui::IsWindowAppearing() && !materializr::touchMode()) ImGui::SetKeyboardFocusHere();
         ImGui::SetNextItemWidth(220.0f);
         if (ImGui::InputText("##textString", buf, sizeof(buf)))
             m_sketchTool->setTextString(buf);
@@ -5737,6 +5741,9 @@ void Application::renderPolygonToolPanel() {
         ImGui::PopTextWrapPos();
 
         int sides = m_sketchTool->getPolygonSides();
+        // Ready to type as soon as the tool is picked (#237). Not on touch: focusing a field
+        // there raises the on-screen keyboard over the drawing.
+        if (ImGui::IsWindowAppearing() && !materializr::touchMode()) ImGui::SetKeyboardFocusHere();
         ImGui::SetNextItemWidth(materializr::uiSz(120, 0).x);
         if (ImGui::InputInt(materializr::tr("Sides"), &sides)) m_sketchTool->setPolygonSides(sides);
 
@@ -5836,11 +5843,18 @@ void Application::renderPolygonToolPanel() {
 // to the mouse. The values live in SketchTool::ShapeSpec, which both the live
 // preview and the commit read, so what is drawn is what is placed.
 void Application::renderShapeToolPanel() {
-    if (!m_inSketchMode || !m_sketchTool) return;
+    // The four shape tools share one window, so IsWindowAppearing() does not fire when the
+    // tool changes between them; remember which tool last focused its first field instead (#237).
+    static SketchToolMode s_focusedFor = SketchToolMode::None;
+    if (!m_inSketchMode || !m_sketchTool) { s_focusedFor = SketchToolMode::None; return; }
     const SketchToolMode mode = m_sketchTool->getMode();
     if (mode != SketchToolMode::Line && mode != SketchToolMode::Circle &&
-        mode != SketchToolMode::Rectangle && mode != SketchToolMode::Arc)
+        mode != SketchToolMode::Rectangle && mode != SketchToolMode::Arc) {
+        s_focusedFor = SketchToolMode::None;
         return;
+    }
+    bool focusFirst = mode != s_focusedFor && !materializr::touchMode();
+    s_focusedFor = mode;
 
     using namespace materializr;
     // A click / Place with a typed size of 0 does nothing; say why.
@@ -5894,6 +5908,7 @@ void Application::renderShapeToolPanel() {
             double v = has ? val : cur;
             bool edited = false;
             ImGui::PushID(id);
+            if (focusFirst) { ImGui::SetKeyboardFocusHere(); focusFirst = false; }
             if (imTouchLayout())
                 edited = amountLengthField(id, label, &v);
             else
@@ -5912,6 +5927,7 @@ void Application::renderShapeToolPanel() {
             double a = has ? val : cur;
             bool edited = false;
             ImGui::PushID(id);
+            if (focusFirst) { ImGui::SetKeyboardFocusHere(); focusFirst = false; }
             ImGui::SetNextItemWidth(uiSz(140, 0).x);
             edited = ImGui::InputDouble(label, &a, 0.0, 0.0, "%.2f");
             static const double steps[] = { -90, -45, -15, 0, 15, 45, 90 };
@@ -6043,6 +6059,7 @@ void Application::renderCornerToolPanel() {
         m_sketchTool->setCornerChamfer(kind == 1);
 
         double size = m_sketchTool->cornerSize();
+        if (ImGui::IsWindowAppearing() && !materializr::touchMode()) ImGui::SetKeyboardFocusHere(); // #237
         const char* label = kind == 1 ? materializr::tr("Distance") : materializr::tr("Radius");
         if (imTouchLayout())
             materializr::amountLengthField("cornerSize", label, &size);
@@ -6382,6 +6399,7 @@ void Application::commitStlImport() {
                 e.type = SelectionType::Body;
                 e.bodyId = ids.back();
                 m_selection->select(e);
+                frameImportedBodies({ids.back()});
             }
             const int faces = static_cast<int>(result.faceCount);
             const std::string msg =

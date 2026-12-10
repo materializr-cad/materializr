@@ -142,6 +142,30 @@ std::string writeOpenBoxStl(float s) {
     return path;
 }
 
+// A closed cube whose edge O-A (z=0 face meets y=0 face) carries a zero-width sliver facet:
+// the z=0 face runs through a mid-edge vertex M that sits 2e-8 off the line, the y=0 face keeps
+// the straight edge, and the sliver O-A-M closes the gap between them. It is 100 mm long but
+// ~2e-6 mm^2, far above the old absolute 1e-14 cutoff (#239). Still a 2-manifold.
+std::string writeCubeWithSliverStl(float s) {
+    const float o = 0.0f;
+    std::string stl = "solid cube\n";
+    const float m = s * 0.5f, e = 2e-8f; // M = (m, e, e): off the z=0 plane too
+    writeTri(stl, o,o,o, m,e,e, s,s,o); writeTri(stl, m,e,e, s,o,o, s,s,o);  // z=o, through M
+    writeTri(stl, o,o,o, s,s,o, o,s,o);
+    writeTri(stl, o,o,s, s,s,s, s,o,s); writeTri(stl, o,o,s, o,s,s, s,s,s); // z=s
+    writeTri(stl, o,o,o, s,o,s, s,o,o); writeTri(stl, o,o,o, o,o,s, s,o,s); // y=o, straight edge
+    writeTri(stl, o,s,o, s,s,o, s,s,s); writeTri(stl, o,s,o, s,s,s, o,s,s); // y=s
+    writeTri(stl, o,o,o, o,s,o, o,s,s); writeTri(stl, o,o,o, o,s,s, o,o,s); // x=o
+    writeTri(stl, s,o,o, s,s,s, s,s,o); writeTri(stl, s,o,o, s,o,s, s,s,s); // x=s
+    writeTri(stl, o,o,o, s,o,o, m,e,e);                                      // the sliver
+    stl += "endsolid cube\n";
+    std::string path = std::string(std::tmpnam(nullptr)) + ".stl";
+    FILE* f = std::fopen(path.c_str(), "wb");
+    std::fwrite(stl.data(), 1, stl.size(), f);
+    std::fclose(f);
+    return path;
+}
+
 } // namespace
 
 TEST(StlImport, CubeBecomesSolidWithSixFaces) {
@@ -256,4 +280,30 @@ TEST(StlImport, MeshFlagSurvivesSaveLoad) {
     auto lids = loaded.getAllBodyIds();
     ASSERT_EQ(lids.size(), 1u);
     EXPECT_TRUE(loaded.isBodyMesh(lids[0])); // flag round-tripped via BODY_MESH
+}
+
+// #239: a long collinear sliver facet must be skipped, not turned into a zero-area B-rep face
+// (from accuracy 0.24 up those broke the meshing of the neighbouring face).
+TEST(StlImport, CollinearSliverFacetIsSkipped) {
+    const float s = 100.0f;
+    for (double acc : {0.0, 0.24, 1.0}) {
+        std::string path = writeCubeWithSliverStl(s);
+        Document doc;
+        ImportResult res = StlIO::import(path, doc, acc);
+        std::remove(path.c_str());
+        ASSERT_TRUE(res.success) << res.errorMessage << " accuracy " << acc;
+        auto ids = doc.getAllBodyIds();
+        ASSERT_EQ(ids.size(), 1u) << "accuracy " << acc;
+        const TopoDS_Shape& body = doc.getBody(ids[0]);
+        EXPECT_EQ(countSubShapes(body, TopAbs_SOLID), 1) << "accuracy " << acc;
+        EXPECT_EQ(countSubShapes(body, TopAbs_FACE), 6) << "accuracy " << acc;
+        double area = 0.0;
+        for (TopExp_Explorer ex(body, TopAbs_FACE); ex.More(); ex.Next()) {
+            GProp_GProps fp;
+            BRepGProp::SurfaceProperties(ex.Current(), fp);
+            EXPECT_GT(fp.Mass(), 1.0) << "zero-area face at accuracy " << acc;
+            area += fp.Mass();
+        }
+        EXPECT_NEAR(area, 6.0 * s * s, 1.0) << "accuracy " << acc;
+    }
 }

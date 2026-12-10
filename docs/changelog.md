@@ -21,6 +21,11 @@ of 11-25 to 12-06.
   and remember where you drag them. Scale Face takes typed values, the Construction Plane's
   typed Move has its own dialog and a Move / Rotate gizmo toggle, and the AI Assistant
   opens where you left the last dialog (#196, #201).
+- **More tool dialog work:** in Modern and im-touch, Fillet and Chamfer on a face are one
+  split button, faces get Add Plane, Fillet keeps the face toolbar, and Scale has a Close
+  button (#196).
+- **Modern tool rail:** Sketch on..., Primitive and Construct can be rearranged like the
+  other tools (#180).
 - **ViewCube: an orthographic view on demand,** next to Home. It orbits as a level
   turntable.
 - **Home Screen:** "Remove from list" on a recent project (#217), and Modern and im-touch
@@ -28,7 +33,7 @@ of 11-25 to 12-06.
 - **Add Axis along edges** makes one axis per selected straight edge (#198).
 - **Project onto a cylinder** has a radial-walls option for marks wrapped around it.
 - **Sketch list:** Shift selects a range of sketches, and the History names the sketch a
-  step uses (#218, #219).
+  step uses (#218, #219). In im-touch the timeline also lights up a step's sketch.
 - **Report a Bug sends from inside the app on iOS / iPadOS too,** as on desktop and
   Android, instead of opening a pre-filled GitHub page (that page is still the fallback).
   The Log attachment is offered there as well. The log now carries a block of numbers
@@ -72,8 +77,9 @@ of 11-25 to 12-06.
 - **Moving one of two circles drawn from the same centre** no longer drags the other
   (#215).
 - **Tabs:** closing a tab's menu by clicking away or right-clicking a background tab no
-  longer switches to it, opening a deleted project from the Home Screen no longer leaves an
-  empty tab, and deleting a point between two lines keeps the line (#184, #190, #192).
+  longer switches to it, closing from a tab's menu no longer clicks the next tab, and
+  opening a deleted project from the Home Screen no longer leaves an empty tab (#184, #192).
+- **Deleting a point between two lines** keeps the line (#190).
 - **Combine Sketches:** absorbed lines and constraints stay on the copied elements.
 - im-touch: the step editor popup no longer runs off the bottom of an iPad screen, and a
   rail tool held for reordering is not dropped by panel scrolling (#180).

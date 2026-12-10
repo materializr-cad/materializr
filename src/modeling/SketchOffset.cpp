@@ -1163,7 +1163,8 @@ float distToPolyline(const std::vector<glm::vec2>& poly, glm::vec2 q) {
 // instead of spreading them over straight stretches (#222: uniform doubling
 // ran out of points on 0.8 mm-radius arches and left the curve 0.1 mm off).
 std::vector<glm::vec2> fitSplineCtrl(const std::vector<glm::vec2>& curve,
-                                     int srcCtrlCount, float tol, int cap) {
+                                     int srcCtrlCount, float tol, int cap,
+                                     float looseTol, int hardCap) {
     int n = std::max(3, srcCtrlCount > 0 ? srcCtrlCount : 4);
     if (n > cap) n = cap;
 
@@ -1194,21 +1195,30 @@ std::vector<glm::vec2> fitSplineCtrl(const std::vector<glm::vec2>& curve,
     for (;;) {
         ctrl.clear();
         for (float t : ts) ctrl.push_back(probe.at(t));
-        if (static_cast<int>(ts.size()) >= cap) break;
         // How far does the curve Sketch would actually build land from ours?
-        std::vector<glm::vec2> got = Sketch::interpolate2D(ctrl, 12, false);
+        std::vector<int> spanStart;
+        std::vector<glm::vec2> got = Sketch::interpolate2D(ctrl, 12, false, &spanStart);
         float worst = 0.0f;
-        glm::vec2 worstAt{0.0f};
-        for (glm::vec2 q : got) {
-            const float dd = distToPolyline(curve, q);
-            if (dd > worst) { worst = dd; worstAt = q; }
+        size_t worstIdx = 0;
+        for (size_t i = 0; i < got.size(); ++i) {
+            const float dd = distToPolyline(curve, got[i]);
+            if (dd > worst) { worst = dd; worstIdx = i; }
         }
         if (worst <= tol) break;
-        const float tNew = paramOf(worstAt);
-        auto it = std::lower_bound(ts.begin(), ts.end(), tNew);
-        // Too close to an existing control point to help: stop rather than loop.
-        if ((it != ts.end() && *it - tNew < 1e-4f) || (it != ts.begin() && tNew - *(it - 1) < 1e-4f)) break;
-        ts.insert(it, tNew);
+        // The cap keeps a gently curving offset from turning into a mass of
+        // control points, but it must not leave a visibly wrong curve: past the
+        // soft cap, keep adding points until the fit is within looseTol, and
+        // stop for good only at hardCap.
+        const int cnt = static_cast<int>(ts.size());
+        if (cnt >= hardCap) break;
+        if (cnt >= cap && worst <= looseTol) break;
+        // Split the SPAN the worst sample lies in. (Mapping the sample back to the
+        // nearest point of the dense curve picked the wrong place wherever the
+        // offset passes close to itself, and the old guard then gave up.)
+        size_t span = 0;
+        while (span + 1 < ts.size() - 1 && static_cast<size_t>(spanStart[span + 1]) <= worstIdx) ++span;
+        if (span + 1 >= ts.size() || ts[span + 1] - ts[span] < 2e-4f) break;
+        ts.insert(ts.begin() + span + 1, 0.5f * (ts[span] + ts[span + 1]));
     }
     return ctrl;
 }
@@ -1270,7 +1280,9 @@ void applyOffset(Sketch& sk, const OffsetResult& res,
             // accept the (sub-0.1 mm) deviation that comes with it.
             const float tol = std::max(0.02f, 0.02f * std::abs(res.distance));
             const int   cap = std::clamp(2 * std::max(1, s.srcCtrlCount), 8, 48);
-            std::vector<glm::vec2> ctrl = fitSplineCtrl(s.pts, s.srcCtrlCount, tol, cap);
+            const float looseTol = 0.05f;
+            const int   hardCap = std::max(cap, std::clamp(8 * std::max(1, s.srcCtrlCount), 32, 200));
+            std::vector<glm::vec2> ctrl = fitSplineCtrl(s.pts, s.srcCtrlCount, tol, cap, looseTol, hardCap);
             std::vector<int> ids;
             ids.reserve(ctrl.size());
             for (glm::vec2 q : ctrl) {

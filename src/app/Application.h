@@ -274,6 +274,7 @@ private:
     int m_tabBarGen = 0;
     // The tool-dialog spot as last written to settings (see saveRememberedUiStateIfChanged).
     materializr::ToolDialogSpot m_savedDialogSpot;
+    int m_savedDialogSizesRev = 0;   // toolDialogSizes().rev as last written
     // Re-order the tabs to `order` (every session exactly once), as the Classic tab
     // bar's drag reports it. Ignored if it isn't a permutation of the current tabs.
     void applyTabOrder(const std::vector<const ProjectSession*>& order);
@@ -399,6 +400,10 @@ private:
     void exportStepFile();
     // Shared deferred+pumped+pooled import path; see PluginContext::queueHeavyImport.
     void queueHeavyImport(std::string message, std::function<bool()> importFn);
+    // Glide the camera (keeping its viewing direction) to frame the given bodies, as
+    // adding a primitive does. An imported file keeps its own coordinates, so without
+    // this it can arrive far off screen or at the wrong size (#231).
+    void frameImportedBodies(const std::vector<int>& ids);
     // Mesh getCandidateIds()'s bodies through the parallel-mesh pool (falls
     // back to a no-op when MZR_PARALLEL_MESH_SUPPORTED isn't defined for this
     // build), pumping progressLabel between jobs and logging as "[diagTag]
