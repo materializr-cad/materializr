@@ -365,7 +365,14 @@ ImportResult StlIO::import(const std::string& filePath, Document& doc, double ac
         const gp_Pnt& p2 = smesh.nodes[b];
         const gp_Pnt& p3 = smesh.nodes[c];
         const gp_Vec n = gp_Vec(p1, p2).Crossed(gp_Vec(p1, p3));
-        if (n.Magnitude() < 1e-14) continue; // degenerate facet
+        // Skip degenerate facets: zero area, or collinear (area negligible next to its longest
+        // edge). An absolute cutoff alone kept the collinear ones of a large part, and
+        // from accuracy 0.24 up they came out as zero-area B-rep faces (#239).
+        {
+            const double longest = std::max({gp_Vec(p1, p2).Magnitude(), gp_Vec(p2, p3).Magnitude(),
+                                             gp_Vec(p1, p3).Magnitude()});
+            if (n.Magnitude() < 1e-14 || n.Magnitude() <= 1e-9 * longest * longest) continue;
+        }
 
         // Three shared edges, each oriented to traverse a→b→c→a.
         try {
