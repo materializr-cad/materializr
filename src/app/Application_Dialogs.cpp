@@ -3853,6 +3853,7 @@ void Application::renderConstructionPlanePanel() {
         ImGuiWindowFlags_NoSavedSettings |
         ImGuiWindowFlags_AlwaysAutoResize);
     materializr::toolDialogRemember(uiScale());
+    const bool planeAppearing = ImGui::IsWindowAppearing();
 
     ImGui::TextColored(materializr::accentText(), "%s", materializr::tr("Alignment"));
     bool kindChanged = false;
@@ -3927,6 +3928,7 @@ void Application::renderConstructionPlanePanel() {
         }
     }
     ImGui::Text("%s", materializr::tr("Distance")); ImGui::SameLine();
+    if (planeAppearing && !materializr::touchMode()) ImGui::SetKeyboardFocusHere(); // #237
     ImGui::SetNextItemWidth(100);
     bool offsetChanged = false;
     if (materializr::inputNumberText("##planeoffset", m_planeOpOffsetBuf, sizeof(m_planeOpOffsetBuf),
@@ -5318,6 +5320,8 @@ void Application::renderTextToolPanel() {
             std::snprintf(buf, sizeof(buf), "%s",
                           m_sketchTool->getTextString().c_str());
         }
+        // Ready to type as soon as the tool is picked (#237); not on touch (keyboard).
+        if (ImGui::IsWindowAppearing() && !materializr::touchMode()) ImGui::SetKeyboardFocusHere();
         ImGui::SetNextItemWidth(220.0f);
         if (ImGui::InputText("##textString", buf, sizeof(buf)))
             m_sketchTool->setTextString(buf);
@@ -6055,6 +6059,7 @@ void Application::renderCornerToolPanel() {
         m_sketchTool->setCornerChamfer(kind == 1);
 
         double size = m_sketchTool->cornerSize();
+        if (ImGui::IsWindowAppearing() && !materializr::touchMode()) ImGui::SetKeyboardFocusHere(); // #237
         const char* label = kind == 1 ? materializr::tr("Distance") : materializr::tr("Radius");
         if (imTouchLayout())
             materializr::amountLengthField("cornerSize", label, &size);
