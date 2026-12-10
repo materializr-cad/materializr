@@ -5970,7 +5970,23 @@ void Application::queueHeavyImport(std::string message, std::function<bool()> im
         }
         rebuildMeshes();
         m_meshesDirty = false;
+        frameImportedBodies(newIdsNow());
     });
+}
+
+void Application::frameImportedBodies(const std::vector<int>& ids) {
+    if (!m_viewport || ids.empty()) return;
+    Bnd_Box box;
+    for (int id : ids) {
+        if (!m_document->isBodyVisible(id)) continue;
+        try { BRepBndLib::Add(m_document->getBody(id), box); } catch (...) {}
+    }
+    if (box.IsVoid()) return;
+    double x0, y0, z0, x1, y1, z1;
+    box.Get(x0, y0, z0, x1, y1, z1);
+    m_viewport->getCamera().animateToFit(
+        glm::vec3(static_cast<float>(x0), static_cast<float>(y0), static_cast<float>(z0)),
+        glm::vec3(static_cast<float>(x1), static_cast<float>(y1), static_cast<float>(z1)));
 }
 
 bool Application::prewarmMeshPool(std::function<std::vector<int>()> getCandidateIds,

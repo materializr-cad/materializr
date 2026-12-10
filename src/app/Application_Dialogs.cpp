@@ -6382,6 +6382,7 @@ void Application::commitStlImport() {
                 e.type = SelectionType::Body;
                 e.bodyId = ids.back();
                 m_selection->select(e);
+                frameImportedBodies({ids.back()});
             }
             const int faces = static_cast<int>(result.faceCount);
             const std::string msg =

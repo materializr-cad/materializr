@@ -399,6 +399,10 @@ private:
     void exportStepFile();
     // Shared deferred+pumped+pooled import path; see PluginContext::queueHeavyImport.
     void queueHeavyImport(std::string message, std::function<bool()> importFn);
+    // Glide the camera (keeping its viewing direction) to frame the given bodies, as
+    // adding a primitive does. An imported file keeps its own coordinates, so without
+    // this it can arrive far off screen or at the wrong size (#231).
+    void frameImportedBodies(const std::vector<int>& ids);
     // Mesh getCandidateIds()'s bodies through the parallel-mesh pool (falls
     // back to a no-op when MZR_PARALLEL_MESH_SUPPORTED isn't defined for this
     // build), pumping progressLabel between jobs and logging as "[diagTag]
