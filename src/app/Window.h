@@ -224,6 +224,12 @@ private:
     bool  m_scrollArmed = false;          // crossed the scroll threshold once; commit next frame
                                           // (gives ImGui a frame to claim a tab/window drag first)
     float m_lastScrollY = 0.0f;           // finger Y at the last scroll step
+    // Flick inertia (#235): finger velocity while scrolling, in wheel units per second, and the
+    // velocity still being played out after the finger lifted.
+    float m_scrollVel = 0.0f;
+    std::uint32_t m_scrollVelTick = 0;    // time of the last scroll step (ms)
+    float m_inertiaVel = 0.0f;            // 0 = no inertia running
+    std::uint32_t m_inertiaTick = 0;
 
     // Synthetic right-click queued by a long-press (touch context menu). Played
     // back over two frames (button down, then up) at the held point so ImGui's
@@ -239,6 +245,7 @@ private:
     void cancelAllFingers();
     void updateHoldSelect();              // per-frame hold check (Android)
     void pumpSyntheticRightClick();       // play back a queued long-press click
+    bool pumpScrollInertia();             // keep a lifted flick scrolling; true while it runs
 };
 
 } // namespace materializr

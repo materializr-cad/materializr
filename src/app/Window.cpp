@@ -507,6 +507,7 @@ int Window::pollEvents(int waitMs) {
     if (materializr::touchInputActive()) {
         updateHoldSelect();      // arm the long-press (box-select on drag / menu on lift)
         pumpSyntheticRightClick();   // play back a queued long-press context-menu click
+        if (pumpScrollInertia() && result < 2) result = 2;   // flick still coasting: keep rendering
     }
 #endif
     SDL_GetWindowSize(m_window, &m_width, &m_height);
@@ -522,6 +523,7 @@ void Window::handleFingerEvent(unsigned type, std::int64_t id, float nx, float n
     auto it = std::find_if(m_fingers.begin(), m_fingers.end(),
                            [&](const Finger& f) { return f.id == id; });
     if (type == SDL_EVENT_FINGER_DOWN) {
+        m_inertiaVel = 0.0f;   // a new touch stops a coasting flick
         if (m_fingers.empty()) {
             // New touch session (first finger of a fresh contact).
             m_sessionStartTicks = platformTicksMs();
@@ -648,6 +650,8 @@ void Window::handleFingerEvent(unsigned type, std::int64_t id, float nx, float n
             m_holdSelect = false;
             m_panelScroll = false;
             m_scrollArmed = false;
+            m_scrollVel = 0.0f;
+            m_scrollVelTick = platformTicksMs();
             m_lastScrollY = m_fingers[0].y;
         } else if (type == SDL_EVENT_FINGER_MOTION) {
             // Track movement even after the hold arms: a hold that then drags is
@@ -733,6 +737,16 @@ void Window::handleFingerEvent(unsigned type, std::int64_t id, float nx, float n
                 const float inc = m_fingers[0].y - m_lastScrollY;
                 m_lastScrollY = m_fingers[0].y;
                 if (inc != 0.0f) io.AddMouseWheelEvent(0.0f, inc / step);
+                // Track the finger's speed (smoothed) so a flick can coast on after the lift.
+                {
+                    const std::uint32_t nowT = platformTicksMs();
+                    const float dt = static_cast<float>(nowT - m_scrollVelTick) * 0.001f;
+                    if (dt > 0.0f) {
+                        const float v = (inc / step) / dt;
+                        m_scrollVel = justLatched ? v : 0.6f * m_scrollVel + 0.4f * v;
+                        m_scrollVelTick = nowT;
+                    }
+                }
             } else {
                 io.AddMousePosEvent(m_fingers[0].x, m_fingers[0].y);
             }
@@ -798,7 +812,29 @@ void Window::handleFingerEvent(unsigned type, std::int64_t id, float nx, float n
     m_suppressLeft = false;
     m_holdSelect = false;
     m_movedBeyondHold = false;
+    // A flick: the finger was still moving at the lift, so carry its speed on (#235).
+    if (m_panelScroll && platformTicksMs() - m_scrollVelTick < 80u &&
+        std::fabs(m_scrollVel) > 1.0f) {
+        m_inertiaVel = std::clamp(m_scrollVel, -40.0f, 40.0f);
+        m_inertiaTick = platformTicksMs();
+    }
     m_panelScroll = false;
+}
+
+bool Window::pumpScrollInertia() {
+    if (m_inertiaVel == 0.0f) return false;
+    if (!m_fingers.empty()) { m_inertiaVel = 0.0f; return false; }
+    ImGuiIO& io = ImGui::GetIO();
+    const std::uint32_t nowT = platformTicksMs();
+    float dt = static_cast<float>(nowT - m_inertiaTick) * 0.001f;
+    m_inertiaTick = nowT;
+    if (dt > 0.1f) dt = 0.1f;
+    // The mouse stays parked off-screen, so the wheel keeps going to the window the drag latched.
+    io.AddMousePosEvent(-FLT_MAX, -FLT_MAX);
+    io.AddMouseWheelEvent(0.0f, m_inertiaVel * dt);
+    m_inertiaVel *= std::exp(-9.0f * dt);   // a typical flick settles in ~0.4 s
+    if (std::fabs(m_inertiaVel) < 0.3f) { m_inertiaVel = 0.0f; return false; }
+    return true;
 }
 
 void Window::cancelAllFingers() {
@@ -818,6 +854,7 @@ void Window::cancelAllFingers() {
     m_movedBeyondHold = false;
     m_panelScroll = false;
     m_scrollArmed = false;
+    m_inertiaVel = 0.0f;
     m_sessionMaxFingers = 0;
     m_sessionPanNet = m_sessionZoomNet = 0.0f;
     m_panAccX = m_panAccY = m_zoomAcc = 0.0f;
