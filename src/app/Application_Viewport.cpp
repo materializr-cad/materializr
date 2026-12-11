@@ -399,6 +399,7 @@ void Application::renderViewport() {
             th.x = wp.x; th.y = wp.y; th.w = ws.x; th.h = ws.y;
             th.chromeBottom = materializr::viewportTopChromeBottom();
             th.grip = !classicLayout();
+            th.layout = static_cast<int>(m_uiLayout);
             // Classic: the project tab strip sits at the top of this window.
             if (classicLayout()) th.chromeBottom = std::max(th.chromeBottom, wp.y + 34.0f * uiScale());
         }
