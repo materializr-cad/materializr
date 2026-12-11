@@ -47,12 +47,13 @@ modeling, threads, SVG & text engraving, STEP/STL/SVG/DXF/OBJ/3MF exchange.
 > which clears the app's on-device files, so export any projects you want to
 > keep beforehand. Easiest is to pick one source and stick with it.
 
-> **macOS first launch:** the app is Apple-Silicon only (M1 or newer) and is
-> ad-hoc signed, not notarized - so the first time you open it, macOS
-> Gatekeeper will say it "cannot be opened because the developer cannot be
-> verified." Right-click (or Control-click) the app in Applications and choose
-> **Open**, then **Open** again in the dialog - this is a one-time approval.
-> (Equivalently: System Settings → Privacy & Security → **Open Anyway**.)
+> **macOS first launch:** the app is Apple-Silicon only (M1 or newer), needs
+> **macOS 15 (Sequoia) or later**, and is ad-hoc signed, not notarized - so the
+> first time you open it, macOS Gatekeeper will say it "cannot be opened because
+> the developer cannot be verified." Open **System Settings → Privacy &
+> Security**, scroll to the message about Materializr and click **Open Anyway**
+> - a one-time approval. (macOS 15 removed the older right-click → Open
+> bypass.)
 
 ![C++17](https://img.shields.io/badge/C%2B%2B-17-blue)
 ![CMake](https://img.shields.io/badge/CMake-3.20%2B-blue)
