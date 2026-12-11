@@ -1,0 +1,169 @@
+// A self-sizing tool dialog must be as wide as its content, not stuck wide (#234).
+#define IMGUI_DEFINE_MATH_OPERATORS
+#include <imgui.h>
+#include <imgui_internal.h>
+#include <gtest/gtest.h>
+
+#include "ui/ToolDialog.h"
+
+namespace {
+float widthAfter(bool grip, bool closable, float viewW, float viewH) {
+    ImGuiContext* ctx = ImGui::CreateContext();
+    ImGuiIO& io = ImGui::GetIO();
+    io.DisplaySize = ImVec2(viewW, viewH);
+    io.IniFilename = nullptr;
+    io.FontGlobalScale = 2.5f;
+    unsigned char* px; int tw, th;
+    io.Fonts->GetTexDataAsAlpha8(&px, &tw, &th);
+    io.Fonts->SetTexID((ImTextureID)(intptr_t)1);
+    auto& host = materializr::toolDialogHost();
+    host = {};
+    host.w = viewW; host.h = viewH; host.grip = grip;
+    float w = 0;
+    for (int f = 0; f < 12; ++f) {
+        io.DeltaTime = 1.0f / 60.0f;
+        ImGui::NewFrame();
+        materializr::toolDialogPlace(2.5f);
+        ImGui::SetNextWindowSize(ImVec2(260 * 2.5f, 0), ImGuiCond_Appearing);
+        bool open = true;
+        materializr::toolDialogBegin("New Box", closable ? &open : nullptr, ImGuiWindowFlags_NoResize |
+            ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_AlwaysAutoResize);
+        materializr::toolDialogRemember(2.5f);
+        // content narrower than the starting width, none of it stretching to fill
+        ImGui::TextUnformatted("Width (X) (mm)");
+        ImGui::Button("10.00", ImVec2(100, 0));
+        ImGui::TextUnformatted("Box origin = corner.");
+        w = ImGui::GetWindowSize().x;
+        ImGui::End();
+        ImGui::Render();
+    }
+    ImGui::DestroyContext(ctx);
+    return w;
+}
+} // namespace
+
+TEST(ToolDialogWidth, SelfSizingDialogIsNotStretched) {
+    // The title-bar frame always sized to content; the grip frame must come out the same.
+    const float titled = widthAfter(false, false, 1840, 2944);
+    ASSERT_LT(titled, 600.0f);
+    for (bool closable : {false, true})
+        EXPECT_NEAR(widthAfter(true, closable, 1840, 2944), titled, 20.0f) << "closable=" << closable;
+}
+
+namespace {
+// One self-sizing dialog driven through frames with a scripted mouse.
+struct Dialog {
+    ImGuiContext* ctx;
+    ImVec2 pos, size;
+    Dialog() {
+        ctx = ImGui::CreateContext();
+        ImGuiIO& io = ImGui::GetIO();
+        io.DisplaySize = ImVec2(1600, 1000);
+        io.IniFilename = nullptr;
+        unsigned char* px; int tw, th;
+        io.Fonts->GetTexDataAsAlpha8(&px, &tw, &th);
+        io.Fonts->SetTexID((ImTextureID)(intptr_t)1);
+        auto& host = materializr::toolDialogHost();
+        host = {};
+        host.w = 1600; host.h = 1000; host.grip = true;
+        materializr::toolDialogSizes().bySize.clear();
+    }
+    ~Dialog() { ImGui::DestroyContext(ctx); materializr::toolDialogSizes().bySize.clear(); }
+    void frame(ImVec2 mouse, bool down) {
+        ImGuiIO& io = ImGui::GetIO();
+        io.DeltaTime = 1.0f / 60.0f;
+        io.AddMousePosEvent(mouse.x, mouse.y);
+        io.AddMouseButtonEvent(0, down);
+        ImGui::NewFrame();
+        materializr::toolDialogPlace(1.0f);
+        materializr::toolDialogBegin("Offset", nullptr, ImGuiWindowFlags_NoResize |
+            ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_AlwaysAutoResize);
+        materializr::toolDialogRemember(1.0f);
+        float v = 1.0f;
+        ImGui::InputFloat("Distance", &v);
+        ImGui::Button("Apply to everything that is selected");
+        // a number-pad well: as wide as the dialog offers
+        ImGui::Button("10.00", ImVec2(ImGui::GetContentRegionAvail().x, 0));
+        pos = ImGui::GetWindowPos();
+        size = ImGui::GetWindowSize();
+        ImGui::End();
+        ImGui::Render();
+    }
+    ImVec2 corner() const { return ImVec2(pos.x + size.x - 3, pos.y + size.y - 3); }
+};
+} // namespace
+
+TEST(ToolDialogResize, DragIsRememberedAndDoubleClickFitsAgain) {
+    Dialog d;
+    for (int f = 0; f < 10; ++f) d.frame(ImVec2(5, 5), false);
+    const ImVec2 fitted = d.size;
+    for (int f = 0; f < 10; ++f) d.frame(ImVec2(5, 5), false);
+    EXPECT_FLOAT_EQ(d.size.x, fitted.x) << "a fitted dialog must not creep";
+    EXPECT_FLOAT_EQ(d.size.y, fitted.y);
+
+    const ImVec2 from = d.corner();
+    d.frame(from, false); d.frame(from, false);
+    d.frame(from, true);
+    for (int i = 1; i <= 5; ++i) d.frame(ImVec2(from.x + 40 * i, from.y + 20 * i), true);
+    for (int f = 0; f < 5; ++f) d.frame(ImVec2(from.x + 200, from.y + 100), false);
+    EXPECT_NEAR(d.size.x, fitted.x + 200, 12.0f);
+    EXPECT_NEAR(d.size.y, fitted.y + 100, 12.0f);
+    EXPECT_EQ(materializr::toolDialogSizes().bySize.count("0:Offset"), 1u);
+
+    // Double-click the corner, holding the second press a few frames as a hand does.
+    for (int f = 0; f < 30; ++f) d.frame(ImVec2(5, 5), false);
+    const ImVec2 at = d.corner();
+    d.frame(at, false); d.frame(at, false);
+    d.frame(at, true); d.frame(at, false); d.frame(at, true);
+    d.frame(at, true); d.frame(at, true);
+    for (int f = 0; f < 10; ++f) d.frame(at, false);
+    EXPECT_TRUE(materializr::toolDialogSizes().bySize.empty()) << "the old size came back";
+    EXPECT_NEAR(d.size.x, fitted.x, 1.0f);
+    EXPECT_NEAR(d.size.y, fitted.y, 1.0f);
+}
+
+// A finger never hovers: it arrives at the corner already down. Touch also has edge
+// resizing off, and a size dragged in one layout does not apply to another.
+TEST(ToolDialogResize, TouchDragFromTheCornerAndPerLayoutSizes) {
+    Dialog d;
+    ImGui::GetIO().ConfigWindowsResizeFromEdges = false;
+    for (int f = 0; f < 10; ++f) d.frame(ImVec2(5, 5), false);
+    const ImVec2 fitted = d.size, from = d.corner();
+    d.frame(from, true);
+    for (int i = 1; i <= 5; ++i) d.frame(ImVec2(from.x + 30 * i, from.y + 10 * i), true);
+    for (int f = 0; f < 5; ++f) d.frame(ImVec2(from.x + 150, from.y + 50), false);
+    EXPECT_NEAR(d.size.x, fitted.x + 150, 12.0f);
+    EXPECT_NEAR(d.size.y, fitted.y + 50, 12.0f);
+    ASSERT_EQ(materializr::toolDialogSizes().bySize.count("0:Offset"), 1u);
+
+    materializr::toolDialogHost().layout = 2;
+    EXPECT_EQ(materializr::toolDialogSizes().bySize.count("2:Offset"), 0u);
+}
+
+// A dialog that comes out wider than it was first placed is moved left to keep its right edge
+// on the shared spot. Moving it mid-frame offered the full-width fields the distance moved on
+// top of the width, so it grew on every alignment frame (the "abnormally large" windows).
+TEST(ToolDialogWidth, LiningUpDoesNotWidenIt) {
+    for (bool grip : {false, true}) {
+        Dialog d;
+        materializr::toolDialogHost().grip = grip;
+        const char* longest = "Box origin = corner; the rest use it as the axis base / centre.";
+        float width = 0, textW = 0;
+        for (int f = 0; f < 12; ++f) {
+            ImGui::GetIO().DeltaTime = 1.0f / 60.0f;
+            ImGui::NewFrame();
+            materializr::toolDialogPlace(1.0f);
+            ImGui::SetNextWindowSize(ImVec2(260, 0), ImGuiCond_Appearing);
+            materializr::toolDialogBegin("New Box", nullptr, ImGuiWindowFlags_NoResize |
+                ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_AlwaysAutoResize);
+            materializr::toolDialogRemember(1.0f);
+            ImGui::Button("10.00", ImVec2(ImGui::GetContentRegionAvail().x, 0));
+            ImGui::TextUnformatted(longest);
+            textW = ImGui::CalcTextSize(longest).x;
+            width = ImGui::GetWindowSize().x;
+            ImGui::End();
+            ImGui::Render();
+        }
+        EXPECT_NEAR(width, textW + 2.0f * ImGui::GetStyle().WindowPadding.x, 4.0f) << "grip=" << grip;
+    }
+}

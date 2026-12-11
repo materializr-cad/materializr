@@ -1,5 +1,6 @@
 #pragma once
 #include <imgui.h>
+#include <imgui_internal.h>
 #include <algorithm>
 
 namespace materializr {
@@ -20,7 +21,9 @@ inline void opDialogDragGrip(float s) {
     // have NoMove removed. Built-in move handles fast flicks and edge-clamping
     // cleanly; the earlier manual SetWindowPos drag stalled slow and snapped
     // back on quick moves.
-    ImGui::Dummy(ImVec2(w, h));
+    // Height only: a strip "as wide as the window" counted as content, so a self-sizing
+    // dialog could never get narrower than it started (#234).
+    ImGui::Dummy(ImVec2(0.0f, h));
     const bool hov = ImGui::IsMouseHoveringRect(p0, ImVec2(p0.x + w, p0.y + h)) &&
                      ImGui::IsWindowHovered();
     if (hov) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeAll);

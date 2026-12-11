@@ -12,6 +12,7 @@
 #include <gtest/gtest.h>
 #include <glm/glm.hpp>
 #include <cmath>
+#include <map>
 
 using materializr::OffsetChain;
 using materializr::OffsetSeg;
@@ -976,10 +977,11 @@ TEST(SketchOffsetSpline, AerofoilShapedClosedChainOffsets) {
     EXPECT_EQ(sk.getSplines().size(), splinesBefore + 2u) << "both surfaces stay curves";
 }
 
-TEST(SketchOffsetSpline, SharpCornersFallBackToRoundAgainstACurve) {
+TEST(SketchOffsetSpline, SharpCornersMiterAgainstACurve) {
     Sketch sk;
-    // A line meeting a curve at an angle: there is no analytic intersection to
-    // miter to, so Sharp must round rather than invent a corner.
+    // A line meeting a curve at an angle. The curve has no analytic form, but its
+    // last sample gives an end direction to extend: Sharp miters on that, like a
+    // line to a line (it used to round, #222). Round still rounds.
     int a = sk.addPoint({-10.0f, 10.0f});
     int j = sk.addPoint({0.0f, 0.0f});
     int m = sk.addPoint({10.0f, 4.0f});
@@ -995,7 +997,23 @@ TEST(SketchOffsetSpline, SharpCornersFallBackToRoundAgainstACurve) {
             OffsetResult res = offsetChain(ch, d, corners);
             pruneOffset(res, ch, d);
             ASSERT_TRUE(res.valid) << "d=" << d;
-            expectOnOffset(res, ch, d, 0.05f);
+            if (corners == OffsetCorners::Round) {
+                expectOnOffset(res, ch, d, 0.05f);
+                continue;
+            }
+            // Sharp: whatever is kept never comes nearer than |d| (the miter tip is farther),
+            // it is one unbroken run, and no round-join arc was added.
+            for (size_t k = 0; k < res.segs.size(); ++k) {
+                EXPECT_NE(res.segs[k].kind, OffsetSeg::Kind::Arc) << "d=" << d;
+                for (int q = 0; q <= 16; ++q)
+                    EXPECT_GE(distToChain(ch, res.segs[k].at(static_cast<float>(q) / 16.0f)),
+                              std::abs(d) - 0.05f) << "d=" << d;
+                if (k + 1 < res.segs.size()) {
+                    const glm::vec2 end = res.segs[k].kind == OffsetSeg::Kind::Spline ? res.segs[k].pts.back() : res.segs[k].p1;
+                    const glm::vec2 next = res.segs[k + 1].kind == OffsetSeg::Kind::Spline ? res.segs[k + 1].pts.front() : res.segs[k + 1].p0;
+                    EXPECT_LT(glm::length(end - next), 1e-3f) << "d=" << d << ": a gap at the corner";
+                }
+            }
         }
     }
 }
@@ -1209,7 +1227,11 @@ TEST(SketchOffsetApply, SharpOffsetOfAPolygonIsAPolygon) {
     ASSERT_EQ(sk.getPolygons().size(), 2u);
     const auto& np = sk.getPolygons()[1];
     EXPECT_EQ(np.sides, 6);
-    EXPECT_EQ(np.centerPointId, c) << "same centre";
+    // Same centre in space, but its own point: sharing the id made deleting the original
+    // polygon take the offset one with it (#222, build 906).
+    EXPECT_NE(np.centerPointId, c);
+    ASSERT_NE(sk.getPoint(np.centerPointId), nullptr);
+    EXPECT_NEAR(glm::length(sk.getPoint(np.centerPointId)->pos), 0.0f, 1e-5f);
     // The apothem grows by 3, so the circumradius grows by 3 / cos(30 deg).
     EXPECT_NEAR(np.radius, 10.0 + 3.0 / std::cos(3.14159265 / 6.0), 1e-2);
 }
@@ -1757,5 +1779,160 @@ TEST(SketchOffsetBug222, TheCommittedCurveStaysOnTheOffsetForTheSecondReportedSk
                     worst = std::max(worst, std::abs(distanceToChain(ch, q) - std::abs(d)));
             EXPECT_LT(worst, 0.1f) << "d=" << d << ": the committed spline is " << worst << " mm from the true offset";
         }
+    }
+}
+
+// #222 (build 906): offsetting a circle committed one arc whose two ends are the same
+// point - "a single point recorded in the history as an arc". The offset of a whole
+// circle is a circle; pruneOffset must not turn it into an arc when nothing was cut.
+TEST(SketchOffsetBug222, OffsettingACircleCommitsACircle) {
+    for (float d : {2.0f, -2.0f, 0.2f, -0.2f}) {
+        Sketch sk;
+        int c = sk.addPoint({0.0f, 0.0f});
+        sk.addCircle(c, 5.0);
+        OffsetChain ch = walkOffsetChain(sk, {5.0f, 0.0f}, 0.5f);
+        ASSERT_TRUE(ch.valid());
+        OffsetResult res = materializr::offsetChain(ch, d, materializr::OffsetCorners::Round);
+        ASSERT_TRUE(res.valid) << "d=" << d;
+        materializr::pruneOffset(res, ch, d);
+        ASSERT_TRUE(res.valid) << "d=" << d;
+
+        std::set<int> pts, els;
+        materializr::applyOffset(sk, res, nullptr, pts, els, false);
+        EXPECT_TRUE(sk.getArcs().empty()) << "d=" << d << ": the offset of a circle must not be an arc";
+        ASSERT_EQ(sk.getCircles().size(), 2u) << "d=" << d;
+        double r = 0.0;
+        for (const auto& ci : sk.getCircles()) if (ci.id != ch.segs[0].sourceId) r = ci.radius;
+        EXPECT_NEAR(r, 5.0 + d, 1e-3) << "d=" << d;
+    }
+}
+
+// The same, one level down: an arc that sweeps a full turn is a circle, whoever made it.
+TEST(SketchOffsetBug222, AFullTurnArcCommitsAsACircle) {
+    Sketch sk;
+    materializr::OffsetResult res;
+    materializr::OffsetSeg s;
+    s.kind = materializr::OffsetSeg::Kind::Arc;
+    s.c = {0.0f, 0.0f};
+    s.r = 7.0f;
+    s.a0 = 0.0f;
+    s.sweep = 2.0f * static_cast<float>(M_PI);
+    s.p0 = s.p1 = {7.0f, 0.0f};
+    res.segs.push_back(s);
+    res.valid = true;
+    std::set<int> pts, els;
+    materializr::applyOffset(sk, res, nullptr, pts, els, false);
+    EXPECT_TRUE(sk.getArcs().empty());
+    EXPECT_EQ(sk.getCircles().size(), 1u);
+}
+
+// #222 (build 906): "create a hexagon, apply an Offset, and immediately delete the original:
+// the offset contour is deleted as well". The offset polygon shared the original's centre
+// point, and deleting a point deletes every polygon that owns it.
+TEST(SketchOffsetBug222, DeletingTheOriginalPolygonKeepsTheOffsetOne) {
+    Sketch sk;
+    const int c = sk.addPoint({0, 0});
+    sk.addPolygon(c, 10.0, 6);
+    const materializr::SketchPolygon orig = sk.getPolygons()[0];
+    OffsetChain ch = walkOffsetChain(sk, sk.getPoint(orig.vertexPointIds[0])->pos, 0.5f);
+    ASSERT_TRUE(ch.valid());
+    const float d = outward(ch, 3.0f);
+    OffsetResult res = materializr::offsetChain(ch, d, materializr::OffsetCorners::Sharp);
+    materializr::pruneOffset(res, ch, d);
+    ASSERT_TRUE(res.valid);
+    std::set<int> pts, els;
+    materializr::applyOffset(sk, res, nullptr, pts, els);
+    ASSERT_EQ(sk.getPolygons().size(), 2u);
+
+    // A box selection around the original: its edges, its corners and its centre.
+    std::vector<int> sel = orig.lineIds;
+    sel.insert(sel.end(), orig.vertexPointIds.begin(), orig.vertexPointIds.end());
+    sel.push_back(orig.centerPointId);
+    sk.removeElements(sel);
+
+    ASSERT_EQ(sk.getPolygons().size(), 1u) << "only the offset polygon is left";
+    EXPECT_NEAR(sk.getPolygons()[0].radius, 10.0 + 3.0 / std::cos(3.14159265 / 6.0), 1e-2);
+    EXPECT_EQ(sk.getLines().size(), 6u);
+    for (int v : sk.getPolygons()[0].vertexPointIds) EXPECT_NE(sk.getPoint(v), nullptr);
+    EXPECT_NE(sk.getPoint(sk.getPolygons()[0].centerPointId), nullptr);
+}
+
+namespace {
+// The reporter's whole Bug_Offset.mzr sketch (#222): points by file id, then 4 lines (two of them duplicates) and 4 splines.
+struct BugPt { int id; float x, y; };
+const BugPt kFilePts[] = {{1,20.0f,-10.0f},{2,0.0f,-20.0f},{4,-20.0f,-10.0f},{6,17.1132f,-5.0f},{8,14.2265f,-10.0f},{9,11.3397f,-5.0f},{10,8.453f,-10.0f},{11,0.0f,-5.0f},{12,-8.453f,-10.0f},{13,-14.0f,-5.0f},{14,-15.3397f,-10.0f},{15,-17.1132f,-5.0f},{18,-19.5992f,-9.68054f},{19,-19.3627f,-9.20602f},{20,-19.136f,-8.72669f},{21,-18.9146f,-8.24492f},{22,-18.6947f,-7.76245f},{23,-18.4729f,-7.28083f},{24,-18.2455f,-6.80185f},{25,-18.0072f,-6.32823f},{26,-17.7457f,-5.86708f},{27,-17.4428f,-5.43297f},{29,-16.4294f,-7.17149f},{30,-15.9395f,-9.22574f},{31,-14.8835f,-9.45715f},{32,-14.5981f,-7.36489f},{33,-14.0831f,-5.33131f},{34,-12.5234f,-6.43158f},{35,-11.222f,-8.09495f},{36,-9.75234f,-9.60554f},{37,-7.79205f,-10.1461f},{38,-5.93714f,-9.16742f},{39,-4.31628f,-7.81422f},{40,-2.7028f,-6.45192f},{41,-0.894788f,-5.37631f},{42,1.15501f,-5.48288f},{43,2.9382f,-6.6048f},{44,4.56055f,-7.95665f},{45,6.18807f,-9.30202f},{46,8.06169f,-10.2209f},{47,9.63298f,-9.02217f},{48,10.4049f,-7.05815f},{50,11.8475f,-5.81242f},{51,12.2009f,-6.57442f},{52,12.5128f,-7.3548f},{53,12.817f,-8.13822f},{54,13.1406f,-8.91372f},{55,13.5291f,-9.65777f},{56,14.8369f,-9.78298f},{57,15.2488f,-9.05224f},{58,15.5803f,-8.28009f},{59,15.8854f,-7.49701f},{60,16.1937f,-6.7152f},{61,16.5335f,-5.94674f},{62,17.4829f,-5.43462f},{63,17.9565f,-6.12583f},{64,18.3354f,-6.87579f},{65,18.6803f,-7.64215f},{66,19.0152f,-8.41296f},{67,19.3593f,-9.17966f}};
+const int kFileLines[][2] = {{1,2},{2,4},{1,2},{2,4}};
+const int kFileSpl0[] = {1,6,8,9,10,11,12,13,14,15,4};
+const int kFileSpl1[] = {4,18,19,20,21,22,23,24,25,26,27,15};
+const int kFileSpl2[] = {15,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,9};
+const int kFileSpl3[] = {9,50,51,52,53,54,55,8,56,57,58,59,60,61,6,62,63,64,65,66,67,1};
+
+Sketch makeBugOffsetFileSketch() {
+    Sketch sk;
+    std::map<int, int> id;
+    for (const auto& p : kFilePts) id[p.id] = sk.addPoint({p.x, p.y});
+    for (const auto& l : kFileLines) sk.addLine(id[l[0]], id[l[1]]);
+    for (const auto* v : {kFileSpl0, kFileSpl1, kFileSpl2, kFileSpl3}) {
+        const size_t n = (v == kFileSpl0) ? sizeof(kFileSpl0) : (v == kFileSpl1) ? sizeof(kFileSpl1)
+                       : (v == kFileSpl2) ? sizeof(kFileSpl2) : sizeof(kFileSpl3);
+        std::vector<int> ids;
+        for (size_t i = 0; i < n / sizeof(int); ++i) ids.push_back(id[v[i]]);
+        sk.addSpline(ids);
+    }
+    return sk;
+}
+} // namespace
+
+// #222 (build 906, items 1 and 3): the reporter's loop - a V of two lines closed by wavy splines -
+// offset by 0.2 mm each way. Where a line meets a spline the two offsets did not meet: an
+// outward Sharp offset still got a ROUND corner, and a closing corner was left to the pruner,
+// which stopped short and left the contour open. (The file itself also holds a duplicate V and
+// a zigzag spline on the same points; they are dropped here, the loop is what the report is about.)
+namespace {
+Sketch makeBugOffsetLoop() {
+    Sketch sk = makeBugOffsetFileSketch();
+    sk.removeElement(sk.getLines()[3].id);
+    sk.removeElement(sk.getLines()[2].id);
+    sk.removeElement(sk.getSplines()[0].id);
+    return sk;
+}
+} // namespace
+
+TEST(SketchOffsetBug222, LineMeetsSplineCornersCloseTheContour) {
+    for (auto corners : {materializr::OffsetCorners::Round, materializr::OffsetCorners::Sharp})
+    for (float d : {0.2f, -0.2f}) {
+        Sketch sk = makeBugOffsetLoop();
+        std::set<int> lineSel, splSel;
+        for (const auto& l : sk.getLines()) lineSel.insert(l.id);
+        for (const auto& sp : sk.getSplines()) splSel.insert(sp.id);
+        SketchTool tool;
+        tool.setSketch(&sk);
+        tool.setMode(SketchToolMode::Select);
+        tool.setSelectionFull({}, lineSel, {}, {}, splSel);
+        tool.setOffsetCorners(corners);
+        tool.setMode(SketchToolMode::Offset);
+        ASSERT_TRUE(tool.hasOffsetChain());
+        tool.setOffsetDistance(d);
+        ASSERT_TRUE(tool.offsetReady());
+        std::set<int> pts, made;
+        tool.commitOffset(pts, made);
+
+        // Every end of every new edge must meet another new edge: one closed contour.
+        std::map<int, int> deg;
+        int arcs = 0;
+        for (int id : made) {
+            for (const auto& l : sk.getLines()) if (l.id == id) { deg[l.startPointId]++; deg[l.endPointId]++; }
+            for (const auto& sp : sk.getSplines()) if (sp.id == id) { deg[sp.controlPointIds.front()]++; deg[sp.controlPointIds.back()]++; }
+            for (const auto& a : sk.getArcs()) if (a.id == id) { deg[a.startPointId]++; deg[a.endPointId]++; ++arcs; }
+        }
+        for (const auto& kv : deg) {
+            const auto* pt = sk.getPoint(kv.first);
+            EXPECT_EQ(kv.second, 2) << "corners=" << (corners == materializr::OffsetCorners::Sharp ? "sharp" : "round")
+                << " d=" << d << ": the contour is open at (" << pt->pos.x << ", " << pt->pos.y << ")";
+        }
+        // Sharp means sharp: only the two spline-to-spline kinks may be rounded, not the V's
+        // three corners.
+        if (corners == materializr::OffsetCorners::Sharp)
+            EXPECT_LE(arcs, 2) << "d=" << d << ": a line-to-spline corner was rounded in Sharp mode";
     }
 }
