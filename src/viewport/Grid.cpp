@@ -210,14 +210,14 @@ void main() {
         a   = max(a, covMega);
     }
 
-    // Coloured axes through the grid origin (red = U, blue = V), anti-aliased
+    // Coloured axes through the grid origin (red = U, green = V), anti-aliased
     // over one pixel and always drawn on top so the origin reads at any zoom.
     vec2 acoord = uv * u_scale;
     vec2 aderiv = (u_analyticDeriv > 0.5) ? g_uvDeriv * u_scale : fwidth(acoord);
     float axisU = 1.0 - min(abs(acoord.y) / max(aderiv.y, 1e-6), 1.0); // V≈0 → U axis
     float axisV = 1.0 - min(abs(acoord.x) / max(aderiv.x, 1e-6), 1.0); // U≈0 → V axis
     if (axisU > 0.0) { rgb = mix(rgb, vec3(0.80, 0.20, 0.20), axisU); a = max(a, axisU); }
-    if (axisV > 0.0) { rgb = mix(rgb, vec3(0.20, 0.20, 0.80), axisV); a = max(a, axisV); }
+    if (axisV > 0.0) { rgb = mix(rgb, vec3(0.15, 0.65, 0.15), axisV); a = max(a, axisV); }
 
     // Distance fade, then the global opacity slider - both linear multipliers so
     // the whole grid dims uniformly instead of culling lines one by one. The

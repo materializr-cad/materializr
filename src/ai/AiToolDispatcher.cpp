@@ -1,3 +1,4 @@
+#include "app/UserAxes.h"
 #include "AiToolDispatcher.h"
 #include "../plugin/PluginContext.h"
 #include "../core/Document.h"
@@ -216,12 +217,10 @@ std::string sanitizeName(const std::string& name) {
     }
     return truncateUtf8(sanitizeUtf8(clean), 80);
 }
-// Inverse of PrimitiveOp.cpp's worldPnt(ox,oy,oz) = gp_Pnt(ox,oz,oy): user
-// (x,y,z) = world (X,Z,Y). describe_scene is the only tool that goes
-// World -> user-space; every other tool only goes user-space -> world.
+// World to the user's axes (app/UserAxes.h): user (x,y,z) = world (X,-Z,Y).
 void worldToUser(double wx, double wy, double wz, double& ux, double& uy, double& uz) {
     ux = wx;
-    uy = wz;
+    uy = materializr::userYFromWorldZ(wz);
     uz = wy;
 }
 // mm value formatted with up to 2 decimals, trailing zeros trimmed
@@ -298,28 +297,28 @@ bool optionalFiniteNumber(const nlohmann::json& args, const char* key, double& o
     return true;
 }
 
-// User (x,y,z) -> world (x,z,y): Z is up, Y is depth - the same convention
+// User (x,y,z) -> world (x,z,-y), app/UserAxes.h: Z is up, +Y is away - the same convention
 // add_box/move_body/rotate_body already use (see PrimitiveOp.cpp's worldPnt()
 // and moveBody's comment above). open_face is specified in this same
 // user-facing convention, so it's remapped here before searching the body.
 gp_Dir userDirToWorld(double ux, double uy, double uz) {
-    return gp_Dir(ux, uz, uy);
+    return gp_Dir(ux, uz, -uy);
 }
 
 // Same remap as userDirToWorld, for a POSITION rather than a direction -
 // used by fillet_edge/chamfer_edge to turn the model's "approximately here"
 // point into world space before searching for the nearest edge.
 gp_Pnt userPntToWorld(double ux, double uy, double uz) {
-    return gp_Pnt(ux, uz, uy);
+    return gp_Pnt(ux, uz, -uy);
 }
 
-// Inverse of userPntToWorld (the remap is its own inverse: swap Y/Z back).
+// Inverse of userPntToWorld.
 // Used by list_bodies (and add_* below) to report existing/just-created
 // geometry's position back to the model in the same convention every tool's
 // x/y/z arguments already use.
 void worldPntToUser(const gp_Pnt& w, double& ux, double& uy, double& uz) {
     ux = w.X();
-    uy = w.Z();
+    uy = materializr::userYFromWorldZ(w.Z());
     uz = w.Y();
 }
 
@@ -409,7 +408,7 @@ ToolResult addPrimitive(PluginContext& ctx, PrimitiveOp::Kind kind,
         !optionalNumber(args, "y", y, 0.0, err) ||
         !optionalNumber(args, "z", z, 0.0, err))
         return {false, err};
-    op->setOrigin(x, y, z);
+    op->setUserOrigin(x, y, z);
     if (!ctx.history().pushOperation(std::move(op), ctx.document()))
         return {false, "the operation failed to execute"};
     // pushOperation only touches the Document - without this, the new body
@@ -436,12 +435,9 @@ ToolResult moveBody(PluginContext& ctx, const nlohmann::json& args) {
     auto op = std::make_unique<TransformOp>();
     op->setBodyId(bodyId);
     op->setType(TransformType::Translate);
-    // TransformOp::setTranslation passes its args straight through as raw world
-    // coordinates, unlike PrimitiveOp::setOrigin, which remaps user (x,y,z) to
-    // world (x,z,y) - see PrimitiveOp.cpp's worldPnt() comment (user Z "up" ->
-    // world Y, user Y "depth" -> world Z). Swap dy/dz here so move_body uses the
-    // SAME user-space convention as add_* - do not "fix" this back to (dx,dy,dz).
-    op->setTranslation(dx, dz, dy);
+    // TransformOp::setTranslation takes world coordinates; the tool's are user axes
+    // (app/UserAxes.h), the same ones add_* use - do not pass (dx,dy,dz) straight in.
+    op->setTranslation(dx, dz, -dy);
     if (!ctx.history().pushOperation(std::move(op), ctx.document()))
         return {false, "the operation failed to execute"};
     ctx.markMeshesDirty();
@@ -463,13 +459,9 @@ ToolResult rotateBody(PluginContext& ctx, const nlohmann::json& args) {
     auto op = std::make_unique<TransformOp>();
     op->setBodyId(bodyId);
     op->setType(TransformType::Rotate);
-    // Same user-to-world axis swap as moveBody's setTranslation (see its comment)
-    // applied to the rotation axis, so an AI-issued axis of (0,0,1) ("rotate
-    // around up") means world Y, consistent with add_*'s origin convention.
-    // The (x,y,z)->(x,z,y) map has determinant -1 (a reflection, not a pure
-    // rotation), so swapping only the axis flips the rotation's handedness;
-    // negating the angle restores the sense the user intended.
-    op->setRotation(ax, az, ay, -angle);
+    // The same user-to-world rotation as move_body's translation; being a proper
+    // rotation, it keeps the sense of the angle.
+    op->setRotation(ax, az, -ay, angle);
     if (!ctx.history().pushOperation(std::move(op), ctx.document()))
         return {false, "the operation failed to execute"};
     ctx.markMeshesDirty();
@@ -548,7 +540,7 @@ ToolResult duplicateBody(PluginContext& ctx, const nlohmann::json& args) {
     // Same raw-world-coordinate remap as move_body's dx/dy/dz - see its
     // comment above (CopyOp::setOffset passes straight through, like
     // TransformOp::setTranslation, unlike PrimitiveOp's origin remap).
-    op->setOffset(dx, dz, dy);
+    op->setOffset(dx, dz, -dy);
     if (!ctx.history().pushOperation(std::move(op), ctx.document()))
         return {false, "the operation failed to execute"};
     ctx.markMeshesDirty();
@@ -602,7 +594,7 @@ ToolResult alignBody(PluginContext& ctx, const nlohmann::json& args) {
     auto op = std::make_unique<TransformOp>();
     op->setBodyId(bodyId);
     op->setType(TransformType::Translate);
-    op->setTranslation(dx, dz, dy);
+    op->setTranslation(dx, dz, -dy);
     if (!ctx.history().pushOperation(std::move(op), ctx.document())) {
         return {false, "the operation failed to execute"};
     }
@@ -681,7 +673,7 @@ ToolResult patternBody(PluginContext& ctx, const nlohmann::json& args) {
             return {false, err};
         // Same raw-world-coordinate remap as move_body/duplicate_body's
         // dx/dy/dz - PatternOp::setLinearSpacing passes straight through.
-        op->setLinearSpacing(sx, sz, sy);
+        op->setLinearSpacing(sx, sz, -sy);
     } else if (typeStr == "radial") {
         op->setType(PatternType::Radial);
         double ax, ay, az, ox, oy, oz, totalAngle;
@@ -697,8 +689,8 @@ ToolResult patternBody(PluginContext& ctx, const nlohmann::json& args) {
             return {false, "'axis_x,axis_y,axis_z' must not all be zero"};
         // Same remap again - PatternOp::setRadialAxis/setRadialOrigin also
         // pass straight through to world space.
-        op->setRadialAxis(ax, az, ay);
-        op->setRadialOrigin(ox, oz, oy);
+        op->setRadialAxis(ax, az, -ay);
+        op->setRadialOrigin(ox, oz, -oy);
         op->setTotalAngle(totalAngle);
     } else {
         return {false, "'type' must be one of: linear, radial"};
@@ -1500,7 +1492,7 @@ ToolResult constructionAxis(PluginContext& ctx, const nlohmann::json& args) {
     } else if (type == "y") {
         // User-space Y (depth) maps to world Z - confirmed against
         // Application_InteractiveOps.cpp:2157.
-        op->setType(AxisCreationType::WorldZ);
+        op->setType(AxisCreationType::WorldNegZ);
     } else if (type == "z") {
         // User-space Z (up) maps to world Y - confirmed against
         // Application_InteractiveOps.cpp:2157.
@@ -1522,7 +1514,7 @@ ToolResult constructionAxis(PluginContext& ctx, const nlohmann::json& args) {
             return {false, "p1 and p2 must not be the same point"};
         }
         op->setType(AxisCreationType::TwoPoints);
-        op->setPoints(gp_Pnt(p1x, p1z, p1y), gp_Pnt(p2x, p2z, p2y));
+        op->setPoints(gp_Pnt(p1x, p1z, -p1y), gp_Pnt(p2x, p2z, -p2y));
     } else {
         return {false, "type must be \"x\", \"y\", \"z\", or \"two_points\""};
     }
@@ -1553,7 +1545,7 @@ ToolResult constructionPlane(PluginContext& ctx, const nlohmann::json& args) {
     if (!optionalFiniteNumber(args, "offset", offset, 0.0, err)) return {false, err};
     auto op = std::make_unique<ConstructionPlaneOp>();
     op->setType(pt);
-    op->setOffset(offset);
+    op->setOffset(pt == PlaneCreationType::XZ ? -offset : offset);   // XZ normal is user -Y
     if (args.contains("name")) {
         if (!args["name"].is_string()) return {false, "name must be a string"};
         op->setName(args["name"].get<std::string>());
@@ -1735,7 +1727,7 @@ ToolResult describeScene(PluginContext& ctx, const nlohmann::json& args) {
             double x0, y0, z0, x1, y1, z1;
             if (tryGetBodyBBox(doc.getBody(id), x0, y0, z0, x1, y1, z1)) {
                 double ox, oy, oz;
-                worldToUser(x0, y0, z0, ox, oy, oz);
+                worldToUser(x0, y0, z1, ox, oy, oz);   // the user-min corner
                 // size = raw world extents, NOT worldToUser'd like origin above -
                 // worldToUser's Y/Z permutation happens to leave a (width,
                 // height, depth)-labeled extent triple in the same order it

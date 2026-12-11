@@ -1,5 +1,6 @@
 #include "ui/UiTheme.h"
 #include "ui/StepperRow.h"
+#include "app/UserAxes.h"
 #include "i18n.h"
 #include "app/ui_layout_bridge.h"
 #include "ui/TouchWidgets.h" // im-touch number-pad amount fields
@@ -979,9 +980,10 @@ void Application::renderMirrorPopup() {
                 double x1, y1, z1, x2, y2, z2; bb.Get(x1, y1, z1, x2, y2, z2);
                 double cx = (x1 + x2) * 0.5, cy = (y1 + y2) * 0.5, cz = (z1 + z2) * 0.5;
                 gp_Pnt pt; gp_Dir dir;
+                // `axis` is the user's (app/UserAxes.h); each plane sits on that axis's low side.
                 if (axis == 0)      { pt = gp_Pnt(x1, cy, cz); dir = gp_Dir(1, 0, 0); }
-                else if (axis == 1) { pt = gp_Pnt(cx, y1, cz); dir = gp_Dir(0, 1, 0); }
-                else                { pt = gp_Pnt(cx, cy, z1); dir = gp_Dir(0, 0, 1); }
+                else if (axis == 1) { pt = gp_Pnt(cx, cy, z2); dir = gp_Dir(0, 0, 1); }
+                else                { pt = gp_Pnt(cx, y1, cz); dir = gp_Dir(0, 1, 0); }
                 for (int mid : m_mirrorBodyIds) {
                     auto op = std::make_unique<MirrorOp>();
                     op->setBody(mid);
@@ -1152,13 +1154,13 @@ void Application::renderRotatePanel() {
     ImGui::TextColored(materializr::accentText(), "%s", materializr::tr("Rotate (degrees)"));
     ImGui::Separator();
 
-    // User axes (Z up): user X = world X, user Y = world Z, user Z = world Y -
+    // User axes (Z up): user X = world X, user Y = world -Z, user Z = world Y -
     // the same remap the Scale panel and the gizmo's own readout use.
     const char* axisLabels[3] = {"X", "Y", "Z"};
     const ImVec4 axisColors[3] = {
         ImVec4(1.00f, 0.35f, 0.35f, 1.0f),   // user X = world X: red gizmo axis
-        ImVec4(0.40f, 0.55f, 1.00f, 1.0f),   // user Y = world Z: blue gizmo axis
-        ImVec4(0.35f, 1.00f, 0.35f, 1.0f),   // user Z = world Y: green gizmo axis
+        ImVec4(0.35f, 1.00f, 0.35f, 1.0f),   // user Y = world -Z: green gizmo axis
+        ImVec4(0.40f, 0.55f, 1.00f, 1.0f),   // user Z = world Y: blue gizmo axis
     };
     for (int i = 0; i < 3; ++i) {
         ImGui::PushID(i);
@@ -1187,7 +1189,7 @@ void Application::renderRotatePanel() {
         for (int i = 0; i < 3; ++i) {
             m_rotatePendingDelta[i] = 0.0f;
             if (std::abs(pending[i]) > 1e-3f) {
-                m_typedRotateQueue.push_back({userToWorld[i], pending[i]});
+                m_typedRotateQueue.push_back({userToWorld[i], materializr::userAxisSign(i) * pending[i]});
                 m_rotatePendingDelta[i] = pending[i];
                 m_multiRotateApplied[i] = m_multiRotate[i];
             }
@@ -1281,12 +1283,12 @@ void Application::renderMoveFields(bool embedded) {
             m_moveSteps.push_back(st);
         }
     }
-    // User axes (Z up): user X = world X, user Y = world Z, user Z = world Y.
+    // User axes (Z up): user X = world X, user Y = world -Z, user Z = world Y.
     const char* axisLabels[3] = {"X", "Y", "Z"};
     const ImVec4 axisColors[3] = {
         ImVec4(1.00f, 0.35f, 0.35f, 1.0f),   // user X = world X: red gizmo axis
-        ImVec4(0.40f, 0.55f, 1.00f, 1.0f),   // user Y = world Z: blue gizmo axis
-        ImVec4(0.35f, 1.00f, 0.35f, 1.0f),   // user Z = world Y: green gizmo axis
+        ImVec4(0.35f, 1.00f, 0.35f, 1.0f),   // user Y = world -Z: green gizmo axis
+        ImVec4(0.40f, 0.55f, 1.00f, 1.0f),   // user Z = world Y: blue gizmo axis
     };
     for (int i = 0; i < 3; ++i) {
         ImGui::PushID(i);
@@ -1313,7 +1315,7 @@ void Application::renderMoveFields(bool embedded) {
             m_movePendingDelta[i] = pending[i];
             m_multiMoveApplied[i] = m_multiMove[i];
         }
-        m_typedMoveQueue.push_back(glm::vec3(pending[0], pending[2], pending[1]));
+        m_typedMoveQueue.push_back(materializr::userToWorld(glm::vec3(pending[0], pending[1], pending[2])));
         m_movePending = true;
         m_wakeFrames = std::max(m_wakeFrames, 5); // render-on-demand: let the commit run
     }
@@ -1428,8 +1430,8 @@ void Application::renderScalePanel() {
     const char* axisLabels[3] = {"X", "Y", "Z"};
     const ImVec4 axisColors[3] = {
         ImVec4(1.00f, 0.35f, 0.35f, 1.0f),   // user X = world X: red gizmo axis
-        ImVec4(0.40f, 0.55f, 1.00f, 1.0f),   // user Y = world Z: blue gizmo axis
-        ImVec4(0.35f, 1.00f, 0.35f, 1.0f),   // user Z = world Y: green gizmo axis
+        ImVec4(0.35f, 1.00f, 0.35f, 1.0f),   // user Y = world -Z: green gizmo axis
+        ImVec4(0.40f, 0.55f, 1.00f, 1.0f),   // user Z = world Y: blue gizmo axis
     };
 
     if (!mm) {
@@ -1542,7 +1544,7 @@ void Application::renderScalePanel() {
                         for (int i = 0; i < 3; ++i)
                             worldRatio[userToWorld[i]] = static_cast<float>(userRatio[i]);
                         sx = worldRatio[0]; sy = worldRatio[1]; sz = worldRatio[2];
-                        cx = x1; cy = y1; cz = z1; // pivot at bbox-min
+                        cx = x1; cy = y1; cz = z2; // pivot at the user-min corner (user Y runs against world Z)
                     }
                 }
             } catch (...) {}
@@ -1998,11 +2000,11 @@ void Application::renderPatternPanel() {
             // A construction axis defines its own origin - copies orbit its
             // centreline, so the manual origin picker doesn't apply.
             if (const auto* a = m_document->getAxis(m_patternAxisId)) {
-                ImGui::Text("(%.2f, %.2f, %.2f)", a->origin.X(), a->origin.Y(), a->origin.Z());
+                ImGui::Text("(%.2f, %.2f, %.2f)", a->origin.X(), materializr::userYFromWorldZ(a->origin.Z()), a->origin.Y());
             }
             ImGui::TextDisabled("%s", materializr::tr("From the selected construction axis."));
         } else {
-            ImGui::Text("(%.2f, %.2f, %.2f)", m_patternOriginX, m_patternOriginY, m_patternOriginZ);
+            ImGui::Text("(%.2f, %.2f, %.2f)", m_patternOriginX, materializr::userYFromWorldZ(m_patternOriginZ), m_patternOriginY);
             if (m_patternPickingOrigin) {
                 ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.2f, 1.0f), "%s", materializr::tr("Pick a point in the viewport… (Esc to cancel)"));
                 if (ImGui::Button(materializr::tr("Cancel picking"), ImVec2(-1, materializr::uiW(0)))) {
@@ -3527,8 +3529,8 @@ void Application::renderSketchMovePanel() {
     const char* axisLabels[3] = { "X", "Y", "Z" };
     const ImVec4 axisColors[3] = {
         ImVec4(1.00f, 0.35f, 0.35f, 1.0f),   // user X = world X: red gizmo axis
-        ImVec4(0.40f, 0.55f, 1.00f, 1.0f),   // user Y = world Z: blue gizmo axis
-        ImVec4(0.35f, 1.00f, 0.35f, 1.0f),   // user Z = world Y: green gizmo axis
+        ImVec4(0.35f, 1.00f, 0.35f, 1.0f),   // user Y = world -Z: green gizmo axis
+        ImVec4(0.40f, 0.55f, 1.00f, 1.0f),   // user Z = world Y: blue gizmo axis
     };
     for (int i = 0; i < 3; ++i) {
         ImGui::PushID(i);
@@ -3593,7 +3595,8 @@ void Application::applySketchMove() {
     }
 
     gp_Trsf trsf;
-    trsf.SetTranslation(gp_Vec(m_sketchMove[0], m_sketchMove[1], m_sketchMove[2]));
+    const glm::vec3 byW = materializr::userToWorld(glm::vec3(m_sketchMove[0], m_sketchMove[1], m_sketchMove[2]));
+    trsf.SetTranslation(gp_Vec(byW.x, byW.y, byW.z));
     auto op = std::make_unique<materializr::SketchTransformOp>();
     op->setSketch(sketchId);
     op->setTransform(trsf);
@@ -3918,7 +3921,7 @@ void Application::renderConstructionPlanePanel() {
             if (p) {
                 const gp_Dir& nd = p->plane.Position().Direction();
                 const gp_Pnt& o  = p->plane.Position().Location();
-                double along = nd.X() * o.X() + nd.Y() * o.Y() + nd.Z() * o.Z();
+                double along = planeOffsetSign() * (nd.X() * o.X() + nd.Y() * o.Y() + nd.Z() * o.Z());
                 if (!ImGui::IsItemActive() &&
                     std::abs(along - m_planeOpOffset) > 1e-4) {
                     m_planeOpOffset = along;
@@ -3972,8 +3975,8 @@ void Application::renderConstructionPlanePanel() {
             if (!ids.empty()) {
                 if (const auto* p = m_document->getPlane(ids.back())) {
                     const gp_Dir n = p->plane.Position().Direction();
-                    through = m_planeOpPoint.X() * n.X() + m_planeOpPoint.Y() * n.Y() +
-                              m_planeOpPoint.Z() * n.Z();
+                    through = planeOffsetSign() * (m_planeOpPoint.X() * n.X() +
+                              m_planeOpPoint.Y() * n.Y() + m_planeOpPoint.Z() * n.Z());
                     ok = true;
                 }
             }
@@ -4984,7 +4987,7 @@ bool Application::applyRevolve() {
     } else {
         switch (m_revolveWorldAxisIdx) {
             case 0: axisDir = gp_Dir(1, 0, 0); break;
-            case 1: axisDir = gp_Dir(0, 0, 1); break; // user Y = world Z
+            case 1: axisDir = gp_Dir(0, 0, -1); break; // user Y = world -Z
             case 2: axisDir = gp_Dir(0, 1, 0); break; // user Z = world Y up
         }
     }

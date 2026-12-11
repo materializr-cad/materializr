@@ -1,5 +1,6 @@
 #include "ui/LengthField.h"
 #include "SplitController.h"
+#include "UserAxes.h"
 
 #include "../core/Document.h"
 #include "../core/SelectionManager.h"
@@ -49,16 +50,9 @@ const char* axisSplitDescription(int a) {
 } // namespace
 
 gp_Dir SplitController::worldNormal(int userAxis) {
-    // Axis labels follow user / 3D-printer convention (X = left/right,
-    // Y = forward/back, Z = up), and Materializr's world is Y-up: user-Y is
-    // world Z and user-Z is world Y. Same mapping the three Split plugin
-    // buttons carried before this controller replaced them - getting it wrong
-    // silently cuts the body along the wrong axis, which still "works".
-    switch (userAxis) {
-        case 0:  return gp_Dir(1, 0, 0);
-        case 1:  return gp_Dir(0, 0, 1);
-        default: return gp_Dir(0, 1, 0);
-    }
+    // The user's axis (app/UserAxes.h) as a world direction.
+    const glm::vec3 v = materializr::userAxisToWorldVec(userAxis);
+    return gp_Dir(v.x, v.y, v.z);
 }
 
 int SplitController::onBegin(const IopContext& ctx) {

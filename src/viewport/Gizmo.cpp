@@ -367,7 +367,9 @@ void Gizmo::render(const glm::mat4& view, const glm::mat4& projection) {
     // Rotation matrices to align +Z mesh with each axis
     glm::mat4 rotX = glm::rotate(glm::mat4(1.0f), glm::radians(90.0f), glm::vec3(0,1,0));
     glm::mat4 rotY = glm::rotate(glm::mat4(1.0f), glm::radians(-90.0f), glm::vec3(1,0,0));
-    glm::mat4 rotZ = glm::mat4(1.0f);
+    // World Z carries the user's Y, which runs toward world -Z (app/UserAxes.h):
+    // turn its handle round so it points the way +Y goes.
+    glm::mat4 rotZ = glm::rotate(glm::mat4(1.0f), glm::radians(180.0f), glm::vec3(1,0,0));
 
     // Ring rotations: ring is in XY plane, rotate to align with each axis's rotation plane
     // X rotation ring: rotate ring so it sits in YZ plane
@@ -389,16 +391,16 @@ void Gizmo::render(const glm::mat4& view, const glm::mat4& projection) {
     DrawInfo draws[] = {
         // Translate arrows
         {GizmoAxis::X, GizmoMode::Translate, {0.9f,0.2f,0.2f}, rotX, m_arrowVao, m_arrowVertCount},
-        {GizmoAxis::Y, GizmoMode::Translate, {0.2f,0.9f,0.2f}, rotY, m_arrowVao, m_arrowVertCount},
-        {GizmoAxis::Z, GizmoMode::Translate, {0.3f,0.4f,0.95f}, rotZ, m_arrowVao, m_arrowVertCount},
+        {GizmoAxis::Y, GizmoMode::Translate, {0.3f,0.4f,0.95f}, rotY, m_arrowVao, m_arrowVertCount},
+        {GizmoAxis::Z, GizmoMode::Translate, {0.2f,0.9f,0.2f}, rotZ, m_arrowVao, m_arrowVertCount},
         // Rotate rings
         {GizmoAxis::X, GizmoMode::Rotate, {0.9f,0.2f,0.2f}, ringRotX, m_ringVao, m_ringVertCount},
-        {GizmoAxis::Y, GizmoMode::Rotate, {0.2f,0.9f,0.2f}, ringRotY, m_ringVao, m_ringVertCount},
-        {GizmoAxis::Z, GizmoMode::Rotate, {0.3f,0.4f,0.95f}, ringRotZ, m_ringVao, m_ringVertCount},
+        {GizmoAxis::Y, GizmoMode::Rotate, {0.3f,0.4f,0.95f}, ringRotY, m_ringVao, m_ringVertCount},
+        {GizmoAxis::Z, GizmoMode::Rotate, {0.2f,0.9f,0.2f}, ringRotZ, m_ringVao, m_ringVertCount},
         // Scale cubes
         {GizmoAxis::X, GizmoMode::Scale, {0.9f,0.2f,0.2f}, rotX, m_cubeVao, m_cubeVertCount},
-        {GizmoAxis::Y, GizmoMode::Scale, {0.2f,0.9f,0.2f}, rotY, m_cubeVao, m_cubeVertCount},
-        {GizmoAxis::Z, GizmoMode::Scale, {0.3f,0.4f,0.95f}, rotZ, m_cubeVao, m_cubeVertCount},
+        {GizmoAxis::Y, GizmoMode::Scale, {0.3f,0.4f,0.95f}, rotY, m_cubeVao, m_cubeVertCount},
+        {GizmoAxis::Z, GizmoMode::Scale, {0.2f,0.9f,0.2f}, rotZ, m_cubeVao, m_cubeVertCount},
     };
 
     glDisable(GL_DEPTH_TEST);
@@ -450,7 +452,7 @@ Gizmo::PickResult Gizmo::pickNearest(float mx, float my, float vpW, float vpH,
 
     glm::vec2 originNDC = worldToNDC(m_position, vp);
 
-    glm::vec3 axisDirs[3] = {{1,0,0}, {0,1,0}, {0,0,1}};
+    glm::vec3 axisDirs[3] = {{1,0,0}, {0,1,0}, {0,0,-1}};   // handle directions, as drawn
     GizmoAxis axisIds[3] = {GizmoAxis::X, GizmoAxis::Y, GizmoAxis::Z};
 
     // Only the active mode's handles are pickable - otherwise the long translate

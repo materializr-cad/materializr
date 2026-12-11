@@ -2657,6 +2657,9 @@ private:
     // (user X → world X, user Y → world Z, user Z → world Y). Also returns
     // which world-axis index (0/1/2 = world X/Y/Z) the user index resolves to,
     // useful for coordinate-component access like `pos[worldIdx] = ...`.
+    // The Construction Plane's Distance runs along the plane's normal, except for XZ,
+    // whose normal (world +Z) is the user's -Y: there it reads as user Y.
+    double planeOffsetSign() const { return m_planeOpKindIdx == 1 ? -1.0 : 1.0; }
     static glm::vec3 userAxisToWorldVec(int userIdx);
     static int       userAxisToWorldIdx(int userIdx);
 

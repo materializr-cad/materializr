@@ -26,11 +26,11 @@ ToolParam boolean(const char* name, const char* desc, bool required = true) {
 // below. Left null for every other caller, which keeps their wording
 // unchanged.
 std::vector<ToolParam> withOrigin(std::vector<ToolParam> params, const char* anchor = nullptr) {
-    std::string xDesc = "World X position in mm (default 0).";
-    if (anchor) xDesc = "World X position in mm (default 0) - " + std::string(anchor);
+    std::string xDesc = "X position in mm (default 0).";
+    if (anchor) xDesc = "X position in mm (default 0) - " + std::string(anchor);
     params.push_back(num("x", xDesc.c_str(), false));
-    params.push_back(num("y", "World Y position in mm (default 0).", false));
-    params.push_back(num("z", "World Z position in mm (default 0).", false));
+    params.push_back(num("y", "Y position in mm (default 0); +Y is away from the front.", false));
+    params.push_back(num("z", "Z position in mm (default 0); Z is up.", false));
     return params;
 }
 // Position (profile centre) plus an extrude direction, both optional - a

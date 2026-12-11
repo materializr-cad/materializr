@@ -2073,7 +2073,7 @@ void Application::updateConstructionPlane() {
                 op->setOffset(m_planeOpOffset);
                 op->setName("XY Plane"); break;
         case 1: op->setType(PlaneCreationType::XZ);
-                op->setOffset(m_planeOpOffset);
+                op->setOffset(planeOffsetSign() * m_planeOpOffset);
                 op->setName("XZ Plane"); break;
         case 2: op->setType(PlaneCreationType::YZ);
                 op->setOffset(m_planeOpOffset);
@@ -2172,11 +2172,11 @@ void Application::applyPlaneOpRotation() {
     if (!entry) return;
     gp_Pln pln = entry->plane;
     const gp_Pnt o = pln.Position().Location();
-    // User Z-up display convention: user Y = world Z, user Z = world Y --
+    // User Z-up display convention: user Y = world -Z, user Z = world Y --
     // the same mapping the Origin / Normal readouts use.
     const std::pair<gp_Dir, float> spins[3] = {
         { gp_Dir(1, 0, 0), m_planeOpRotX },
-        { gp_Dir(0, 0, 1), m_planeOpRotY },
+        { gp_Dir(0, 0, -1), m_planeOpRotY },
         { gp_Dir(0, 1, 0), m_planeOpRotZ },
     };
     for (const auto& [axis, deg] : spins) {
@@ -2340,12 +2340,12 @@ void Application::commitPrimitivePopup() {
         case 4: kind = K::Torus;    break;
     }
     op->setKind(kind);
-    op->setOrigin(m_primitivePopupOrigin[0],
-                  m_primitivePopupOrigin[1],
-                  m_primitivePopupOrigin[2]);
     op->setBoxExtents(m_primitivePopupExtents[0],
                       m_primitivePopupExtents[1],
                       m_primitivePopupExtents[2]);
+    op->setUserOrigin(m_primitivePopupOrigin[0],   // after the size (see there)
+                      m_primitivePopupOrigin[1],
+                      m_primitivePopupOrigin[2]);
     op->setRadius(m_primitivePopupRadius);
     op->setHeight(m_primitivePopupHeight);
     op->setTopRadius(m_primitivePopupTopRadius);
@@ -2612,16 +2612,17 @@ void Application::updateConstructionAxis() {
     if (m_axisOpKindIdx <= 2) {
         // World axes through a typed origin. User-Z-up remap (same as the
         // plane popup): the popup's X / Y / Z labels are in the user's Z-up
-        // convention, so user-Y → world-Z (depth) and user-Z → world-Y (up).
+        // convention, so user-Y → world -Z (depth) and user-Z → world-Y (up).
         AxisCreationType kind = AxisCreationType::WorldY;
         const char* nm = "Axis";
         switch (m_axisOpKindIdx) {
             case 0: kind = AxisCreationType::WorldX; nm = "X Axis"; break;
-            case 1: kind = AxisCreationType::WorldZ; nm = "Y Axis"; break;
+            case 1: kind = AxisCreationType::WorldNegZ; nm = "Y Axis"; break;
             case 2: kind = AxisCreationType::WorldY; nm = "Z Axis"; break;
         }
         op->setType(kind);
-        op->setOrigin(gp_Pnt(m_axisOpOrigin[0], m_axisOpOrigin[1], m_axisOpOrigin[2]));
+        // Typed in user axes (app/UserAxes.h).
+        op->setOrigin(gp_Pnt(m_axisOpOrigin[0], m_axisOpOrigin[2], -m_axisOpOrigin[1]));
         op->setName(nm);
     } else if (m_axisOpKindIdx == 5) {
         // Two points → TwoPoints (its computeAxis derives direction from p1→p2).

@@ -16,10 +16,10 @@ src/ai/AiToolDispatcher.cpp: << "mm (w x h x d)";
 src/ai/AiToolDispatcher.cpp: o << " plane_origin=(" << fmtMM(ox) << "," << fmtMM(oy) << "," << fmtMM(oz) << ")mm"
 src/ai/AiToolDispatcher.cpp: o << " origin=(" << fmtMM(ox) << "," << fmtMM(oy) << "," << fmtMM(oz) << ")mm"
 src/ai/AiToolDispatcher.cpp: o << " origin=(" << fmtMM(ox) << "," << fmtMM(oy) << "," << fmtMM(oz) << ")mm"
-src/ai/AiToolSchema.cpp: std::string xDesc = "World X position in mm (default 0).";
-src/ai/AiToolSchema.cpp: if (anchor) xDesc = "World X position in mm (default 0) - " + std::string(anchor);
-src/ai/AiToolSchema.cpp: params.push_back(num("y", "World Y position in mm (default 0).", false));
-src/ai/AiToolSchema.cpp: params.push_back(num("z", "World Z position in mm (default 0).", false));
+src/ai/AiToolSchema.cpp: std::string xDesc = "X position in mm (default 0).";
+src/ai/AiToolSchema.cpp: if (anchor) xDesc = "X position in mm (default 0) - " + std::string(anchor);
+src/ai/AiToolSchema.cpp: params.push_back(num("y", "Y position in mm (default 0); +Y is away from the front.", false));
+src/ai/AiToolSchema.cpp: params.push_back(num("z", "Z position in mm (default 0); Z is up.", false));
 src/ai/AiToolSchema.cpp: withOrigin({num("width", "Size along X in mm."),
 src/ai/AiToolSchema.cpp: num("height", "Size along the up axis (Z) in mm."),
 src/ai/AiToolSchema.cpp: num("depth", "Size along the horizontal depth axis (Y) in mm.")},

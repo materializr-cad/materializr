@@ -1,3 +1,4 @@
+#include "app/UserAxes.h"
 #include "SplitBodyOp.h"
 #include <cstdio>
 #include <BRepAlgoAPI_Splitter.hxx>
@@ -126,8 +127,8 @@ void SplitBodyOp::renderProperties() {
     // Display plane parameters (read-only for now, set programmatically)
     gp_Pnt loc = m_splitPlane.Location();
     gp_Dir dir = m_splitPlane.Axis().Direction();
-    ImGui::Text(materializr::tr("Plane origin: (%.1f, %.1f, %.1f)"), loc.X(), loc.Y(), loc.Z());
-    ImGui::Text(materializr::tr("Plane normal: (%.2f, %.2f, %.2f)"), dir.X(), dir.Y(), dir.Z());
+    ImGui::Text(materializr::tr("Plane origin: (%.1f, %.1f, %.1f)"), loc.X(), materializr::userYFromWorldZ(loc.Z()), loc.Y());
+    ImGui::Text(materializr::tr("Plane normal: (%.2f, %.2f, %.2f)"), dir.X(), materializr::userYFromWorldZ(dir.Z()), dir.Y());
 
     if (m_secondBodyId >= 0) {
         ImGui::Text(materializr::tr("Second body ID: %d"), m_secondBodyId);
