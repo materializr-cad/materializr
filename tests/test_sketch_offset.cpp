@@ -1759,3 +1759,47 @@ TEST(SketchOffsetBug222, TheCommittedCurveStaysOnTheOffsetForTheSecondReportedSk
         }
     }
 }
+
+// #222 (build 906): offsetting a circle committed one arc whose two ends are the same
+// point - "a single point recorded in the history as an arc". The offset of a whole
+// circle is a circle; pruneOffset must not turn it into an arc when nothing was cut.
+TEST(SketchOffsetBug222, OffsettingACircleCommitsACircle) {
+    for (float d : {2.0f, -2.0f, 0.2f, -0.2f}) {
+        Sketch sk;
+        int c = sk.addPoint({0.0f, 0.0f});
+        sk.addCircle(c, 5.0);
+        OffsetChain ch = walkOffsetChain(sk, {5.0f, 0.0f}, 0.5f);
+        ASSERT_TRUE(ch.valid());
+        OffsetResult res = materializr::offsetChain(ch, d, materializr::OffsetCorners::Round);
+        ASSERT_TRUE(res.valid) << "d=" << d;
+        materializr::pruneOffset(res, ch, d);
+        ASSERT_TRUE(res.valid) << "d=" << d;
+
+        std::set<int> pts, els;
+        materializr::applyOffset(sk, res, nullptr, pts, els, false);
+        EXPECT_TRUE(sk.getArcs().empty()) << "d=" << d << ": the offset of a circle must not be an arc";
+        ASSERT_EQ(sk.getCircles().size(), 2u) << "d=" << d;
+        double r = 0.0;
+        for (const auto& ci : sk.getCircles()) if (ci.id != ch.segs[0].sourceId) r = ci.radius;
+        EXPECT_NEAR(r, 5.0 + d, 1e-3) << "d=" << d;
+    }
+}
+
+// The same, one level down: an arc that sweeps a full turn is a circle, whoever made it.
+TEST(SketchOffsetBug222, AFullTurnArcCommitsAsACircle) {
+    Sketch sk;
+    materializr::OffsetResult res;
+    materializr::OffsetSeg s;
+    s.kind = materializr::OffsetSeg::Kind::Arc;
+    s.c = {0.0f, 0.0f};
+    s.r = 7.0f;
+    s.a0 = 0.0f;
+    s.sweep = 2.0f * static_cast<float>(M_PI);
+    s.p0 = s.p1 = {7.0f, 0.0f};
+    res.segs.push_back(s);
+    res.valid = true;
+    std::set<int> pts, els;
+    materializr::applyOffset(sk, res, nullptr, pts, els, false);
+    EXPECT_TRUE(sk.getArcs().empty());
+    EXPECT_EQ(sk.getCircles().size(), 1u);
+}

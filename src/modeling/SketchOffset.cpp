@@ -1080,8 +1080,12 @@ void pruneOffset(OffsetResult& res, const OffsetChain& src, float d) {
             float t1 = (runEnd == n)   ? 1.0f : refine(runEnd, true);
 
             if (t1 - t0 > 1e-3f) {
-                if (t0 > 1e-6f || t1 < 1.0f - 1e-6f) anyChange = true;
-                kept.push_back(subSeg(s, t0, t1));
+                const bool whole = t0 <= 1e-6f && t1 >= 1.0f - 1e-6f;
+                if (!whole) anyChange = true;
+                // Nothing was cut: keep the segment as it is. Re-slicing a whole
+                // circle would turn it into an arc whose two ends are one point
+                // (#222, build 906: "a single point, recorded as an arc").
+                kept.push_back(whole && s.kind == OffsetSeg::Kind::Circle ? s : subSeg(s, t0, t1));
             } else {
                 anyChange = true; // run too short to be real geometry
             }
@@ -1301,6 +1305,12 @@ void applyOffset(Sketch& sk, const OffsetResult& res,
             // building. (Same rule as commitMirror's reflected arcs.)
             glm::vec2 sp = (s.sweep >= 0.0f) ? s.p0 : s.p1;
             glm::vec2 ep = (s.sweep >= 0.0f) ? s.p1 : s.p0;
+            // A full turn has the same point at both ends, which an arc cannot
+            // hold; it is a circle.
+            if (std::abs(s.sweep) >= 2.0f * static_cast<float>(M_PI) - 1e-3f) {
+                if (c >= 0) made(sk.addCircle(c, s.r));
+                break;
+            }
             int a = ptFor(sp), b = ptFor(ep);
             if (c >= 0 && a >= 0 && b >= 0)
                 made(sk.addArc(c, a, b, s.r));
