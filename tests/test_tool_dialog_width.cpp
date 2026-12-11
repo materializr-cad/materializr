@@ -167,3 +167,29 @@ TEST(ToolDialogWidth, LiningUpDoesNotWidenIt) {
         EXPECT_NEAR(width, textW + 2.0f * ImGui::GetStyle().WindowPadding.x, 4.0f) << "grip=" << grip;
     }
 }
+
+// A dialog that grows - a number pad unfolding - or was left low is brought back on screen.
+TEST(ToolDialogOnScreen, GrowingNearTheBottomMovesItUp) {
+    Dialog d;
+    auto& spot = materializr::toolDialogSpot();
+    const materializr::ToolDialogSpot before = spot;
+    spot = {true, -20.0f, 900.0f};                  // left near the bottom of a 1000 px view
+    float rows = 2, bottom = 0, top = 0;
+    for (int f = 0; f < 20; ++f) {
+        if (f == 8) rows = 14;                      // the pad unfolds
+        ImGui::GetIO().DeltaTime = 1.0f / 60.0f;
+        ImGui::NewFrame();
+        materializr::toolDialogPlace(1.0f);
+        materializr::toolDialogBegin("Move", nullptr, ImGuiWindowFlags_NoResize |
+            ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_AlwaysAutoResize);
+        materializr::toolDialogRemember(1.0f);
+        for (int i = 0; i < static_cast<int>(rows); ++i) ImGui::Button("7", ImVec2(120, 30));
+        top = ImGui::GetWindowPos().y;
+        bottom = top + ImGui::GetWindowSize().y;
+        ImGui::End();
+        ImGui::Render();
+    }
+    EXPECT_LE(bottom, 1000.0f) << "the bottom rows are off the screen";
+    EXPECT_GE(top, 0.0f);
+    spot = before;
+}

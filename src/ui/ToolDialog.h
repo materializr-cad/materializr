@@ -245,6 +245,19 @@ inline bool toolDialogBegin(const char* name, bool* open, ImGuiWindowFlags flags
     return true;
 }
 
+// Move the dialog being built, between Begin() and its content. SetWindowPos moves the window and
+// its cursor but not the rects this frame lays out against, so after a move left, full-width fields
+// were offered the distance moved on top of the width - and an auto-sizing dialog grew by it every
+// time (#234, the "abnormally large" windows). Move them along.
+inline void toolDialogMove(ImGuiWindow* win, ImVec2 to) {
+    const ImVec2 from = win->Pos;
+    ImGui::SetWindowPos(to);
+    const ImVec2 by(win->Pos.x - from.x, win->Pos.y - from.y);
+    win->WorkRect.Translate(by);
+    win->ContentRegionRect.Translate(by);
+    win->ParentWorkRect.Translate(by);
+}
+
 // After Begin(): (1) on its first frames a dialog is lined up on the shared spot by its
 // real right edge - an auto-sizing window has no size yet when it is first placed, so
 // the placement made before Begin() can only be approximate; (2) when the user is
@@ -264,22 +277,25 @@ inline void toolDialogRemember(float s, bool align = true) {
     const int age = ImGui::IsWindowAppearing() ? 0 : st->GetInt(key, 99);
     if (align && age < 3 && !moving) {
         const ImVec2 c = toolDialogCorner(s, win->ID);
-        // SetWindowPos moves the window and its cursor but not the rects this frame lays out
-        // against, so after a move left, full-width fields were offered the distance moved on
-        // top of the width - and an auto-sizing dialog grew by it on every one of these frames
-        // (#234, the "abnormally large" windows). Move them along.
-        const ImVec2 from = win->Pos;
-        ImGui::SetWindowPos(ImVec2(std::max(c.x - sz.x, h.x), c.y));
-        const ImVec2 by(win->Pos.x - from.x, win->Pos.y - from.y);
-        win->WorkRect.Translate(by);
-        win->ContentRegionRect.Translate(by);
-        win->ParentWorkRect.Translate(by);
+        toolDialogMove(win, ImVec2(std::max(c.x - sz.x, h.x), c.y));
         st->SetInt(key, age + 1);
         // The app draws on demand: ask for frames until the dialog has settled, or the
         // last one drawn is the half-moved one (its first row clipped).
         toolDialogHost().lastSettleFrame = ImGui::GetFrameCount();
     } else if (age < 99) {
         st->SetInt(key, 99);
+    }
+
+    // Keep all of it on screen: a number pad unfolding, or a spot saved low down, pushed keys and
+    // buttons past the edge where they could not be reached. A drag is left alone until released.
+    if (!moving && !ImGui::IsWindowAppearing()) {
+        const ImVec2 p = ImGui::GetWindowPos(), size = ImGui::GetWindowSize();
+        const ImVec2 in(std::max(h.x, std::min(p.x, h.x + h.w - size.x)),
+                        std::max(h.y, std::min(p.y, h.y + h.h - size.y)));
+        if (std::fabs(in.x - p.x) > 0.5f || std::fabs(in.y - p.y) > 0.5f) {
+            toolDialogMove(win, in);
+            toolDialogHost().lastSettleFrame = ImGui::GetFrameCount();
+        }
     }
 
     {   // Register where this dialog is, for the ones that open after it.
