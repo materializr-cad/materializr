@@ -566,6 +566,85 @@ OffsetSeg roundCorner(glm::vec2 v, glm::vec2 a, glm::vec2 b, float d,
     return s;
 }
 
+// A corner between a LINE and a sampled SPLINE. A spline carries no analytic curve, so
+// joinPoint gives up on it; this joins them on the sampled curve instead.
+//   opening + Sharp: extend the spline's last sample along its end direction until it meets
+//                    the line's extension (the miter, same as line-to-line).
+//   closing:         the two offsets cross; cut both at the first crossing along the spline.
+// Without this a closing corner was left to the pruner, which stopped short of the crossing
+// and left the contour open, and a Sharp corner against a spline was always rounded (#222).
+// On success both segments end exactly on one shared point. False = nothing changed.
+bool joinLineSpline(OffsetSeg& a, OffsetSeg& b, bool opening, float d) {
+    const bool aSpline = a.kind == OffsetSeg::Kind::Spline;
+    OffsetSeg& sp = aSpline ? a : b;
+    OffsetSeg& ln = aSpline ? b : a;
+    if (sp.kind != OffsetSeg::Kind::Spline || ln.kind != OffsetSeg::Kind::Line) return false;
+    if (sp.pts.size() < 2) return false;
+
+    // The spline, read from the corner inward.
+    std::vector<glm::vec2> P = sp.pts;
+    if (aSpline) std::reverse(P.begin(), P.end());
+    // The line's corner end, and the direction its extension runs past that end.
+    const glm::vec2 lc = aSpline ? ln.p0 : ln.p1;
+    const glm::vec2 lo = aSpline ? ln.p1 : ln.p0;
+    glm::vec2 ldir = lc - lo;
+    const float llen = glm::length(ldir);
+    if (llen < 1e-9f) return false;
+    ldir /= llen;
+
+    const float ad = std::abs(d);
+    glm::vec2 x;
+    std::vector<glm::vec2> Q;                       // the spline's new samples, corner first
+    if (opening) {
+        const glm::vec2 e = P[0] - P[1];
+        const float el = glm::length(e);
+        if (el < 1e-9f) return false;
+        const glm::vec2 edir = e / el;
+        // P[0] + u*edir  meets  lc + t*ldir
+        const float den = edir.x * ldir.y - edir.y * ldir.x;
+        if (std::abs(den) < 1e-6f) return false;
+        const glm::vec2 w = lc - P[0];
+        const float u = (w.x * ldir.y - w.y * ldir.x) / den;
+        const float t = (w.x * edir.y - w.y * edir.x) / den;
+        // Both must run OUT past their ends, and not to the far horizon.
+        if (u < -1e-5f || t < -1e-5f || u > 20.0f * ad || t > 20.0f * ad) return false;
+        x = P[0] + edir * u;
+        Q.push_back(x);
+        Q.insert(Q.end(), P.begin(), P.end());
+    } else {
+        // First crossing of the line (infinite) along the spline, within a few |d| of the corner.
+        float walked = 0.0f;
+        bool found = false;
+        size_t at = 0;
+        for (size_t i = 0; i + 1 < P.size() && walked <= 6.0f * ad + 1.0f; ++i) {
+            const float s0 = (P[i].x - lc.x) * ldir.y - (P[i].y - lc.y) * ldir.x;
+            const float s1 = (P[i + 1].x - lc.x) * ldir.y - (P[i + 1].y - lc.y) * ldir.x;
+            walked += glm::length(P[i + 1] - P[i]);
+            if ((s0 > 0.0f) == (s1 > 0.0f) && std::abs(s0) > 1e-7f && std::abs(s1) > 1e-7f) continue;
+            const float den = s0 - s1;
+            const float f = std::abs(den) < 1e-12f ? 0.0f : s0 / den;
+            x = P[i] + (P[i + 1] - P[i]) * glm::clamp(f, 0.0f, 1.0f);
+            at = i;
+            found = true;
+            break;
+        }
+        if (!found) return false;
+        // The crossing must lie on the line itself, short of its far end.
+        const float along = glm::dot(x - lo, ldir);
+        if (along < -1e-4f || along > llen + 1e-4f) return false;
+        Q.push_back(x);
+        Q.insert(Q.end(), P.begin() + static_cast<long>(at) + 1, P.end());
+        if (Q.size() < 2) return false;
+    }
+
+    if (aSpline) std::reverse(Q.begin(), Q.end());
+    sp.pts = std::move(Q);
+    sp.p0 = sp.pts.front();
+    sp.p1 = sp.pts.back();
+    if (aSpline) ln.p0 = x; else ln.p1 = x;
+    return true;
+}
+
 } // anonymous namespace
 
 OffsetResult offsetChain(const OffsetChain& ch, float d, OffsetCorners corners) {
@@ -720,6 +799,10 @@ OffsetResult offsetChain(const OffsetChain& ch, float d, OffsetCorners corners) 
             hasInsert[i] = true;
             continue;
         }
+
+        // A line against a sampled spline: join on the sampled curve (miter when opening
+        // and Sharp, crossing when closing). Anything else falls through below.
+        if (!reversal && joinLineSpline(raw[i].seg, raw[j].seg, opening, d)) continue;
 
         glm::vec2 x;
         if (!joinPoint(raw[i].seg, raw[j].seg, v, x)) {

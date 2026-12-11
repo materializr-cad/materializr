@@ -12,6 +12,7 @@
 #include <gtest/gtest.h>
 #include <glm/glm.hpp>
 #include <cmath>
+#include <map>
 
 using materializr::OffsetChain;
 using materializr::OffsetSeg;
@@ -976,10 +977,11 @@ TEST(SketchOffsetSpline, AerofoilShapedClosedChainOffsets) {
     EXPECT_EQ(sk.getSplines().size(), splinesBefore + 2u) << "both surfaces stay curves";
 }
 
-TEST(SketchOffsetSpline, SharpCornersFallBackToRoundAgainstACurve) {
+TEST(SketchOffsetSpline, SharpCornersMiterAgainstACurve) {
     Sketch sk;
-    // A line meeting a curve at an angle: there is no analytic intersection to
-    // miter to, so Sharp must round rather than invent a corner.
+    // A line meeting a curve at an angle. The curve has no analytic form, but its
+    // last sample gives an end direction to extend: Sharp miters on that, like a
+    // line to a line (it used to round, #222). Round still rounds.
     int a = sk.addPoint({-10.0f, 10.0f});
     int j = sk.addPoint({0.0f, 0.0f});
     int m = sk.addPoint({10.0f, 4.0f});
@@ -995,7 +997,23 @@ TEST(SketchOffsetSpline, SharpCornersFallBackToRoundAgainstACurve) {
             OffsetResult res = offsetChain(ch, d, corners);
             pruneOffset(res, ch, d);
             ASSERT_TRUE(res.valid) << "d=" << d;
-            expectOnOffset(res, ch, d, 0.05f);
+            if (corners == OffsetCorners::Round) {
+                expectOnOffset(res, ch, d, 0.05f);
+                continue;
+            }
+            // Sharp: whatever is kept never comes nearer than |d| (the miter tip is farther),
+            // it is one unbroken run, and no round-join arc was added.
+            for (size_t k = 0; k < res.segs.size(); ++k) {
+                EXPECT_NE(res.segs[k].kind, OffsetSeg::Kind::Arc) << "d=" << d;
+                for (int q = 0; q <= 16; ++q)
+                    EXPECT_GE(distToChain(ch, res.segs[k].at(static_cast<float>(q) / 16.0f)),
+                              std::abs(d) - 0.05f) << "d=" << d;
+                if (k + 1 < res.segs.size()) {
+                    const glm::vec2 end = res.segs[k].kind == OffsetSeg::Kind::Spline ? res.segs[k].pts.back() : res.segs[k].p1;
+                    const glm::vec2 next = res.segs[k + 1].kind == OffsetSeg::Kind::Spline ? res.segs[k + 1].pts.front() : res.segs[k + 1].p0;
+                    EXPECT_LT(glm::length(end - next), 1e-3f) << "d=" << d << ": a gap at the corner";
+                }
+            }
         }
     }
 }
@@ -1864,3 +1882,57 @@ Sketch makeBugOffsetFileSketch() {
     return sk;
 }
 } // namespace
+
+// #222 (build 906, items 1 and 3): the reporter's loop - a V of two lines closed by wavy splines -
+// offset by 0.2 mm each way. Where a line meets a spline the two offsets did not meet: an
+// outward Sharp offset still got a ROUND corner, and a closing corner was left to the pruner,
+// which stopped short and left the contour open. (The file itself also holds a duplicate V and
+// a zigzag spline on the same points; they are dropped here, the loop is what the report is about.)
+namespace {
+Sketch makeBugOffsetLoop() {
+    Sketch sk = makeBugOffsetFileSketch();
+    sk.removeElement(sk.getLines()[3].id);
+    sk.removeElement(sk.getLines()[2].id);
+    sk.removeElement(sk.getSplines()[0].id);
+    return sk;
+}
+} // namespace
+
+TEST(SketchOffsetBug222, LineMeetsSplineCornersCloseTheContour) {
+    for (auto corners : {materializr::OffsetCorners::Round, materializr::OffsetCorners::Sharp})
+    for (float d : {0.2f, -0.2f}) {
+        Sketch sk = makeBugOffsetLoop();
+        std::set<int> lineSel, splSel;
+        for (const auto& l : sk.getLines()) lineSel.insert(l.id);
+        for (const auto& sp : sk.getSplines()) splSel.insert(sp.id);
+        SketchTool tool;
+        tool.setSketch(&sk);
+        tool.setMode(SketchToolMode::Select);
+        tool.setSelectionFull({}, lineSel, {}, {}, splSel);
+        tool.setOffsetCorners(corners);
+        tool.setMode(SketchToolMode::Offset);
+        ASSERT_TRUE(tool.hasOffsetChain());
+        tool.setOffsetDistance(d);
+        ASSERT_TRUE(tool.offsetReady());
+        std::set<int> pts, made;
+        tool.commitOffset(pts, made);
+
+        // Every end of every new edge must meet another new edge: one closed contour.
+        std::map<int, int> deg;
+        int arcs = 0;
+        for (int id : made) {
+            for (const auto& l : sk.getLines()) if (l.id == id) { deg[l.startPointId]++; deg[l.endPointId]++; }
+            for (const auto& sp : sk.getSplines()) if (sp.id == id) { deg[sp.controlPointIds.front()]++; deg[sp.controlPointIds.back()]++; }
+            for (const auto& a : sk.getArcs()) if (a.id == id) { deg[a.startPointId]++; deg[a.endPointId]++; ++arcs; }
+        }
+        for (const auto& kv : deg) {
+            const auto* pt = sk.getPoint(kv.first);
+            EXPECT_EQ(kv.second, 2) << "corners=" << (corners == materializr::OffsetCorners::Sharp ? "sharp" : "round")
+                << " d=" << d << ": the contour is open at (" << pt->pos.x << ", " << pt->pos.y << ")";
+        }
+        // Sharp means sharp: only the two spline-to-spline kinks may be rounded, not the V's
+        // three corners.
+        if (corners == materializr::OffsetCorners::Sharp)
+            EXPECT_LE(arcs, 2) << "d=" << d << ": a line-to-spline corner was rounded in Sharp mode";
+    }
+}
