@@ -1,3 +1,4 @@
+#include "app/UserAxes.h"
 #include "ui/LengthField.h"
 #include "core/Units.h"
 #include "AlignOp.h"
@@ -66,9 +67,9 @@ bool AlignOp::undo(Document& doc) {
 
 std::string AlignOp::description() const {
     return "Align body " + std::to_string(m_bodyId) + " from " +
-           materializr::fmtVec3(m_source.X(), m_source.Y(), m_source.Z()) +
+           materializr::fmtVec3(m_source.X(), materializr::userYFromWorldZ(m_source.Z()), m_source.Y()) +
            " to " +
-           materializr::fmtVec3(m_target.X(), m_target.Y(), m_target.Z());
+           materializr::fmtVec3(m_target.X(), materializr::userYFromWorldZ(m_target.Z()), m_target.Y());
 }
 
 void AlignOp::renderProperties() {
@@ -96,7 +97,7 @@ void AlignOp::renderProperties() {
 
     // Show the computed translation
     double dx = tx - sx, dy = ty - sy, dz = tz - sz;
-    ImGui::Text(materializr::tr("Translation: (%.3f, %.3f, %.3f)"), dx, dy, dz);
+    ImGui::Text(materializr::tr("Translation: (%.3f, %.3f, %.3f)"), dx, materializr::userYFromWorldZ(dz), dy);
 }
 
 OperationDiff AlignOp::captureDiff() const {

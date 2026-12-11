@@ -1,3 +1,4 @@
+#include "app/UserAxes.h"
 #include "SketchTransformOp.h"
 #include "../core/Document.h"
 #include "Sketch.h"
@@ -47,7 +48,7 @@ bool SketchTransformOp::execute(Document& doc) {
     if (t.Modulus() > 1e-6) {
         char buf[80];
         std::snprintf(buf, sizeof(buf), "Move sketch (%.2f, %.2f, %.2f)",
-                      t.X(), t.Y(), t.Z());
+                      t.X(), materializr::userYFromWorldZ(t.Z()), t.Y());
         m_description = buf;
     } else {
         m_description = "Rotate sketch";

@@ -18,7 +18,10 @@ enum class AxisCreationType {
     // exist as distinct types only so the history label reads correctly.
     FromCylinderAxis,        // a cylindrical/conical face's centreline
     AlongEdge,               // a straight edge
-    TwoPlanesIntersection    // the line where two planes meet
+    TwoPlanesIntersection,   // the line where two planes meet
+    // The user's +Y (app/UserAxes.h). Appended: the type is saved as a number, and
+    // WorldZ in older projects must keep pointing the way it did.
+    WorldNegZ
 };
 
 class ConstructionAxisOp : public Operation {

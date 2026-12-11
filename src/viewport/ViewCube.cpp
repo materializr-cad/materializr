@@ -470,18 +470,17 @@ ViewCubeAction ViewCube::render(Camera& camera, bool invertDrag, bool lightMode,
     // --- Coloured axis triad at the bottom-left of the widget. The three
     //     short arms rotate with the camera so the user can read off the
     //     current orientation. Labels use the user's Z-up convention:
-    //     user X → world X (red), user Y → world Z (green), user Z → world Y
+    //     user X → world X (red), user Y → world -Z (green), user Z → world Y
     //     (blue) - matches the rest of the UI.
     {
         ImVec2 tc(center.x - widgetR - 22.0f * ts, center.y + widgetR + 22.0f * ts);
         const float armLen = 18.0f * ts;
-        // Triad colours match the world grid: X red, Y (world up) green, Z blue.
-        // Labels follow the user's Z-up convention (their Z is world Y).
+        // The user's axes (app/UserAxes.h) in the usual colours: X red, Y green, Z blue.
         struct Arm { glm::vec3 world; ImU32 col; const char* lbl; };
         Arm arms[3] = {
             { {1, 0, 0}, IM_COL32(230,  60,  60, 255), "X" }, // world X
-            { {0, 0, 1}, IM_COL32( 80, 130, 240, 255), "Y" }, // world Z, blue (user Y = forward/back)
-            { {0, 1, 0}, IM_COL32( 70, 200,  90, 255), "Z" }, // world Y, green (user Z = up)
+            { {0, 0,-1}, IM_COL32( 70, 200,  90, 255), "Y" }, // world -Z (user Y, away in Front view)
+            { {0, 1, 0}, IM_COL32( 80, 130, 240, 255), "Z" }, // world Y (user Z = up)
         };
         for (auto& ar : arms) {
             glm::vec4 e = V * glm::vec4(ar.world, 0.0f);

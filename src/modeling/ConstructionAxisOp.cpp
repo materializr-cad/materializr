@@ -1,3 +1,4 @@
+#include "app/UserAxes.h"
 #include "ConstructionAxisOp.h"
 #include <cstdio>
 #include <cstdlib>
@@ -31,6 +32,10 @@ void ConstructionAxisOp::computeAxis(gp_Pnt& outOrigin, gp_Dir& outDir) const {
         case AxisCreationType::WorldZ:
             outOrigin = m_origin;
             outDir = gp_Dir(0, 0, 1);
+            return;
+        case AxisCreationType::WorldNegZ:
+            outOrigin = m_origin;
+            outDir = gp_Dir(0, 0, -1);
             return;
         case AxisCreationType::TwoPoints: {
             outOrigin = m_p1;
@@ -157,9 +162,10 @@ bool ConstructionAxisOp::rehydrateFromReload(const ReloadState& /*state*/,
 std::string ConstructionAxisOp::description() const {
     const char* typeStr = "X";
     switch (m_type) {
-        case AxisCreationType::WorldX:            typeStr = "World X"; break;
-        case AxisCreationType::WorldY:            typeStr = "World Y (Z-up)"; break;
-        case AxisCreationType::WorldZ:            typeStr = "World Z"; break;
+        case AxisCreationType::WorldX:            typeStr = "X axis"; break;
+        case AxisCreationType::WorldY:            typeStr = "Z axis"; break;
+        case AxisCreationType::WorldZ:            typeStr = "-Y axis"; break;
+        case AxisCreationType::WorldNegZ:         typeStr = "Y axis"; break;
         case AxisCreationType::TwoPoints:         typeStr = "Two points"; break;
         case AxisCreationType::ThroughFaceNormal: typeStr = "Face normal"; break;
         case AxisCreationType::FromCylinderAxis:  typeStr = "Cylinder axis"; break;
@@ -174,7 +180,7 @@ void ConstructionAxisOp::renderProperties() {
     ImGui::Separator();
     ImGui::Text(materializr::tr("Name: %s"), m_axisName.c_str());
     ImGui::Text(materializr::tr("Origin: (%.2f, %.2f, %.2f)"),
-                m_origin.X(), m_origin.Y(), m_origin.Z());
+                m_origin.X(), materializr::userYFromWorldZ(m_origin.Z()), m_origin.Y());
     ImGui::Text(materializr::tr("Direction: (%.3f, %.3f, %.3f)"),
-                m_direction.X(), m_direction.Y(), m_direction.Z());
+                m_direction.X(), materializr::userYFromWorldZ(m_direction.Z()), m_direction.Y());
 }

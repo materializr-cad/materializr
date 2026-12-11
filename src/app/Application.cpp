@@ -2790,7 +2790,7 @@ void Application::handleToolAction(int action) {
         // view (e.g. world +X), making XY / XZ visually indistinguishable
         // with an empty viewport. Setting the canonical up here makes each
         // plane land on its CAD-traditional orientation.
-        case ToolAction::StartSketchXY: // Top: camera +Y, screen-up = world +Z (user +Y)
+        case ToolAction::StartSketchXY: // Top: camera +Y; the sketch's +Y (= screen-up once aligned) is world -Z, the user's +Y
             if (m_viewport) m_viewport->getCamera().setUp({0.0f, 0.0f, 1.0f});
             enterSketchOnPlane(gp_Pln(gp_Ax3(gp_Pnt(0, 0, 0), gp_Dir(0, 1, 0), gp_Dir(1, 0, 0)))); break;
         case ToolAction::StartSketchXZ: // Front: camera +Z, screen-up = world +Y (user +Z)

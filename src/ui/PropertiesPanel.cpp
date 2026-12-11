@@ -1,6 +1,7 @@
 #include "ui/LengthField.h"
 #include "UiTheme.h"
 #include "PropertiesPanel.h"
+#include "app/UserAxes.h"
 #include "core/HistoryPanelActions.h"
 #include "core/ItemsPanelActions.h"
 #include "core/Material.h"
@@ -91,7 +92,7 @@ static void renderSubShapeProperties(const SelectionManager& sel) {
                 }
                 ImGui::TextColored(materializr::accentText(), "%s", kind);
                 ImGui::TextUnformatted(materializr::trFormat("Area: %s", materializr::fmtArea(g.Mass())).c_str());
-                ImGui::TextUnformatted(materializr::trFormat("Centre: %s", materializr::fmtVec3(c.X(), c.Z(), c.Y())).c_str());
+                ImGui::TextUnformatted(materializr::trFormat("Centre: %s", materializr::fmtVec3(c.X(), materializr::userYFromWorldZ(c.Z()), c.Y())).c_str());
                 if (surf.GetType() == GeomAbs_Plane) {
                     // From the SURFACE, not the plane's stored axis.
                     //
@@ -112,7 +113,7 @@ static void renderSubShapeProperties(const SelectionManager& sel) {
                         gf.Normal(0.5 * (u0 + u1), 0.5 * (v0 + v1), np, nv);
                         if (nv.Magnitude() > 1e-9) n = gp_Dir(nv);
                     } catch (...) {}
-                    ImGui::Text(materializr::tr("Normal: %.3f, %.3f, %.3f"), n.X(), n.Z(), n.Y());
+                    ImGui::Text(materializr::tr("Normal: %.3f, %.3f, %.3f"), n.X(), materializr::userYFromWorldZ(n.Z()), n.Y());
                 } else if (surf.GetType() == GeomAbs_Cylinder) {
                     ImGui::TextUnformatted(materializr::trFormat("Radius: %s  (dia %s)", materializr::fmtLength(surf.Cylinder().Radius()), materializr::fmtLength(2.0 * surf.Cylinder().Radius())).c_str());
                 } else if (surf.GetType() == GeomAbs_Sphere) {
@@ -151,14 +152,14 @@ static void renderSubShapeProperties(const SelectionManager& sel) {
                 }
                 gp_Pnt m = cu.Value(0.5 * (cu.FirstParameter() +
                                            cu.LastParameter()));
-                ImGui::TextUnformatted(materializr::trFormat("Midpoint: %s", materializr::fmtVec3(m.X(), m.Z(), m.Y())).c_str());
+                ImGui::TextUnformatted(materializr::trFormat("Midpoint: %s", materializr::fmtVec3(m.X(), materializr::userYFromWorldZ(m.Z()), m.Y())).c_str());
                 ImGui::Spacing();
             } else if (e.type == SelectionType::Vertex &&
                        e.shape.ShapeType() == TopAbs_VERTEX) {
                 ++nVerts;
                 gp_Pnt p = BRep_Tool::Pnt(TopoDS::Vertex(e.shape));
                 ImGui::TextColored(materializr::accentText(), "%s", materializr::tr("Vertex"));
-                ImGui::TextUnformatted(materializr::trFormat("At: %s", materializr::fmtVec3(p.X(), p.Z(), p.Y())).c_str());
+                ImGui::TextUnformatted(materializr::trFormat("At: %s", materializr::fmtVec3(p.X(), materializr::userYFromWorldZ(p.Z()), p.Y())).c_str());
                 ImGui::Spacing();
             }
         } catch (...) {}
@@ -649,9 +650,9 @@ void PropertiesPanel::renderPlanePanel(int planeId) {
     gp_Dir u = ax.XDirection();
 
     // World→user display swap (Y/Z) so "up" reads as the user's Z.
-    ImGui::TextUnformatted(materializr::trFormat("Origin:  %s", materializr::fmtVec3(o.X(), o.Z(), o.Y())).c_str());
-    ImGui::Text(materializr::tr("Normal:  %.3f, %.3f, %.3f"),     n.X(), n.Z(), n.Y());
-    ImGui::Text(materializr::tr("In-plane X: %.3f, %.3f, %.3f"),  u.X(), u.Z(), u.Y());
+    ImGui::TextUnformatted(materializr::trFormat("Origin:  %s", materializr::fmtVec3(o.X(), materializr::userYFromWorldZ(o.Z()), o.Y())).c_str());
+    ImGui::Text(materializr::tr("Normal:  %.3f, %.3f, %.3f"),     n.X(), materializr::userYFromWorldZ(n.Z()), n.Y());
+    ImGui::Text(materializr::tr("In-plane X: %.3f, %.3f, %.3f"),  u.X(), materializr::userYFromWorldZ(u.Z()), u.Y());
 
     // Tilt of the plane away from horizontal = angle of its normal from the
     // world up axis (world +Y). 0° = floor-parallel, 90° = vertical wall.
@@ -707,8 +708,8 @@ void PropertiesPanel::renderAxisPanel(int axisId) {
 
     const gp_Pnt& o = ae->origin;
     const gp_Dir& d = ae->direction;
-    ImGui::TextUnformatted(materializr::trFormat("Origin:    %s", materializr::fmtVec3(o.X(), o.Z(), o.Y())).c_str());
-    ImGui::Text(materializr::tr("Direction: %.3f, %.3f, %.3f"),     d.X(), d.Z(), d.Y());
+    ImGui::TextUnformatted(materializr::trFormat("Origin:    %s", materializr::fmtVec3(o.X(), materializr::userYFromWorldZ(o.Z()), o.Y())).c_str());
+    ImGui::Text(materializr::tr("Direction: %.3f, %.3f, %.3f"),     d.X(), materializr::userYFromWorldZ(d.Z()), d.Y());
     ImGui::TextUnformatted(materializr::trFormat("Length:    %s", materializr::fmtLength(ae->halfLength * 2.0)).c_str());
 
     ImGui::Spacing();

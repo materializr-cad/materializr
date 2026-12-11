@@ -89,12 +89,11 @@ int addTwoRegionSketch(Document& doc) {
     addRect(*sk, 20, 0, 26, 4);   // region 1: 24 mm^2
     return doc.addSketch(sk, "Test Sketch");
 }
-// Independently-computed inverse of PrimitiveOp.cpp's worldPnt(ox,oy,oz) =
-// gp_Pnt(ox,oz,oy), hand-duplicated here (not calling AiToolDispatcher's
-// own worldToUser) so a bug in the implementation's conversion can't hide
-// behind a test that reuses the same formula.
+// World to user axes (app/UserAxes.h): user (x,y,z) = world (X,-Z,Y). Hand-duplicated
+// here (not calling AiToolDispatcher's own worldToUser) so a bug in the implementation's
+// conversion can't hide behind a test that reuses the same formula.
 void worldToUserExpected(double wx, double wy, double wz, double& ux, double& uy, double& uz) {
-    ux = wx; uy = wz; uz = wy;
+    ux = wx; uy = wz == 0.0 ? 0.0 : -wz; uz = wy;
 }
 // Same 2-decimal, trailing-zero-trimmed formatting as AiToolDispatcher's
 // fmtMM, hand-duplicated for the same reason.
@@ -139,7 +138,7 @@ TEST(AiToolDispatcher, AddBoxDefaultsPositionToTheOrigin) {
     box.Get(x0, y0, z0, x1, y1, z1);
     EXPECT_NEAR(x0, 0.0, 1e-6);
     EXPECT_NEAR(y0, 0.0, 1e-6);
-    EXPECT_NEAR(z0, 0.0, 1e-6);
+    EXPECT_NEAR(z0, -10.0, 1e-6);  // user Y 0..10 is world Z -10..0 (app/UserAxes.h)
 }
 
 TEST(AiToolDispatcher, RejectsANonPositiveBoxDimensionWithoutTouchingTheDocument) {
@@ -375,12 +374,12 @@ TEST(AiToolDispatcher, MoveBodyRoundTripsBackToTheOriginalPosition) {
     ASSERT_TRUE(moved.ok) << moved.message;
 
     // Sanity-check the intermediate position uses the same user->world
-    // convention as add_sphere: world = (ox+dx, oz+dz, oy+dy).
+    // convention as add_sphere: world = (ox+dx, oz+dz, -(oy+dy)).
     double oxm, oym, ozm;
     bboxWorldOrigin(doc, id, oxm, oym, ozm);
     EXPECT_NEAR(oxm, ox0 + 4.0, 1e-6);
     EXPECT_NEAR(oym, oy0 + 2.0, 1e-6);
-    EXPECT_NEAR(ozm, oz0 - 6.0, 1e-6);
+    EXPECT_NEAR(ozm, oz0 + 6.0, 1e-6);  // dy = -6 is world +6 along Z
 
     nlohmann::json undoArgs = {{"body_id", id}, {"dx", -4.0}, {"dy", 6.0}, {"dz", -2.0}};
     ToolResult undone = executeTool(ctx, "move_body", undoArgs);
@@ -417,14 +416,7 @@ TEST(AiToolDispatcher, MoveBodyRejectsAnOutOfRangeBodyId) {
 }
 
 TEST(AiToolDispatcher, RotateBodyAboutUpAxisMatchesTheHandedTransformOpRotation) {
-    // rotate_body swaps axis_y/axis_z (op->setRotation(ax, az, ay, -angle))
-    // to match the user->world axis convention, and negates the angle to
-    // undo the reflection that swap introduces (see rotateBody's comment).
-    // With axis_z=1 the world rotation axis is (0,1,0); TransformOp applies
-    // gp_Trsf::SetRotation(axis, angleRad) which for axis Y implements the
-    // standard right-hand rotation matrix x'=x*cos(t)+z*sin(t),
-    // z'=-x*sin(t)+z*cos(t). Here t = -angle_degrees (in radians), so a
-    // world point (x,y,z) maps to (-z,y,x) for a 90 degree request.
+    // +90 degrees about up, counter-clockwise seen from above: user (x,y,z) -> (-y,x,z).
     Document doc;
     History hist;
     PluginContext ctx = makeCtx(doc, hist);
@@ -442,7 +434,7 @@ TEST(AiToolDispatcher, RotateBodyAboutUpAxisMatchesTheHandedTransformOpRotation)
     bboxWorldOrigin(doc, id, x, y, z);
     EXPECT_NEAR(x, -2.0, 1e-6);
     EXPECT_NEAR(y, 0.0, 1e-6);
-    EXPECT_NEAR(z, 10.0, 1e-6);
+    EXPECT_NEAR(z, -12.0, 1e-6);  // user x -2..0, y 10..12
 }
 
 TEST(AiToolDispatcher, AddBoxRejectsANonNumericOptionalPosition) {
@@ -1119,7 +1111,7 @@ TEST(AiToolDispatcher, AlignBodyMovesTheSourcePointToTheTargetPoint) {
     after.Get(ax0, ay0, az0, ax1, ay1, az1);
     EXPECT_NEAR(ax0 - bx0, 10.0, 1e-6);
     EXPECT_NEAR(ay0 - by0, 7.0, 1e-6);  // world Y == user-space Z (up)
-    EXPECT_NEAR(az0 - bz0, 3.0, 1e-6);  // world Z == user-space Y (depth)
+    EXPECT_NEAR(az0 - bz0, -3.0, 1e-6); // world -Z == user-space Y (depth)
 }
 
 TEST(AiToolDispatcher, AlignBodyRejectsAnUnknownBodyId) {
@@ -1198,7 +1190,7 @@ TEST(AiToolDispatcher, ConstructionAxisWorldYUsesWorldZDirection) {
     ASSERT_NE(axis, nullptr);
     EXPECT_NEAR(axis->direction.X(), 0.0, 1e-9);
     EXPECT_NEAR(axis->direction.Y(), 0.0, 1e-9);
-    EXPECT_NEAR(axis->direction.Z(), 1.0, 1e-9);
+    EXPECT_NEAR(axis->direction.Z(), -1.0, 1e-9);
 }
 
 TEST(AiToolDispatcher, ConstructionAxisTwoPointsAsymmetricSwapsYAndZ) {
@@ -1222,7 +1214,7 @@ TEST(AiToolDispatcher, ConstructionAxisTwoPointsAsymmetricSwapsYAndZ) {
     double mag = std::sqrt(7.0 * 7.0 + 3.0 * 3.0);
     EXPECT_NEAR(axis->direction.X(), 0.0, 1e-9);
     EXPECT_NEAR(axis->direction.Y(), 7.0 / mag, 1e-9);
-    EXPECT_NEAR(axis->direction.Z(), 3.0 / mag, 1e-9);
+    EXPECT_NEAR(axis->direction.Z(), -3.0 / mag, 1e-9);  // user +Y is world -Z
 }
 
 TEST(AiToolDispatcher, ConstructionAxisRejectsCoincidentPoints) {
@@ -1644,8 +1636,8 @@ TEST(AiToolDispatcher, DescribeSceneReportsASketchsPlaneOriginAndNormalCorrectly
     ToolResult r = executeTool(ctx, "describe_scene", {});
     ASSERT_TRUE(r.ok) << r.message;
     EXPECT_NE(r.message.find("id=" + std::to_string(sid)), std::string::npos) << r.message;
-    // worldToUserExpected(5,10,-3) = (5,-3,10); worldToUserExpected(0.6,0.8,0) = (0.6,0,0.8).
-    EXPECT_NE(r.message.find("plane_origin=(5,-3,10)mm"), std::string::npos) << r.message;
+    // worldToUserExpected(5,10,-3) = (5,3,10); worldToUserExpected(0.6,0.8,0) = (0.6,0,0.8).
+    EXPECT_NE(r.message.find("plane_origin=(5,3,10)mm"), std::string::npos) << r.message;
     EXPECT_NE(r.message.find("plane_normal=(0.6,0,0.8)"), std::string::npos) << r.message;
 }
 

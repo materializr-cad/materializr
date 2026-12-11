@@ -196,8 +196,8 @@ classifier is heuristic; rows it cannot decide are pinned in the script's OVERRI
 | CONVERTED | src/modeling/ConstructionPlaneOp.cpp | `if (ImGui::InputScalarN("Point 3", ImGuiDataType_Double, disp, 3, nullptr, nullptr, materializr::lengthFormat(` |
 | CONVERTED | src/modeling/ConstructionPlaneOp.cpp | `if (ImGui::InputScalarN("Through Point", ImGuiDataType_Double, disp, 3, nullptr, nullptr, materializr::lengthF` |
 | CONVERTED | src/modeling/CopyOp.cpp | `materializr::lengthField("X", &m_dx);` |
-| CONVERTED | src/modeling/CopyOp.cpp | `materializr::lengthField("Y", &m_dy);` |
-| CONVERTED | src/modeling/CopyOp.cpp | `materializr::lengthField("Z", &m_dz);` |
+| CONVERTED | src/modeling/CopyOp.cpp | `if (materializr::lengthField("Y", &userY)) m_dz = -userY;` |
+| CONVERTED | src/modeling/CopyOp.cpp | `materializr::lengthField("Z", &m_dy);` |
 | CONVERTED | src/modeling/ExtrudeOp.cpp | `materializr::lengthField(materializr::tr("Distance"), &m_distance);` |
 | angle | src/modeling/ExtrudeOp.cpp | `materializr::inputNumber(materializr::tr("Draft Angle"), &m_draftAngle, 0.1, 1.0, "%.1f");` |
 | CONVERTED | src/modeling/FilletOp.cpp | `materializr::lengthField(materializr::tr("Radius"), &m_radius);` |
@@ -220,7 +220,7 @@ classifier is heuristic; rows it cannot decide are pinned in the script's OVERRI
 | CONVERTED | src/modeling/PrimitiveOp.cpp | `materializr::lengthField(materializr::tr("Major radius"), &m_radius);` |
 | CONVERTED | src/modeling/PrimitiveOp.cpp | `materializr::lengthField(materializr::tr("Minor radius"), &m_minorRadius);` |
 | CONVERTED | src/modeling/PrimitiveOp.cpp | `materializr::lengthField("X", &m_ox);` |
-| CONVERTED | src/modeling/PrimitiveOp.cpp | `materializr::lengthField("Y", &m_oy);` |
+| CONVERTED | src/modeling/PrimitiveOp.cpp | `if (materializr::lengthField("Y", &shown)) userY = shown;` |
 | CONVERTED | src/modeling/PrimitiveOp.cpp | `materializr::lengthField("Z", &m_oz);` |
 | CONVERTED | src/modeling/ProjectSketchOp.cpp | `materializr::lengthField(materializr::trFormat("Depth (%s)", materializr::unitSuffix()).c_str(), &m_depth);` |
 | CONVERTED | src/modeling/PushPullOp.cpp | `materializr::lengthField(materializr::tr("Distance"), &m_distance);` |
@@ -248,10 +248,10 @@ classifier is heuristic; rows it cannot decide are pinned in the script's OVERRI
 | CONVERTED | src/modeling/ThreadOp.cpp | `materializr::lengthField(materializr::trFormat("Groove width (%s)", materializr::unitSuffix()).c_str(), &m_gro` |
 | CONVERTED | src/modeling/ThreadOp.cpp | `materializr::lengthField(materializr::trFormat("Fit clearance (%s)", materializr::unitSuffix()).c_str(), &m_cl` |
 | CONVERTED | src/modeling/TransformOp.cpp | `materializr::lengthField("X", &m_dx);` |
-| CONVERTED | src/modeling/TransformOp.cpp | `materializr::lengthField("Y", &m_dz);` |
+| CONVERTED | src/modeling/TransformOp.cpp | `if (materializr::lengthField("Y", &userY)) m_dz = -userY;` |
 | CONVERTED | src/modeling/TransformOp.cpp | `materializr::lengthField("Z", &m_dy);` |
 | unitless | src/modeling/TransformOp.cpp | `materializr::inputNumber(materializr::tr("Axis X"), &m_ax, 0.1, 1.0, "%g");` |
-| unitless | src/modeling/TransformOp.cpp | `materializr::inputNumber(materializr::tr("Axis Y"), &m_az, 0.1, 1.0, "%g");` |
+| unitless | src/modeling/TransformOp.cpp | `if (materializr::inputNumber(materializr::tr("Axis Y"), &userY, 0.1, 1.0, "%g")) m_az = -userY;` |
 | unitless | src/modeling/TransformOp.cpp | `materializr::inputNumber(materializr::tr("Axis Z"), &m_ay, 0.1, 1.0, "%g");` |
 | angle | src/modeling/TransformOp.cpp | `materializr::inputNumber(materializr::tr("Angle (deg)"), &m_angle, 1.0, 15.0, "%.1f");` |
 | ratio | src/modeling/TransformOp.cpp | `materializr::inputNumber(materializr::tr("Scale Factor"), &m_scale, 0.1, 0.5, "%g");` |
@@ -301,10 +301,10 @@ classifier is heuristic; rows it cannot decide are pinned in the script's OVERRI
 | allowed-by-hand | src/ai/AiToolDispatcher.cpp | `o << " plane_origin=(" << fmtMM(ox) << "," << fmtMM(oy) << "," << fmtMM(oz) << ")mm"` |
 | allowed-by-hand | src/ai/AiToolDispatcher.cpp | `o << " origin=(" << fmtMM(ox) << "," << fmtMM(oy) << "," << fmtMM(oz) << ")mm"` |
 | allowed-by-hand | src/ai/AiToolDispatcher.cpp | `o << " origin=(" << fmtMM(ox) << "," << fmtMM(oy) << "," << fmtMM(oz) << ")mm"` |
-| allowed-by-hand | src/ai/AiToolSchema.cpp | `std::string xDesc = "World X position in mm (default 0).";` |
-| allowed-by-hand | src/ai/AiToolSchema.cpp | `if (anchor) xDesc = "World X position in mm (default 0) - " + std::string(anchor);` |
-| allowed-by-hand | src/ai/AiToolSchema.cpp | `params.push_back(num("y", "World Y position in mm (default 0).", false));` |
-| allowed-by-hand | src/ai/AiToolSchema.cpp | `params.push_back(num("z", "World Z position in mm (default 0).", false));` |
+| allowed-by-hand | src/ai/AiToolSchema.cpp | `std::string xDesc = "X position in mm (default 0).";` |
+| allowed-by-hand | src/ai/AiToolSchema.cpp | `if (anchor) xDesc = "X position in mm (default 0) - " + std::string(anchor);` |
+| allowed-by-hand | src/ai/AiToolSchema.cpp | `params.push_back(num("y", "Y position in mm (default 0); +Y is away from the front.", false));` |
+| allowed-by-hand | src/ai/AiToolSchema.cpp | `params.push_back(num("z", "Z position in mm (default 0); Z is up.", false));` |
 | allowed-by-hand | src/ai/AiToolSchema.cpp | `withOrigin({num("width", "Size along X in mm."),` |
 | allowed-by-hand | src/ai/AiToolSchema.cpp | `num("height", "Size along the up axis (Z) in mm."),` |
 | allowed-by-hand | src/ai/AiToolSchema.cpp | `num("depth", "Size along the horizontal depth axis (Y) in mm.")},` |

@@ -34,6 +34,18 @@ public:
     void setOrigin(double x, double y, double z) {
         m_ox = x; m_oy = y; m_oz = z;
     }
+    // The origin in the user's axes (app/UserAxes.h): a box's low corner, otherwise the
+    // base or centre. What is stored (and saved) runs along world +Z, the user's -Y.
+    // Set the kind and size first: a box's low corner depends on its depth.
+    double userOriginY() const {
+        const double y = m_kind == Kind::Box ? -(m_oy + m_y) : -m_oy;
+        return y == 0.0 ? 0.0 : y;   // never "-0"
+    }
+    void setUserOriginY(double y) { m_oy = m_kind == Kind::Box ? -y - m_y : -y; }
+    void setUserOrigin(double x, double y, double z) {
+        m_ox = x; m_oz = z;
+        setUserOriginY(y);
+    }
     void setName(const std::string& n) { m_name = n; }
 
     // Operation interface

@@ -1,3 +1,5 @@
+#include "app/UserAxes.h"
+#include <type_traits>
 #include "ui/LengthField.h"
 #include "core/Units.h"
 #include "TransformOp.h"
@@ -262,12 +264,11 @@ bool TransformOp::undo(Document& doc) {
 std::string TransformOp::description() const {
     switch (m_type) {
         case TransformType::Translate:
-            // Shown in the user's Z-up axes (user Y = world Z, user Z = world Y),
-            // matching the ViewCube and the Move/Rotate dialogs.
-            return "Translate " + materializr::fmtVec3(m_dx, m_dz, m_dy);
+            // Shown in the user's axes (app/UserAxes.h), like the Move/Rotate dialogs.
+            return "Translate " + materializr::fmtVec3(m_dx, materializr::userYFromWorldZ(m_dz), m_dy);
         case TransformType::Rotate:
             return "Rotate " + std::to_string(m_angle) + " deg around (" +
-                   std::to_string(m_ax) + ", " + std::to_string(m_az) + ", " +
+                   std::to_string(m_ax) + ", " + std::to_string(materializr::userYFromWorldZ(m_az)) + ", " +
                    std::to_string(m_ay) + ")";
         case TransformType::Scale: {
             // The panel and gizmo set per-axis factors, never m_scale.
@@ -299,14 +300,20 @@ void TransformOp::renderProperties() {
 
     switch (m_type) {
         case TransformType::Translate:
-            // User Z-up labels: user Y = world Z, user Z = world Y.
+            // User axes (app/UserAxes.h): user Y = world -Z, user Z = world Y.
             materializr::lengthField("X", &m_dx);
-            materializr::lengthField("Y", &m_dz);
+            {
+                auto userY = static_cast<std::decay_t<decltype(m_dz)>>(materializr::userYFromWorldZ(m_dz));
+                if (materializr::lengthField("Y", &userY)) m_dz = -userY;
+            }
             materializr::lengthField("Z", &m_dy);
             break;
         case TransformType::Rotate:
             materializr::inputNumber(materializr::tr("Axis X"), &m_ax, 0.1, 1.0, "%g");
-            materializr::inputNumber(materializr::tr("Axis Y"), &m_az, 0.1, 1.0, "%g");
+            {
+                auto userY = static_cast<std::decay_t<decltype(m_az)>>(materializr::userYFromWorldZ(m_az));
+                if (materializr::inputNumber(materializr::tr("Axis Y"), &userY, 0.1, 1.0, "%g")) m_az = -userY;
+            }
             materializr::inputNumber(materializr::tr("Axis Z"), &m_ay, 0.1, 1.0, "%g");
             materializr::inputNumber(materializr::tr("Angle (deg)"), &m_angle, 1.0, 15.0, "%.1f");
             break;

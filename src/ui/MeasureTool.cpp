@@ -3,6 +3,7 @@
 #include "UiTheme.h"
 #include "ui_scale.h"
 #include "MeasureTool.h"
+#include "app/UserAxes.h"
 #include "../core/Document.h"
 #include "../core/SelectionManager.h"
 
@@ -24,16 +25,8 @@
 
 namespace materializr {
 
-// OCCT/world space is Y-up; the UI presents the user's Z-up axes
-// (user X = world X, user Y = world Z, user Z = world Y). The Measure panel
-// reports in the user's axes, so every world coordinate/extent it displays
-// goes through this swap - mirrors the Scale panel's userToWorld[]={0,2,1}
-// (Application_Dialogs.cpp). Without it a body's height (user Z) was reported
-// under Y (issue #2). A pure axis swap, so it works for points and deltas
-// alike and never flips a box's min/max.
-static inline glm::vec3 worldToUser(const glm::vec3& w) {
-    return glm::vec3(w.x, w.z, w.y);
-}
+// World to the user's right-handed Z-up axes, for every readout here (app/UserAxes.h).
+using materializr::worldToUser;
 
 MeasureTool::MeasureTool() = default;
 
@@ -113,8 +106,9 @@ void MeasureTool::measureObjects() {
     r.dimX   = x1 - x0;          // user X = world X
     r.dimY   = z1 - z0;          // user Y = world Z
     r.dimZ   = y1 - y0;          // user Z = world Y
-    r.pointA = worldToUser(glm::vec3((float)x0,(float)y0,(float)z0));
-    r.pointB = worldToUser(glm::vec3((float)x1,(float)y1,(float)z1));
+    // Min and max corners in user axes: user Y runs against world Z.
+    r.pointA = worldToUser(glm::vec3((float)x0,(float)y0,(float)z1));
+    r.pointB = worldToUser(glm::vec3((float)x1,(float)y1,(float)z0));
     m_results.push_back(r);
 }
 

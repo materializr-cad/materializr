@@ -1,3 +1,5 @@
+#include "app/UserAxes.h"
+#include <type_traits>
 #include "ui/LengthField.h"
 #include "core/Units.h"
 #include "CopyOp.h"
@@ -66,7 +68,7 @@ bool CopyOp::undo(Document& doc) {
 
 std::string CopyOp::description() const {
     return "Duplicate body " + std::to_string(m_sourceBodyId) +
-           " offset " + materializr::fmtVec3(m_dx, m_dy, m_dz);
+           " offset " + materializr::fmtVec3(m_dx, materializr::userYFromWorldZ(m_dz), m_dy);
 }
 
 void CopyOp::renderProperties() {
@@ -77,8 +79,11 @@ void CopyOp::renderProperties() {
 
     ImGui::Text("%s", materializr::tr("Offset"));
     materializr::lengthField("X", &m_dx);
-    materializr::lengthField("Y", &m_dy);
-    materializr::lengthField("Z", &m_dz);
+    {
+        auto userY = static_cast<std::decay_t<decltype(m_dz)>>(materializr::userYFromWorldZ(m_dz));
+        if (materializr::lengthField("Y", &userY)) m_dz = -userY;
+    }
+    materializr::lengthField("Z", &m_dy);
 
     if (m_createdBodyId >= 0) {
         ImGui::Text(materializr::tr("Created body ID: %d"), m_createdBodyId);

@@ -1,3 +1,4 @@
+#include "app/UserAxes.h"
 #include "ui/LengthField.h"
 #include "MoveFaceOp.h"
 #include "SubShapeIndex.h"
@@ -673,7 +674,7 @@ std::string MoveFaceOp::description() const {
         return buf;
     }
     std::snprintf(buf, sizeof(buf), "Move Face by (%.2f, %.2f, %.2f)",
-                  m_move.X(), m_move.Y(), m_move.Z());
+                  m_move.X(), materializr::userYFromWorldZ(m_move.Z()), m_move.Y());
     return buf;
 }
 
@@ -681,7 +682,7 @@ void MoveFaceOp::renderProperties() {
     ImGui::Text("%s", materializr::tr("Move Face"));
     ImGui::Separator();
     ImGui::Text(materializr::tr("Body ID: %d"), m_bodyId);
-    ImGui::TextUnformatted(materializr::trFormat("Move: %s", materializr::fmtVec3(m_move.X(), m_move.Y(), m_move.Z())).c_str());
+    ImGui::TextUnformatted(materializr::trFormat("Move: %s", materializr::fmtVec3(m_move.X(), materializr::userYFromWorldZ(m_move.Z()), m_move.Y())).c_str());
 }
 
 OperationDiff MoveFaceOp::captureDiff() const {

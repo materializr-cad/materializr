@@ -1,3 +1,4 @@
+#include <type_traits>
 #include "ui/LengthField.h"
 #include "core/Units.h"
 #include "PrimitiveOp.h"
@@ -141,6 +142,7 @@ std::string PrimitiveOp::description() const {
 void PrimitiveOp::renderProperties() {
     ImGui::Text("%s", kindLabel(m_kind));
     ImGui::Separator();
+    double userY = userOriginY();   // before the size is edited: a box's depends on its depth
     switch (m_kind) {
         case Kind::Box:
             materializr::lengthField(materializr::tr("Width (X)"), &m_x);
@@ -167,7 +169,11 @@ void PrimitiveOp::renderProperties() {
     ImGui::Spacing();
     ImGui::Text("%s", materializr::tr("Origin"));
     materializr::lengthField("X", &m_ox);
-    materializr::lengthField("Y", &m_oy);
+    {
+        auto shown = static_cast<std::decay_t<decltype(m_oy)>>(userY);
+        if (materializr::lengthField("Y", &shown)) userY = shown;
+    }
+    setUserOriginY(userY);
     materializr::lengthField("Z", &m_oz);
     ImGui::Text(materializr::tr("Body ID: %d"), m_createdBodyId);
 

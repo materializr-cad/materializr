@@ -1,3 +1,4 @@
+#include "app/UserAxes.h"
 #include "ui/UiTheme.h"
 #include "ui/OpDialogGrip.h"
 #include "ui/ToolDialog.h"
@@ -1978,6 +1979,9 @@ void Application::renderViewport() {
                     glm::vec3 origBefore((float)o.X(), (float)o.Y(), (float)o.Z());
                     float delta    = glm::dot(m_gizmoTotalDelta, nrm);
                     float absAfter = glm::dot(origBefore + m_gizmoTotalDelta, nrm);
+                    // As the Construction Plane's Distance field: an XZ plane's normal
+                    // is world +Z, the user's -Y.
+                    if (nrm.z > 0.999f) { delta = -delta; absAfter = -absAfter; }
                     if (m_snapToGrid && m_sketchGridStep > 0.0f) {
                         float step = m_sketchGridStep;
                         delta    = std::round(delta    / step) * step;
@@ -1991,7 +1995,7 @@ void Application::renderViewport() {
                     char axL = '?';
                     if (std::abs(m_gizmoRotAxis.x) > 0.5f)      axL = 'X';
                     else if (std::abs(m_gizmoRotAxis.y) > 0.5f) axL = 'Z'; // user Z = world Y
-                    else if (std::abs(m_gizmoRotAxis.z) > 0.5f) axL = 'Y'; // user Y = world Z
+                    else if (std::abs(m_gizmoRotAxis.z) > 0.5f) axL = 'Y'; // user Y = world -Z
                     // Mirror the plane-drag snap policy (5° hard, soft 15°)
                     // so the readout matches what's actually being applied.
                     float shownAng = m_gizmoTotalAngle;
@@ -2001,6 +2005,7 @@ void Application::renderViewport() {
                         float n = std::round(shownAng / 15.0f) * 15.0f;
                         if (std::abs(shownAng - n) < 3.0f) shownAng = n;
                     }
+                    if (axL == 'Y') shownAng = -shownAng;   // user +Y is world -Z
                     std::snprintf(dbuf, sizeof(dbuf),
                                   "%.1f\xC2\xB0  about %c",
                                   shownAng, axL);
@@ -2059,14 +2064,15 @@ void Application::renderViewport() {
                                 if (std::abs(m_gizmoRotAxis.x) > 0.5f) ra = 'X';
                                 else if (std::abs(m_gizmoRotAxis.y) > 0.5f) ra = 'Z';
                                 else if (std::abs(m_gizmoRotAxis.z) > 0.5f) ra = 'Y';
+                                if (ra == 'Y') shown = -shown;   // user +Y is world -Z
                                 if (ra == '?')
                                     std::snprintf(rb, sizeof(rb), "%.0f\xC2\xB0", shown);
                                 else
                                     std::snprintf(rb, sizeof(rb), "%c  %.0f\xC2\xB0", ra, shown);
                             } else
                                 std::snprintf(rb, sizeof(rb), "X %.0f%%  Y %.0f%%  Z %.0f%%",
-                                              m_gizmoTotalScale.x*100, m_gizmoTotalScale.y*100,
-                                              m_gizmoTotalScale.z*100);
+                                              m_gizmoTotalScale.x*100, m_gizmoTotalScale.z*100,
+                                              m_gizmoTotalScale.y*100);   // user Y is world Z
                             ImVec2 ts = ImGui::CalcTextSize(rb);
                             ImVec2 tp(sp.x - ts.x*0.5f, sp.y - ts.y - 14.0f);
                             dl->AddRectFilled(ImVec2(tp.x-4, tp.y-2), ImVec2(tp.x+ts.x+4, tp.y+ts.y+2),
@@ -4512,7 +4518,7 @@ void Application::renderViewport() {
                             // Coord label next to the dot.
                             char buf[64];
                             std::snprintf(buf, sizeof(buf), "(%.2f, %.2f, %.2f)",
-                                          hit.x, hit.y, hit.z);
+                                          hit.x, materializr::userYFromWorldZ(hit.z), hit.y);
                             materializr::drawTextSafe(dl, ImVec2(sp.x + 10.0f, sp.y - 8.0f),
                                         IM_COL32(255, 220, 50, 255), buf);
                         }
@@ -4980,7 +4986,9 @@ void Application::renderViewport() {
                                 if (os < 0.001f) os = 1.0f;
                                 int ai = gResult.activeAxis == GizmoAxis::X ? 0
                                        : gResult.activeAxis == GizmoAxis::Y ? 1 : 2;
-                                m_gizmoScaleAccum[ai] += (ai==0?gResult.delta.x:ai==1?gResult.delta.y:gResult.delta.z);
+                                // The world-Z handle is drawn toward -Z (it is the user's +Y, app/UserAxes.h):
+                                // dragging it outward is a move along -Z and must grow the part.
+                                m_gizmoScaleAccum[ai] += (ai==0?gResult.delta.x:ai==1?gResult.delta.y:-gResult.delta.z);
                                 if (m_scaleUniform) {
                                     float f = glm::clamp(1.0f + m_gizmoScaleAccum[ai]/os, 0.05f, 20.0f);
                                     f = std::round(f * 100.0f) / 100.0f;
@@ -5319,7 +5327,7 @@ void Application::renderViewport() {
                                 if (gm == GizmoMode::Translate) {
                                     label = "Move (" + std::to_string(nBodies) + " bodies)";
                                     char buf[96];
-                                    std::snprintf(buf, sizeof(buf), "Move %d bodies by %s", (int)nBodies, materializr::fmtVec3(d.x, d.y, d.z).c_str());
+                                    std::snprintf(buf, sizeof(buf), "Move %d bodies by %s", (int)nBodies, materializr::fmtVec3(d.x, materializr::userYFromWorldZ(d.z), d.y).c_str());
                                     desc = buf;
                                 } else if (gm == GizmoMode::Rotate) {
                                     label = "Rotate (" + std::to_string(nBodies) + " bodies)";
