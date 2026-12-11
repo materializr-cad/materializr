@@ -4986,7 +4986,9 @@ void Application::renderViewport() {
                                 if (os < 0.001f) os = 1.0f;
                                 int ai = gResult.activeAxis == GizmoAxis::X ? 0
                                        : gResult.activeAxis == GizmoAxis::Y ? 1 : 2;
-                                m_gizmoScaleAccum[ai] += (ai==0?gResult.delta.x:ai==1?gResult.delta.y:gResult.delta.z);
+                                // The world-Z handle is drawn toward -Z (it is the user's +Y, app/UserAxes.h):
+                                // dragging it outward is a move along -Z and must grow the part.
+                                m_gizmoScaleAccum[ai] += (ai==0?gResult.delta.x:ai==1?gResult.delta.y:-gResult.delta.z);
                                 if (m_scaleUniform) {
                                     float f = glm::clamp(1.0f + m_gizmoScaleAccum[ai]/os, 0.05f, 20.0f);
                                     f = std::round(f * 100.0f) / 100.0f;

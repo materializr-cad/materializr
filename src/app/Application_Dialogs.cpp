@@ -1504,8 +1504,9 @@ void Application::renderScalePanel() {
                         // % mode: existing centre-pivot scale.
                         cx = (x1 + x2) * 0.5; cy = (y1 + y2) * 0.5; cz = (z1 + z2) * 0.5;
                         sx = m_scalePct[0] / 100.0f;
-                        sy = (m_scaleUniform ? m_scalePct[0] : m_scalePct[1]) / 100.0f;
-                        sz = (m_scaleUniform ? m_scalePct[0] : m_scalePct[2]) / 100.0f;
+                        // The fields are user X / Y / Z: user Y is world Z, user Z world Y.
+                        sy = (m_scaleUniform ? m_scalePct[0] : m_scalePct[2]) / 100.0f;
+                        sz = (m_scaleUniform ? m_scalePct[0] : m_scalePct[1]) / 100.0f;
                     } else if (haveBbox) {
                         // mm mode: target dims → ratios on each USER axis,
                         // then route to WORLD axes via userToWorld. Pivot at
