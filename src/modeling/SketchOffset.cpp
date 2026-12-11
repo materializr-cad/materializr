@@ -1364,7 +1364,11 @@ void applyOffset(Sketch& sk, const OffsetResult& res,
             }
             if (!ok) continue;
             SketchPolygon np;
-            np.centerPointId = src.centerPointId;
+            // The copy's own centre point, at the same spot. Sharing the original's
+            // meant deleting the original (its centre goes with it) deleted the offset
+            // polygon too (#222, build 906).
+            np.centerPointId = sk.addPoint(c);
+            outPoints.insert(np.centerPointId);
             np.radius = r;
             np.sides = static_cast<int>(lineVerts.size());
             np.isConstruction = src.isConstruction != invertConstruction;
