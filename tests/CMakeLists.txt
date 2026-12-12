@@ -324,6 +324,13 @@ add_executable(test_dim_angle_arc test_dim_angle_arc.cpp)
 target_link_libraries(test_dim_angle_arc PRIVATE materializr_core gtest gtest_main)
 add_test(NAME test_dim_angle_arc COMMAND test_dim_angle_arc)
 
+# test_dim_click_flow - two-click dimension commit: a pair dim goes ready on
+# the second click with the label auto-placed (no third placement click);
+# single-entity dims still place their label via the empty-space click.
+add_executable(test_dim_click_flow test_dim_click_flow.cpp)
+target_link_libraries(test_dim_click_flow PRIVATE materializr_core gtest gtest_main)
+add_test(NAME test_dim_click_flow COMMAND test_dim_click_flow)
+
 # test_fillet_probe - deadline guard for OCCT's uninterruptible fillet builder
 add_executable(test_fillet_probe test_fillet_probe.cpp)
 target_link_libraries(test_fillet_probe PRIVATE materializr_core gtest gtest_main)
