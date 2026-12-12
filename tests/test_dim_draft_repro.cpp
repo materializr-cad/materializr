@@ -12,10 +12,11 @@
 //     reproducing the values already stored in the file - including the
 //     point-line dim and both angle sign conventions?
 //
-// It also pins the ONE line+line shape that commits nothing: pairs within
-// kDimParallelTolRad (1 deg) that share an endpoint are refused with the
-// "they meet, or are collinear" toast - narrow by design, but the only
-// silent-ish two-line outcome the tool has.
+// It also pins the two-tier near-parallel window: shared-endpoint kinks
+// inside the band (0.5 deg off straight) auto-switch to arc/degrees where
+// they used to be refused, and exactly-collinear carriers still refuse
+// with the "they meet, or are collinear" toast - the only line+line shape
+// left that commits nothing.
 //
 // Clicks go through onMouseDown's real path. Grid snap is OFF here (the
 // draft geometry is non-integer; snapping would move clicks off the lines),
@@ -208,12 +209,11 @@ TEST(DimDraftRepro, PointLinePickMatchesStoredDim) {
     EXPECT_NEAR(pd.measured, 14.6016, 0.01);
 }
 
-// The ONE line+line shape that commits nothing: near-parallel (<= 1 deg)
-// segments sharing an endpoint are refused - "chained near-collinear" - with
-// the toast message the user would have seen for 2.5 s. Anything above the
-// tolerance dimensions as an angle, however small. Pins both sides of the
-// kDimParallelTolRad window.
-TEST(DimDraftRepro, NearParallelMeetingLinesRefuseButSmallAngleDims) {
+// The near-parallel window after the auto-switch change: a shared-endpoint
+// kink 0.5 deg off straight now DIMS as an angle (it used to be the dead-end
+// refusal), 5 deg dims as an angle as always, and exactly-collinear carriers
+// that share no vertex still refuse with the explanatory toast.
+TEST(DimDraftRepro, NearParallelWindowDimsAsAngleExceptExactCollinear) {
     auto build = [](double degB, Sketch& sk, int& la, int& lb) {
         const int pc = sk.addPoint({0.0f, 0.0f});      // shared corner
         const int pa = sk.addPoint({60.0f, 0.0f});
@@ -221,7 +221,9 @@ TEST(DimDraftRepro, NearParallelMeetingLinesRefuseButSmallAngleDims) {
         la = sk.addLine(pc, pa);
         lb = sk.addLine(pc, pb);
     };
-    // 0.5 deg apart, shared endpoint -> refused.
+    // 0.5 deg apart, shared endpoint -> inside the near-parallel band but
+    // above the exact tier: the kink dimensions as an angle instead of
+    // being refused.
     {
         Sketch sk; SketchSolver solver; SketchTool tool;
         int la = -1, lb = -1;
@@ -233,13 +235,14 @@ TEST(DimDraftRepro, NearParallelMeetingLinesRefuseButSmallAngleDims) {
         tool.setMode(SketchToolMode::Dimension);
         tool.onMouseDown({30.0f, 0.0f}, false);          // line A midpoint
         tool.onMouseDown({57.0f, 0.498f}, false);        // line B, near its end
-        EXPECT_FALSE(tool.dimReadyToCommit());
-        EXPECT_STREQ(tool.consumeDimRejection(),
-                     "These lines can't be dimensioned to each other "
-                     "(they meet, or are collinear).");
+        EXPECT_TRUE(tool.dimReadyToCommit());
+        const materializr::PendingDimension& pd = tool.getPendingDimension();
+        ASSERT_TRUE(pd.valid);
+        EXPECT_EQ(pd.type, materializr::ConstraintType::Angle);
+        EXPECT_NEAR(pd.measured, 0.5 * 3.14159265358979323846 / 180.0, 1e-3);
     }
     // 5 deg apart, shared endpoint -> valid angle (well above the 1 deg
-    // window): the refusal is narrow, not a general "meeting lines" ban.
+    // window): unchanged by the two-tier split.
     {
         Sketch sk; SketchSolver solver; SketchTool tool;
         int la = -1, lb = -1;
@@ -256,5 +259,27 @@ TEST(DimDraftRepro, NearParallelMeetingLinesRefuseButSmallAngleDims) {
         ASSERT_TRUE(pd.valid);
         EXPECT_EQ(pd.type, materializr::ConstraintType::Angle);
         EXPECT_NEAR(pd.measured, 5.0 * 3.14159265358979323846 / 180.0, 1e-3);
+    }
+    // Exactly-collinear carriers sharing no vertex: gap ~0, angle 0 - the
+    // one surviving refusal, still explained by the toast.
+    {
+        Sketch sk; SketchSolver solver; SketchTool tool;
+        const int p0 = sk.addPoint({0.0f, 0.0f});
+        const int p1 = sk.addPoint({60.0f, 0.0f});
+        const int p2 = sk.addPoint({20.0f, 0.0f});
+        const int p3 = sk.addPoint({80.0f, 0.0f});
+        sk.addLine(p0, p1);
+        sk.addLine(p2, p3);
+        tool.setSketch(&sk);
+        tool.setSolver(&solver);
+        tool.setGridStep(0.0f);
+        tool.setInferenceLevel(SketchTool::InferenceLevel::Off);
+        tool.setMode(SketchToolMode::Dimension);
+        tool.onMouseDown({30.0f, 0.0f}, false);          // line A midpoint
+        tool.onMouseDown({70.0f, 0.0f}, false);          // line B, offset carrier
+        EXPECT_FALSE(tool.dimReadyToCommit());
+        EXPECT_STREQ(tool.consumeDimRejection(),
+                     "These lines can't be dimensioned to each other "
+                     "(they meet, or are collinear).");
     }
 }

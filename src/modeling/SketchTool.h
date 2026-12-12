@@ -32,16 +32,28 @@ struct PendingDimension {
     bool valid = false;
 };
 
-// Shared "close enough to parallel/anti-parallel to dimension as a gap
-// rather than an angle" threshold (1 degree), in radians. Single source of
-// truth for SketchTool::resolveDimension's line-line branch AND
-// Application::applyPendingDimension's mirrored-DistancePointLine dedup
-// (which must not treat two genuinely angled lines as the same gap just
-// because their picked point/line ids happen to cross-reference each
-// other's endpoints - see SketchTool::linesParallelWithinDimTol). Written as
-// a literal rather than via M_PI/180 so this header doesn't need to pull in
-// <cmath> or the M_PI portability guard every other file including it uses.
+// Two-tier line-line dimension window, in radians. OUTER tier
+// kDimParallelTolRad (1 degree): pairs whose carriers read as parallel or
+// anti-parallel at all - beyond it the tool always dimensions the signed
+// angle. INNER tier kDimParallelExactTolRad (0.01 degree): carriers that
+// are parallel within numerical noise (float coordinate jitter, solver
+// residual on constrained parallels). Only inside the inner tier is the
+// perpendicular gap unambiguous, so only there does the tool dimension a
+// DistancePointLine instead of an angle. Between the tiers the carriers
+// visibly converge: the "gap" varies along their length and depends on
+// which endpoint measures it, while the signed angle stays exact - so a
+// near-parallel pick auto-switches to arc/degrees instead of a distance
+// (or, for shared-endpoint kinks, the old dead-end refusal).
+// Single source of truth also used by Application::applyPendingDimension's
+// mirrored-DistancePointLine dedup (which must not treat two genuinely
+// angled lines as the same gap just because their picked point/line ids
+// happen to cross-reference each other's endpoints - see
+// SketchTool::linesParallelWithinDimTol, which asks the OUTER-tier
+// question). Written as literals rather than via M_PI/180 so this header
+// doesn't need to pull in <cmath> or the M_PI portability guard every
+// other file including it uses.
 constexpr double kDimParallelTolRad = 0.017453292519943295; // 1.0 deg
+constexpr double kDimParallelExactTolRad = 0.00017453292519943295; // 0.01 deg
 
 enum class DimPhase { PickFirst, PickSecondOrPlace };
 

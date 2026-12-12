@@ -14,12 +14,15 @@
 // meeting at the origin with one leg twice as long.
 
 #include "modeling/Sketch.h"
+#include "modeling/SketchConstraints.h"
 #include "modeling/SketchSolver.h"
 #include "modeling/SketchTool.h"
 #include "modeling/SvgImport.h"
 #include "modeling/TextSketchOp.h"
 
 #include <glm/glm.hpp>
+
+#include <cmath>
 
 #include <gtest/gtest.h>
 
@@ -122,4 +125,168 @@ TEST(DimClickFlow, ClearDimStateResetsPlacedFlag) {
     EXPECT_FALSE(f.tool.dimLabelPlaced())
         << "clearDimState must reset the placed flag";
     EXPECT_FALSE(f.tool.getPendingDimension().valid);
+}
+
+// ---- Two-tier parallel window (SketchTool.h kDimParallel*TolRad) ----------
+// Exact parallels keep the gap-distance dim; anything looser - up to the
+// 1 deg outer tier and beyond - auto-switches to arc/degrees, because
+// converging carriers make the perpendicular gap vary along their length.
+// These pin every branch of resolveDimension's line-line resolver.
+
+namespace {
+
+// Segment builder + tool wiring for the parallel-window matrix. Grid snap
+// OFF so fractional click points survive untouched, inferences OFF so
+// nothing pulls a click onto nearby geometry.
+struct ParallelWinFixture {
+    Sketch sk;
+    SketchSolver solver;
+    SketchTool tool;
+
+    void setup() {
+        tool.setSketch(&sk);
+        tool.setSolver(&solver);
+        tool.setGridStep(0.0f);
+        tool.setInferenceLevel(SketchTool::InferenceLevel::Off);
+        tool.setMode(SketchToolMode::Dimension);
+    }
+    int seg(float x0, float y0, float x1, float y1) {
+        const int p0 = sk.addPoint({x0, y0});
+        const int p1 = sk.addPoint({x1, y1});
+        return sk.addLine(p0, p1);
+    }
+};
+
+constexpr double kDegToRad = 3.14159265358979323846 / 180.0;
+
+} // namespace
+
+TEST(DimClickFlow, ExactParallelRailsKeepGapDistance) {
+    ParallelWinFixture f;
+    f.setup();
+    f.seg(0.0f, 0.0f, 60.0f, 0.0f);    // rail A along +X at y=0
+    f.seg(0.0f, 25.0f, 60.0f, 25.0f);  // rail B, same direction, 25 mm up
+    f.tool.onMouseDown({30.0f, 0.0f}, false);
+    f.tool.onMouseDown({30.0f, 25.0f}, false);
+    EXPECT_TRUE(f.tool.dimReadyToCommit());
+    const materializr::PendingDimension& pd = f.tool.getPendingDimension();
+    ASSERT_TRUE(pd.valid);
+    EXPECT_EQ(pd.type, materializr::ConstraintType::DistancePointLine);
+    EXPECT_NEAR(pd.measured, 25.0, 1e-3);
+}
+
+TEST(DimClickFlow, ExactAntiparallelRailsKeepGapDistance) {
+    ParallelWinFixture f;
+    f.setup();
+    f.seg(0.0f, 0.0f, 60.0f, 0.0f);     // A along +X
+    f.seg(60.0f, 25.0f, 0.0f, 25.0f);   // B along -X: carriers still parallel
+    f.tool.onMouseDown({30.0f, 0.0f}, false);
+    f.tool.onMouseDown({30.0f, 25.0f}, false);
+    EXPECT_TRUE(f.tool.dimReadyToCommit());
+    const materializr::PendingDimension& pd = f.tool.getPendingDimension();
+    ASSERT_TRUE(pd.valid);
+    EXPECT_EQ(pd.type, materializr::ConstraintType::DistancePointLine);
+    EXPECT_NEAR(pd.measured, 25.0, 1e-3);
+}
+
+TEST(DimClickFlow, NearParallelBandDimsAsAngleNotDistance) {
+    ParallelWinFixture f;
+    f.setup();
+    f.seg(0.0f, 0.0f, 60.0f, 0.0f);    // A along +X
+    // B leaves (0,25) heading 0.3 deg up: carriers converge, so the old
+    // endpoint-pinned "gap" would vary ~0.3 mm along a 60 mm span - the
+    // angle is the well-defined measurement and now wins automatically.
+    f.seg(0.0f, 25.0f,
+          static_cast<float>(60.0 * std::cos(0.3 * kDegToRad)),
+          static_cast<float>(25.0 + 60.0 * std::sin(0.3 * kDegToRad)));
+    f.tool.onMouseDown({30.0f, 0.0f}, false);
+    f.tool.onMouseDown(
+        {30.0f, static_cast<float>(25.0 + 30.0 * std::tan(0.3 * kDegToRad))},
+        false);
+    EXPECT_TRUE(f.tool.dimReadyToCommit());
+    const materializr::PendingDimension& pd = f.tool.getPendingDimension();
+    ASSERT_TRUE(pd.valid);
+    EXPECT_EQ(pd.type, materializr::ConstraintType::Angle);
+    EXPECT_NEAR(pd.measured, 0.3 * kDegToRad, 1e-4);
+}
+
+TEST(DimClickFlow, NearParallelSharedVertexKinkDimsAsAngle) {
+    // The old dead end: shared endpoint, 0.3 deg kink -> refused with the
+    // "they meet, or are collinear" toast. Now it auto-switches to arc/
+    // degrees; the wedge still renders (see the geometry pin below).
+    ParallelWinFixture f;
+    f.setup();
+    const int pc = f.sk.addPoint({0.0f, 0.0f});
+    const int pa = f.sk.addPoint({60.0f, 0.0f});
+    const int pb = f.sk.addPoint(
+        {static_cast<float>(60.0 * std::cos(0.3 * kDegToRad)),
+         static_cast<float>(60.0 * std::sin(0.3 * kDegToRad))});
+    f.sk.addLine(pc, pa);
+    f.sk.addLine(pc, pb);
+    f.tool.onMouseDown({30.0f, 0.0f}, false);
+    f.tool.onMouseDown(
+        {57.0f, static_cast<float>(57.0 * std::tan(0.3 * kDegToRad))}, false);
+    EXPECT_TRUE(f.tool.dimReadyToCommit());
+    const materializr::PendingDimension& pd = f.tool.getPendingDimension();
+    ASSERT_TRUE(pd.valid);
+    EXPECT_EQ(pd.type, materializr::ConstraintType::Angle);
+    EXPECT_NEAR(pd.measured, 0.3 * kDegToRad, 1e-4);
+}
+
+TEST(DimClickFlow, NearAntiparallelBandDimsAsAngle) {
+    // 179.7 deg apart: 0.3 deg off ANTI-parallel. The fold puts it in the
+    // band -> signed angle ~pi - 0.3 deg, not the old arbitrary endpoint
+    // gap between converging carriers.
+    ParallelWinFixture f;
+    f.setup();
+    f.seg(0.0f, 0.0f, 60.0f, 0.0f);    // A along +X
+    f.seg(0.0f, 25.0f,
+          static_cast<float>(60.0 * std::cos((180.0 - 0.3) * kDegToRad)),
+          static_cast<float>(25.0 + 60.0 * std::sin((180.0 - 0.3) * kDegToRad)));
+    f.tool.onMouseDown({30.0f, 0.0f}, false);
+    // B runs from (0,25) toward -X drifting up: at x=-30 its y is
+    // 25 + 30*tan(0.3 deg).
+    f.tool.onMouseDown(
+        {-30.0f, static_cast<float>(25.0 + 30.0 * std::tan(0.3 * kDegToRad))},
+        false);
+    EXPECT_TRUE(f.tool.dimReadyToCommit());
+    const materializr::PendingDimension& pd = f.tool.getPendingDimension();
+    ASSERT_TRUE(pd.valid);
+    EXPECT_EQ(pd.type, materializr::ConstraintType::Angle);
+    EXPECT_NEAR(pd.measured, 3.14159265358979323846 - 0.3 * kDegToRad, 1e-4);
+}
+
+TEST(DimClickFlow, ExactCollinearMeetingLinesStillRejected) {
+    // The only surviving line-line dead end: exactly collinear carriers
+    // sharing a vertex - gap ~0, angle 0/180 deg, nothing meaningful.
+    // Still refused, still explained by the toast.
+    ParallelWinFixture f;
+    f.setup();
+    const int pc = f.sk.addPoint({0.0f, 0.0f});
+    const int pa = f.sk.addPoint({60.0f, 0.0f});
+    const int pb = f.sk.addPoint({-40.0f, 0.0f});   // fold-back: exactly pi
+    f.sk.addLine(pc, pa);
+    f.sk.addLine(pc, pb);
+    f.tool.onMouseDown({30.0f, 0.0f}, false);
+    f.tool.onMouseDown({-20.0f, 0.0f}, false);
+    EXPECT_FALSE(f.tool.dimReadyToCommit());
+    EXPECT_STREQ(f.tool.consumeDimRejection(),
+                 "These lines can't be dimensioned to each other "
+                 "(they meet, or are collinear).");
+}
+
+TEST(DimClickFlow, NearParallelKinkWedgeIsRenderable) {
+    // The auto-switched 0.3 deg kink must produce drawable wedge geometry:
+    // dimAngleArcGeometry only bails on degenerate legs and clamps arcR to
+    // >= 2 mm, so the sliver stays finite. ("Two lines, nothing draws" was
+    // the original complaint - this pins that the band really renders.)
+    materializr::DimAngleArc wedge;
+    const float c = static_cast<float>(std::cos(0.3 * kDegToRad));
+    const float s = static_cast<float>(std::sin(0.3 * kDegToRad));
+    ASSERT_TRUE(materializr::dimAngleArcGeometry(
+        {0.0f, 0.0f}, {60.0f, 0.0f},
+        {0.0f, 0.0f}, {60.0f * c, 60.0f * s},
+        wedge));
+    EXPECT_GT(wedge.arcR, 0.0f);
+    EXPECT_NEAR(std::abs(wedge.diff), static_cast<float>(0.3 * kDegToRad), 1e-5f);
 }

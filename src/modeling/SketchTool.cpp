@@ -5789,23 +5789,27 @@ PendingDimension SketchTool::resolveDimension(const Sketch& sk, DimPick a, DimPi
         double ang = std::atan2(db.y, db.x) - std::atan2(da.y, da.x);
         while (ang >  M_PI) ang -= 2.0 * M_PI;
         while (ang < -M_PI) ang += 2.0 * M_PI;
-        // Parallel (or anti-parallel) within kDimParallelTolRad: distance
-        // dim, pinned to one of the SECOND line's endpoints measured to the
-        // FIRST line (the first pick stays the reference for both branches).
-        // Endpoint choice matters visually: in chained sketches (rectangles)
-        // an endpoint is a shared corner and its perpendicular foot can land
-        // outside the first segment, hanging the label off to the side over
-        // unrelated geometry. Prefer the endpoint whose foot falls INSIDE
-        // the first segment, and skip endpoints the first line owns
-        // (zero-distance pick in disguise).
         double folded = std::min(std::abs(ang), M_PI - std::abs(ang));
-        if (folded <= kDimParallelTolRad) {
+        // Two-tier window (see SketchTool.h). INNER tier only - carriers
+        // parallel to within numerical noise (~0.01 deg): the gap between
+        // them is unambiguous, so dimension it. Pinned to one of the SECOND
+        // line's endpoints measured to the FIRST line (the first pick stays
+        // the reference for both branches). Endpoint choice matters
+        // visually: in chained sketches (rectangles) an endpoint is a shared
+        // corner and its perpendicular foot can land outside the first
+        // segment, hanging the label off to the side over unrelated geometry.
+        // Prefer the endpoint whose foot falls INSIDE the first segment, and
+        // skip endpoints the first line owns (zero-distance pick in disguise).
+        if (folded <= kDimParallelExactTolRad) {
             const SketchLine* lb = lineById(b.id);
             const SketchLine* la = lineById(a.id);
             if (!lb || !la) return out;
-            // Chained segments (sharing a vertex) that read as parallel are
-            // near-collinear polyline continuations - a "distance between
-            // these lines" dim is ill-defined there. Reject the pair.
+            // Chained segments (sharing a vertex) that read as parallel to
+            // within numerical noise are collinear polyline continuations -
+            // a "distance between these lines" dim is ill-defined (gap ~0)
+            // and the angle is 0/180 deg. Reject the pair. A slight kink
+            // above the exact tier no longer lands here: it dimensions as
+            // an angle instead of this dead end.
             if (lb->startPointId == la->startPointId || lb->startPointId == la->endPointId ||
                 lb->endPointId == la->startPointId || lb->endPointId == la->endPointId)
                 return out;
@@ -5835,6 +5839,10 @@ PendingDimension SketchTool::resolveDimension(const Sketch& sk, DimPick a, DimPi
             if (d >= 1e-6)
                 out = {ConstraintType::DistancePointLine, candIds[bestPt], a.id, d, true};
         } else {
+            // Not parallel to within numerical noise: the signed angle is
+            // the well-defined measurement even when the carriers nearly
+            // touch parallel (the band up to kDimParallelTolRad) - this is
+            // the auto-switch from near-parallel line dims to arc/degrees.
             out = {ConstraintType::Angle, a.id, b.id, ang, true};
         }
         return out;
@@ -5859,7 +5867,9 @@ bool SketchTool::linesParallelWithinDimTol(const Sketch& sk, int lineIdA, int li
     glm::vec2 da = ae - as, db = be - bs;
     if (glm::length(da) < 1e-10f || glm::length(db) < 1e-10f) return false;
     // Same signed-angle-then-fold test as resolveDimension's line-line
-    // branch, so "parallel enough" means the same thing everywhere.
+    // branch, at its OUTER tier: the dedup question here is "do these read
+    // as parallel", not "is the gap unambiguous" - the inner-tier split
+    // only matters for choosing what dimension to create.
     double ang = std::atan2(db.y, db.x) - std::atan2(da.y, da.x);
     while (ang >  M_PI) ang -= 2.0 * M_PI;
     while (ang < -M_PI) ang += 2.0 * M_PI;
