@@ -93,6 +93,7 @@ inline void resetFpuForOcct() {
 #include "modeling/ThreadOp.h"
 #include "modeling/CopyOp.h"
 #include "modeling/SketchSolver.h"
+#include "modeling/SketchConstraints.h"
 #include "modeling/SketchTool.h"
 #include "modeling/ExtrudeOp.h"
 #include "modeling/MergeFacesOp.h"
@@ -7513,10 +7514,16 @@ void Application::applyPendingDimension() {
     // No placement click (the normal two-click flow): store a ZERO offset.
     // The renderer reads zero as auto-placed - the label hugs the geometry
     // with no leader and keeps tracking edits. Dragging the committed label
-    // stores a real offset instead.
-    glm::vec2 off = m_sketchTool->dimLabelPlaced()
-                        ? m_sketchTool->getDimLabelPos() - anchor
-                        : glm::vec2(0.0f, 0.0f);
+    // stores a real offset instead. A placed drop goes through dimLabelOffset
+    // so landing exactly on the anchor nudges instead of collapsing into
+    // that same sentinel - the guard the live drag path already uses.
+    glm::vec2 off{0.0f, 0.0f};
+    if (m_sketchTool->dimLabelPlaced()) {
+        const glm::vec2 pos = m_sketchTool->getDimLabelPos();
+        double ox = 0.0, oy = 0.0;
+        materializr::dimLabelOffset(pos.x, pos.y, anchor.x, anchor.y, ox, oy);
+        off = glm::vec2(static_cast<float>(ox), static_cast<float>(oy));
+    }
 
     int editId = -1;
     // Popup prefill value: the new-add path prefills from the freshly
