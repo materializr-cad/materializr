@@ -317,6 +317,13 @@ add_executable(test_dim_label_offset test_dim_label_offset.cpp)
 target_link_libraries(test_dim_label_offset PRIVATE materializr_core gtest gtest_main)
 add_test(NAME test_dim_label_offset COMMAND test_dim_label_offset)
 
+# test_dim_angle_arc - angle-dimension wedge geometry + leader target (#243):
+# the leader must start ON the drawn arc, not on the centroid anchor that
+# dimensionAutoAnchor uses for stored label offsets.
+add_executable(test_dim_angle_arc test_dim_angle_arc.cpp)
+target_link_libraries(test_dim_angle_arc PRIVATE materializr_core gtest gtest_main)
+add_test(NAME test_dim_angle_arc COMMAND test_dim_angle_arc)
+
 # test_fillet_probe - deadline guard for OCCT's uninterruptible fillet builder
 add_executable(test_fillet_probe test_fillet_probe.cpp)
 target_link_libraries(test_fillet_probe PRIVATE materializr_core gtest gtest_main)

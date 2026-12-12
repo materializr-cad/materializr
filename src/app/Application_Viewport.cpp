@@ -3326,39 +3326,15 @@ void Application::renderViewport() {
                         const SketchPoint* bE = m_activeSketch->getPoint(lB->endPointId);
                         if (!aS || !aE || !bS || !bE) continue;
 
-                        // Vertex = the closest pair of endpoints between the two
-                        // lines. Average them so the arc is anchored even when
-                        // the lines don't quite touch (Coincident-loose).
-                        glm::vec2 aEnds[2] = { aS->pos, aE->pos };
-                        glm::vec2 bEnds[2] = { bS->pos, bE->pos };
-                        int ai = 0, bi = 0; float minD = FLT_MAX;
-                        for (int i = 0; i < 2; ++i)
-                            for (int j = 0; j < 2; ++j) {
-                                float d = glm::length(aEnds[i] - bEnds[j]);
-                                if (d < minD) { minD = d; ai = i; bi = j; }
-                            }
-                        glm::vec2 vertex = 0.5f * (aEnds[ai] + bEnds[bi]);
-                        glm::vec2 dirA = aEnds[1 - ai] - vertex;
-                        glm::vec2 dirB = bEnds[1 - bi] - vertex;
-                        float lenA = glm::length(dirA), lenB = glm::length(dirB);
-                        if (lenA < 1e-4f || lenB < 1e-4f) continue;
-                        dirA /= lenA; dirB /= lenB;
-
-                        // Arc radius scales with the shorter line so the arc
-                        // stays inside the visible angle. Clamped so it never
-                        // shrinks below 2mm (illegible) or balloons past 20mm
-                        // (covers neighbouring geometry).
-                        float arcR = std::min(lenA, lenB) * 0.25f;
-                        arcR = std::clamp(arcR, 2.0f, 20.0f);
-
-                        // Pick the SHORTER arc between dirA and dirB so the
-                        // label sits in the same wedge the user sees as "the
-                        // angle". atan2 + signed delta wrapped to (-π, π].
-                        float angA = std::atan2(dirA.y, dirA.x);
-                        float angB = std::atan2(dirB.y, dirB.x);
-                        float diff = angB - angA;
-                        while (diff >  M_PI) diff -= 2.0f * M_PI;
-                        while (diff < -M_PI) diff += 2.0f * M_PI;
+                        // Wedge geometry (vertex, directions, radius, sweep)
+                        // lives in materializr::dimAngleArcGeometry() - shared
+                        // with the placement preview below and unit-tested
+                        // headless (#243).
+                        materializr::DimAngleArc wedge;
+                        if (!materializr::dimAngleArcGeometry(aS->pos, aE->pos,
+                                                              bS->pos, bE->pos,
+                                                              wedge))
+                            continue;
 
                         // Sample the arc and AddPolyline through screen-space -
                         // sketches can sit on arbitrarily-oriented planes, so
@@ -3369,8 +3345,7 @@ void Application::renderViewport() {
                         int nPts = 0;
                         for (int i = 0; i <= N; ++i) {
                             float t = float(i) / float(N);
-                            float a = angA + diff * t;
-                            glm::vec2 p2 = vertex + glm::vec2(std::cos(a), std::sin(a)) * arcR;
+                            glm::vec2 p2 = materializr::dimAngleArcPoint(wedge, t);
                             ImVec2 ip;
                             if (toImg(dim2world(p2), ip)) pts[nPts++] = ip;
                         }
@@ -3384,24 +3359,28 @@ void Application::renderViewport() {
                         }
 
                         // Auto label hugs the outside of the arc midpoint.
-                        float midA = angA + diff * 0.5f;
-                        glm::vec2 labelPos = vertex +
-                            glm::vec2(std::cos(midA), std::sin(midA)) * (arcR + 2.5f);
-                        float deg = std::abs(static_cast<float>(diff * 180.0 / M_PI));
+                        const glm::vec2 labelPos = materializr::dimAngleAutoLabelPos(wedge);
+                        float deg = std::abs(static_cast<float>(wedge.diff * 180.0 / M_PI));
                         std::snprintf(lbl, sizeof(lbl), "%.1f\xC2\xB0", deg);
                         // The stored offset is relative to dimensionAutoAnchor's
                         // Angle anchor (mean of all four line endpoints), NOT
                         // `vertex` - applyPendingDimension() computed it that
-                        // way, so the leader/placed-position math has to match
-                        // or a placed label would drift from where it was
-                        // dropped. autoOff folds that mismatch away: it's
-                        // defined so anchor + autoOff == labelPos exactly,
-                        // reproducing today's arc-hugging auto placement
-                        // whenever the constraint has no stored offset.
-                        glm::vec2 angleAnchor =
+                        // way, so the placed-position math has to match or a
+                        // placed label would drift from where it was dropped.
+                        // autoOff folds that mismatch away: it's defined so
+                        // anchor + autoOff == labelPos exactly, reproducing
+                        // today's arc-hugging auto placement whenever the
+                        // constraint has no stored offset. The LEADER must not
+                        // start at that mean, though (#243): it is a phantom
+                        // point floating between the lines, so leaders stopped
+                        // short of - or pointed away from - the arc marker.
+                        // Start the leader ON the arc instead, same pattern as
+                        // DistancePointLine's leaderFrom below.
+                        const glm::vec2 angleAnchor =
                             0.25f * (aS->pos + aE->pos + bS->pos + bE->pos);
-                        glm::vec2 autoOff = labelPos - angleAnchor;
-                        placeLabel(angleAnchor, autoOff, lbl, c);
+                        const glm::vec2 autoOff = labelPos - angleAnchor;
+                        const glm::vec2 leaderSrc = materializr::dimAngleLeaderTarget(wedge);
+                        placeLabel(angleAnchor, autoOff, lbl, c, &leaderSrc);
                     } else if (c.type == ConstraintType::DistancePointLine) {
                         // Validate the entities exist before trusting
                         // dimensionAutoAnchor's result - it silently returns
@@ -3587,6 +3566,43 @@ void Application::renderViewport() {
                         else
                             std::snprintf(gbuf, sizeof(gbuf), "%s", materializr::fmtLength(pend.measured).c_str());
                         glm::vec2 ganchor = dimensionAutoAnchor(pend);
+                        // Set when an angle's geometry can't be resolved and the
+                        // pending preview must be skipped entirely, rather than
+                        // drawing a stray leader from dimensionAutoAnchor's
+                        // (0,0) fallback anchor (see the Angle branch below).
+                        bool dimPreviewSkip = false;
+                        // Pending angle dims preview the leader from where the
+                        // committed render will draw the wedge marker (#243),
+                        // not from dimensionAutoAnchor's Angle mean - that is
+                        // a phantom point between the lines, and a leader that
+                        // starts there reads as pointing at nothing.
+                        if (pend.type == ConstraintType::Angle) {
+                            const SketchLine* glA = nullptr;
+                            const SketchLine* glB = nullptr;
+                            for (const auto& l : m_activeSketch->getLines()) {
+                                if (l.id == pend.entityA) glA = &l;
+                                else if (l.id == pend.entityB) glB = &l;
+                            }
+                            const SketchPoint* paS = glA ? m_activeSketch->getPoint(glA->startPointId) : nullptr;
+                            const SketchPoint* paE = glA ? m_activeSketch->getPoint(glA->endPointId) : nullptr;
+                            const SketchPoint* pbS = glB ? m_activeSketch->getPoint(glB->startPointId) : nullptr;
+                            const SketchPoint* pbE = glB ? m_activeSketch->getPoint(glB->endPointId) : nullptr;
+                            materializr::DimAngleArc wedge;
+                            if (paS && paE && pbS && pbE &&
+                                materializr::dimAngleArcGeometry(paS->pos, paE->pos,
+                                                                 pbS->pos, pbE->pos,
+                                                                 wedge)) {
+                                ganchor = materializr::dimAngleLeaderTarget(wedge);
+                            } else {
+                                // Dangling id or degenerate wedge - a line was
+                                // deleted mid-gesture. dimensionAutoAnchor falls
+                                // back to (0,0), which would draw a stray leader
+                                // from the sketch origin; skip the preview
+                                // instead. Same hazard the committed
+                                // DistancePointLine render guards against.
+                                dimPreviewSkip = true;
+                            }
+                        }
                         // Pending point-to-line / parallel-line dims preview
                         // the same CAD-style perpendicular dimension line the
                         // committed render draws, following the cursor's
@@ -3661,7 +3677,7 @@ void Application::renderViewport() {
                             }
                         }
                         ImVec2 sa, sc;
-                        if (!drewSpecial &&
+                        if (!drewSpecial && !dimPreviewSkip &&
                             toImg(dim2world(ganchor), sa) &&
                             toImg(dim2world(sketchCursor), sc)) {
                             dl->AddLine(sa, sc, IM_COL32(255, 235, 120, 90), 1.0f);
