@@ -125,9 +125,10 @@ struct DimAngleArc {
     // Default-initialised: dimAngleArcGeometry() writes `vertex` before its
     // degenerate-leg check, so a false return must not leave the remaining
     // fields indeterminate for any caller that reads them anyway.
-    glm::vec2 vertex = glm::vec2(0.0f);  // midpoint of the closest endpoint pair
-                                         // (lines may be only loose-coincident,
-                                         // a few microns apart)
+    glm::vec2 vertex = glm::vec2(0.0f);  // junction anchor: welded/loose-corner
+                                         // midpoint, or the true carrier
+                                         // intersection for lines that touch or
+                                         // cross without sharing a point ID
     glm::vec2 dirA   = glm::vec2(0.0f);  // unit vector from the vertex toward line A's far end
     glm::vec2 dirB   = glm::vec2(0.0f);  // unit vector from the vertex toward line B's far end
     float arcR = 0.0f;                   // wedge radius: min(lenA,lenB)/4 clamped to [2, 20] mm
@@ -143,9 +144,16 @@ struct DimAngleArc {
 inline bool dimAngleArcGeometry(glm::vec2 aS, glm::vec2 aE,
                                 glm::vec2 bS, glm::vec2 bE,
                                 DimAngleArc& out) {
-    // Vertex = the closest pair of endpoints between the two lines. Average
-    // them so the arc is anchored even when the lines don't quite touch
-    // (Coincident-loose).
+    // Vertex selection, in order of preference:
+    // 1. Closest endpoint pair within weld/loose-coincident tolerance -
+    //    welded corners and Coincident-loose pairs (a few microns apart).
+    // 2. The TRUE intersection of the two carriers when it lands on (or just
+    //    past) both segments - lines that touch or cross without sharing a
+    //    point ID (T-touch, X-crossing, overshoot past the corner). Anchoring
+    //    there keeps the arc on the drawn geometry instead of floating at a
+    //    phantom midpoint between unrelated endpoints.
+    // 3. Fallback: closest-endpoint-pair midpoint (historic behaviour) when
+    //    the carriers only meet far outside both segments.
     const glm::vec2 aEnds[2] = { aS, aE };
     const glm::vec2 bEnds[2] = { bS, bE };
     int ai = 0, bi = 0;
@@ -155,9 +163,39 @@ inline bool dimAngleArcGeometry(glm::vec2 aS, glm::vec2 aE,
             float d = glm::length(aEnds[i] - bEnds[j]);
             if (d < minD) { minD = d; ai = i; bi = j; }
         }
-    out.vertex = 0.5f * (aEnds[ai] + bEnds[bi]);
-    glm::vec2 dirA = aEnds[1 - ai] - out.vertex;
-    glm::vec2 dirB = bEnds[1 - bi] - out.vertex;
+    constexpr float kWeldedEps = 0.05f;   // mm: loose-coincident tier
+    constexpr float kExtFrac = 0.25f;     // segment-fraction overshoot window
+    bool haveVertex = false;
+    if (minD < kWeldedEps) {
+        // Average so the arc is anchored even when the lines don't quite touch.
+        out.vertex = 0.5f * (aEnds[ai] + bEnds[bi]);
+        haveVertex = true;
+    } else {
+        const glm::vec2 da = aE - aS, db = bE - bS;
+        const float denom = da.x * db.y - da.y * db.x;
+        if (std::fabs(denom) > 1e-9f) {
+            const glm::vec2 r = bS - aS;
+            const float tA = (r.x * db.y - r.y * db.x) / denom;
+            const float tB = (r.x * da.y - r.y * da.x) / denom;
+            if (tA >= -kExtFrac && tA <= 1.0f + kExtFrac &&
+                tB >= -kExtFrac && tB <= 1.0f + kExtFrac) {
+                out.vertex = aS + da * tA;
+                haveVertex = true;
+            }
+        }
+    }
+    if (!haveVertex)
+        out.vertex = 0.5f * (aEnds[ai] + bEnds[bi]);
+    // Rays toward each line's endpoint FARTHER from the vertex - the drawn
+    // material side. At a welded corner that is exactly the endpoint not in
+    // the closest pair, so historic behaviour is unchanged there. Exact ties
+    // (junction at an endpoint's midpoint) resolve to ends[0]; either half is
+    // on-geometry and the case is measure-zero in real sketches.
+    auto farEnd = [](const glm::vec2 ends[2], const glm::vec2& v) {
+        return (glm::length(ends[1] - v) > glm::length(ends[0] - v)) ? ends[1] : ends[0];
+    };
+    glm::vec2 dirA = farEnd(aEnds, out.vertex) - out.vertex;
+    glm::vec2 dirB = farEnd(bEnds, out.vertex) - out.vertex;
     float lenA = glm::length(dirA), lenB = glm::length(dirB);
     if (lenA < 1e-4f || lenB < 1e-4f) return false;
     // Arc radius scales with the shorter line so the arc stays inside the

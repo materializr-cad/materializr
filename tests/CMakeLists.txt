@@ -324,6 +324,14 @@ add_executable(test_dim_angle_arc test_dim_angle_arc.cpp)
 target_link_libraries(test_dim_angle_arc PRIVATE materializr_core gtest gtest_main)
 add_test(NAME test_dim_angle_arc COMMAND test_dim_angle_arc)
 
+# test_dim_angle_junction - wedge vertex for lines that meet WITHOUT a shared
+# point ID (T-touch, X-crossing, overshoot): anchor at the true carrier
+# intersection, not the closest-endpoint midpoint. Welded path must stay
+# byte-identical to test_dim_angle_arc's pins.
+add_executable(test_dim_angle_junction test_dim_angle_junction.cpp)
+target_link_libraries(test_dim_angle_junction PRIVATE materializr_core gtest gtest_main)
+add_test(NAME test_dim_angle_junction COMMAND test_dim_angle_junction)
+
 # test_dim_click_flow - two-click dimension commit: a pair dim goes ready on
 # the second click with the label auto-placed (no third placement click);
 # single-entity dims still place their label via the empty-space click.
