@@ -43,7 +43,7 @@ struct PendingDimension {
 // <cmath> or the M_PI portability guard every other file including it uses.
 constexpr double kDimParallelTolRad = 0.017453292519943295; // 1.0 deg
 
-enum class DimPhase { PickFirst, PickSecondOrPlace, PlaceLabel };
+enum class DimPhase { PickFirst, PickSecondOrPlace };
 
 // One drawing-time alignment hint. Inferences are transient - they describe
 // what the cursor IS aligned to right now, get drawn as coloured ghost lines /
@@ -684,12 +684,14 @@ public:
     // back out. Wrap the call in recordSketchMutation for one undo step. Line only.
     bool dropLineChainTail();
 
-    // --- Dimension tool (Onshape-style: pick 1-2 entities, place label) ---
+    // --- Dimension tool (Onshape-style: pick entities; the dimension commits
+    // on the confirming click with an auto-placed label) ---
     DimPhase getDimPhase() const { return m_dimPhase; }
     DimPick getDimPickA() const { return m_dimPickA; }
     const PendingDimension& getPendingDimension() const { return m_dimPending; }
-    glm::vec2 getDimLabelPos() const { return m_dimLabelPos; } // valid when dimReadyToCommit()
-    bool dimReadyToCommit() const { return m_dimReady; }       // label placed; app commits + calls clearDimState()
+    glm::vec2 getDimLabelPos() const { return m_dimLabelPos; } // valid when dimLabelPlaced()
+    bool dimLabelPlaced() const { return m_dimLabelPlaced; }   // false = auto-place (zero offset)
+    bool dimReadyToCommit() const { return m_dimReady; }       // app commits + calls clearDimState()
     void clearDimState();                                       // back to PickFirst, pending invalidated
     // One-shot reason the last Dimension click was refused, or nullptr. The
     // tool used to just `return` on an unusable pick, so the click looked
@@ -993,6 +995,7 @@ private:
     PendingDimension m_dimPending;
     glm::vec2 m_dimLabelPos{0.0f};
     bool m_dimReady = false;
+    bool m_dimLabelPlaced = false; // false = commit with auto-placed label
     // Static string literal (never owns storage) - see consumeDimRejection.
     const char* m_dimRejectReason = nullptr;
     DimPick hitTestDimEntity(glm::vec2 pos) const;

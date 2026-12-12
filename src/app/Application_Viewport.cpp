@@ -3554,8 +3554,7 @@ void Application::renderViewport() {
 
                     const PendingDimension& pend = m_sketchTool->getPendingDimension();
                     if (pend.valid &&
-                        (m_sketchTool->getDimPhase() == DimPhase::PlaceLabel ||
-                         m_sketchTool->getDimPhase() == DimPhase::PickSecondOrPlace)) {
+                        m_sketchTool->getDimPhase() == DimPhase::PickSecondOrPlace) {
                         char gbuf[40];
                         if (pend.type == ConstraintType::Angle)
                             std::snprintf(gbuf, sizeof(gbuf), "%.1f\xC2\xB0",

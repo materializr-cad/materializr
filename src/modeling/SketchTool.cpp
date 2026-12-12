@@ -5607,7 +5607,16 @@ void SketchTool::handleDimensionTool(glm::vec2 pos) {
                     return;
                 }
                 PendingDimension pair = resolveDimension(*m_sketch, m_dimPickA, hit);
-                if (pair.valid) { m_dimPending = pair; m_dimPhase = DimPhase::PlaceLabel; return; }
+                // Onshape-style commit: the pair resolves and the dimension
+                // appears on this same click with an auto-placed label - no
+                // third click to position it. Dragging the committed label
+                // stores an explicit offset instead.
+                if (pair.valid) {
+                    m_dimPending = pair;
+                    m_dimLabelPlaced = false;
+                    m_dimReady = true;
+                    return;
+                }
                 // Invalid combo: picks unchanged, but say why rather than
                 // letting the click look like a miss.
                 m_dimRejectReason =
@@ -5618,15 +5627,13 @@ void SketchTool::handleDimensionTool(glm::vec2 pos) {
                 return;
             }
             // Empty space: places the tentative single-entity dim (line length).
-            if (m_dimPending.valid) { m_dimLabelPos = pos; m_dimReady = true; return; }
+            if (m_dimPending.valid) {
+                m_dimLabelPos = pos; m_dimLabelPlaced = true; m_dimReady = true;
+                return;
+            }
             // Lone point + empty space: nothing to measure yet.
             m_dimRejectReason = "A single point has no dimension - "
                                 "pick a second entity.";
-            return;
-        }
-        case DimPhase::PlaceLabel: {
-            m_dimLabelPos = pos;
-            m_dimReady = true;
             return;
         }
     }
@@ -5637,6 +5644,7 @@ void SketchTool::clearDimState() {
     m_dimPickA = DimPick{};
     m_dimPending = PendingDimension{};
     m_dimReady = false;
+    m_dimLabelPlaced = false;
 }
 
 PendingDimension SketchTool::resolveDimension(const Sketch& sk, DimPick a, DimPick b) {

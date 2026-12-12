@@ -7510,7 +7510,13 @@ void Application::applyPendingDimension() {
     // relative to the dimension's geometric anchor (computed the same way the
     // label pass does - see dimensionAutoAnchor in Application_Viewport.cpp).
     glm::vec2 anchor = dimensionAutoAnchor(pd);
-    glm::vec2 off = m_sketchTool->getDimLabelPos() - anchor;
+    // No placement click (the normal two-click flow): store a ZERO offset.
+    // The renderer reads zero as auto-placed - the label hugs the geometry
+    // with no leader and keeps tracking edits. Dragging the committed label
+    // stores a real offset instead.
+    glm::vec2 off = m_sketchTool->dimLabelPlaced()
+                        ? m_sketchTool->getDimLabelPos() - anchor
+                        : glm::vec2(0.0f, 0.0f);
 
     int editId = -1;
     // Popup prefill value: the new-add path prefills from the freshly
