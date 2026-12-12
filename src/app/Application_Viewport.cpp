@@ -3249,6 +3249,17 @@ void Application::renderViewport() {
                         const SketchPoint* p1 = m_activeSketch->getPoint(c.entityA);
                         const SketchPoint* p2 = m_activeSketch->getPoint(c.entityB);
                         if (!p1 || !p2) continue;
+                        // Witness chord: the measured span itself, drawn with
+                        // the same halo+stroke pair as every other dimension
+                        // marker (angle wedge, point-to-line dim line, circle
+                        // gap). Point-to-point distances used to render as a
+                        // floating tag with nothing tying it to the two
+                        // points it measures.
+                        ImVec2 wA, wB;
+                        if (toImg(dim2world(p1->pos), wA) && toImg(dim2world(p2->pos), wB)) {
+                            dl->AddLine(wA, wB, IM_COL32(20, 20, 28, 200), 3.0f);
+                            dl->AddLine(wA, wB, IM_COL32(255, 235, 120, 230), 1.5f);
+                        }
                         glm::vec2 mid = 0.5f * (p1->pos + p2->pos);
                         glm::vec2 perp(-(p2->pos.y - p1->pos.y), p2->pos.x - p1->pos.x);
                         float pl = glm::length(perp);
@@ -3643,6 +3654,22 @@ void Application::renderViewport() {
                         // leader reads as "measuring from the centre" and hid
                         // that a second circle click makes a rim gap.
                         bool drewSpecial = false;
+                        // Pending point-to-point distance previews the same
+                        // witness chord the committed render draws, so the
+                        // measured span shows while the label is still being
+                        // placed - the DistancePointLine and diameter
+                        // previews above do the same for their types.
+                        if (pend.type == ConstraintType::Distance) {
+                            const SketchPoint* gpa = m_activeSketch->getPoint(pend.entityA);
+                            const SketchPoint* gpb = m_activeSketch->getPoint(pend.entityB);
+                            ImVec2 wA, wB;
+                            if (gpa && gpb &&
+                                toImg(dim2world(gpa->pos), wA) &&
+                                toImg(dim2world(gpb->pos), wB)) {
+                                dl->AddLine(wA, wB, IM_COL32(20, 20, 28, 200), 3.0f);
+                                dl->AddLine(wA, wB, IM_COL32(255, 235, 120, 230), 1.5f);
+                            }
+                        }
                         if (pend.type == ConstraintType::Radius) {
                             glm::vec2 ctr(0.0f); float rad = 0.0f; bool found = false;
                             for (const auto& circ : m_activeSketch->getCircles())
