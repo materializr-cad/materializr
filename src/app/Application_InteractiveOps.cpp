@@ -35,6 +35,7 @@
 #include "modeling/ScaleFaceOp.h"
 #include "modeling/PrimitiveOp.h"
 #include "app/UserAxes.h"
+#include "app/SketchPickTie.h"
 #include "modeling/ResizeCylindricalOp.h"
 #include "modeling/ThreadOp.h"
 #include <BRepMesh_IncrementalMesh.hxx>
@@ -407,7 +408,9 @@ Application::SketchRegionHit Application::pickSketchRegion(float screenX, float 
         float t;
         glm::vec2 p2d;
         if (!projectToPlane(rayOrigin, rayDir, t, p2d)) return;
-        if (t >= bestT) return;
+        if (!materializr::sketchHitReplaces(
+                t, bestT, hit.sketchId >= 0 && hit.sketchId == m_activeSketchId))
+            return;
 
         // Cold region cache: building it runs the OCCT general fuse - seconds
         // on text or an SVG import, minutes on a tablet when the sketch lies
@@ -586,7 +589,8 @@ Application::SketchRegionHit Application::pickSketchRegion(float screenX, float 
             }
         }
 
-        if (nearEdge) {
+        // An edge-only hit never displaces a region hit it merely ties with.
+        if (nearEdge && (hit.regionIndex < 0 || t < bestT)) {
             bestT = t;
             hit.sketchId = sketchId;
             hit.regionIndex = -1; // edge-only hit; caller emits SelectionType::Sketch
