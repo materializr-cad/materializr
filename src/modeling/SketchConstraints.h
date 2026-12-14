@@ -165,13 +165,13 @@ inline bool dimAngleArcGeometry(glm::vec2 aS, glm::vec2 aE,
         }
     constexpr float kWeldedEps = 0.05f;   // mm: loose-coincident tier
     constexpr float kExtFrac = 0.25f;     // segment-fraction overshoot window
+    const glm::vec2 da = aE - aS, db = bE - bS;
     bool haveVertex = false;
     if (minD < kWeldedEps) {
         // Average so the arc is anchored even when the lines don't quite touch.
         out.vertex = 0.5f * (aEnds[ai] + bEnds[bi]);
         haveVertex = true;
     } else {
-        const glm::vec2 da = aE - aS, db = bE - bS;
         const float denom = da.x * db.y - da.y * db.x;
         if (std::fabs(denom) > 1e-9f) {
             const glm::vec2 r = bS - aS;
@@ -186,16 +186,25 @@ inline bool dimAngleArcGeometry(glm::vec2 aS, glm::vec2 aE,
     }
     if (!haveVertex)
         out.vertex = 0.5f * (aEnds[ai] + bEnds[bi]);
-    // Rays toward each line's endpoint FARTHER from the vertex - the drawn
-    // material side. At a welded corner that is exactly the endpoint not in
-    // the closest pair, so historic behaviour is unchanged there. Exact ties
-    // (junction at an endpoint's midpoint) resolve to ends[0]; either half is
-    // on-geometry and the case is measure-zero in real sketches.
+    // Anchored vertex (tiers 1-2): rays toward each line's endpoint FARTHER
+    // from the vertex - the drawn material side. At a welded corner that is
+    // exactly the endpoint not in the closest pair, so historic behaviour is
+    // unchanged there. Exact ties (junction at an endpoint's midpoint)
+    // resolve to ends[0]; either half is on-geometry and the case is
+    // measure-zero in real sketches.
+    // Unanchored fallback vertex: a PHANTOM point between two unrelated
+    // endpoints. Far-endpoint rays from there do NOT reflect the carriers'
+    // directions - near-parallel offset pairs meet kilometres away, tier 2
+    // rejects that intersection, and the old rays swept ~24 deg for a 0.3
+    // deg kink while the label read 0.3 deg. Aim along the segment
+    // directions instead (start->end on both lines), exactly what the
+    // resolver measures, so the arc spans the true angle even though its
+    // vertex floats between the carriers.
     auto farEnd = [](const glm::vec2 ends[2], const glm::vec2& v) {
         return (glm::length(ends[1] - v) > glm::length(ends[0] - v)) ? ends[1] : ends[0];
     };
-    glm::vec2 dirA = farEnd(aEnds, out.vertex) - out.vertex;
-    glm::vec2 dirB = farEnd(bEnds, out.vertex) - out.vertex;
+    glm::vec2 dirA = haveVertex ? farEnd(aEnds, out.vertex) - out.vertex : da;
+    glm::vec2 dirB = haveVertex ? farEnd(bEnds, out.vertex) - out.vertex : db;
     float lenA = glm::length(dirA), lenB = glm::length(dirB);
     if (lenA < 1e-4f || lenB < 1e-4f) return false;
     // Arc radius scales with the shorter line so the arc stays inside the

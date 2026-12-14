@@ -79,14 +79,26 @@ TEST(DimAngleJunction, OvershootPastCornerStillAnchorsAtJunction) {
 TEST(DimAngleJunction, SkewCarriersFallBackToClosestPair) {
     // Carriers meet at (40,0) - far outside both segments (t_A = 4). No
     // honest junction exists on the drawn material: keep the historic
-    // closest-endpoint midpoint so nothing regresses for skew picks.
+    // closest-endpoint midpoint for the VERTEX so nothing regresses for
+    // skew picks. The rays are a different story: far-endpoint rays from
+    // that phantom vertex pointed AWAY from both carriers (the old code
+    // swept ~163 deg for lines 45 deg apart), so the unanchored path now
+    // aims along each segment's start->end direction - exactly what the
+    // resolver measures - and arcR scales with the shorter SEGMENT
+    // instead of an arbitrary vertex-to-far-end distance.
     DimAngleArc g;
     ASSERT_TRUE(dimAngleArcGeometry({0.0f, 0.0f}, {10.0f, 0.0f},
                                     {50.0f, 10.0f}, {60.0f, 20.0f}, g));
     // Closest pair: (10,0)-(50,10), d=41.2 -> midpoint (30,5).
     EXPECT_NEAR(g.vertex.x, 30.0f, 1e-4f);
     EXPECT_NEAR(g.vertex.y, 5.0f, 1e-4f);
-    EXPECT_NEAR(g.arcR, std::min(30.4138f, 33.5410f) * 0.25f, 1e-3f);
+    // Segment directions: A along +X, B at 45 deg.
+    EXPECT_NEAR(g.dirA.x, 1.0f, 1e-4f);
+    EXPECT_NEAR(g.dirA.y, 0.0f, 1e-4f);
+    EXPECT_NEAR(g.dirB.x, std::sqrt(0.5f), 1e-4f);
+    EXPECT_NEAR(g.dirB.y, std::sqrt(0.5f), 1e-4f);
+    EXPECT_NEAR(std::abs(g.diff), 45.0f * kDeg2Rad, 1e-4f);
+    EXPECT_NEAR(g.arcR, 10.0f * 0.25f, 1e-3f);   // min(10, 14.142)/4
 }
 
 TEST(DimAngleJunction, WeldedCornerPathUnchanged) {

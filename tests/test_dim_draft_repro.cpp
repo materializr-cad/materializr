@@ -15,7 +15,7 @@
 // It also pins the two-tier near-parallel window: shared-endpoint kinks
 // inside the band (0.5 deg off straight) auto-switch to arc/degrees where
 // they used to be refused, and exactly-collinear carriers still refuse
-// with the "they meet, or are collinear" toast - the only line+line shape
+// with the collinear toast - the only line+line shape
 // left that commits nothing.
 //
 // Clicks go through onMouseDown's real path. Grid snap is OFF here (the
@@ -280,6 +280,6 @@ TEST(DimDraftRepro, NearParallelWindowDimsAsAngleExceptExactCollinear) {
         EXPECT_FALSE(tool.dimReadyToCommit());
         EXPECT_STREQ(tool.consumeDimRejection(),
                      "These lines can't be dimensioned to each other "
-                     "(they meet, or are collinear).");
+                     "(they are collinear).");
     }
 }

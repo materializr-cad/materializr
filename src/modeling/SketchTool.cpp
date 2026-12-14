@@ -5622,7 +5622,7 @@ void SketchTool::handleDimensionTool(glm::vec2 pos) {
                 m_dimRejectReason =
                     (m_dimPickA.kind == DimEntityKind::Line && hit.kind == DimEntityKind::Line)
                         ? "These lines can't be dimensioned to each other "
-                          "(they meet, or are collinear)."
+                          "(they are collinear)."
                         : "That pair can't be dimensioned.";
                 return;
             }
@@ -5800,7 +5800,14 @@ PendingDimension SketchTool::resolveDimension(const Sketch& sk, DimPick a, DimPi
         // segment, hanging the label off to the side over unrelated geometry.
         // Prefer the endpoint whose foot falls INSIDE the first segment, and
         // skip endpoints the first line owns (zero-distance pick in disguise).
-        if (folded <= kDimParallelExactTolRad) {
+        // The distance path also covers pairs the user CONSTRAINED parallel:
+        // the solver's tolerance scales with sketch extent, so at large
+        // coordinates a Parallel-constrained pair can sit above the inner
+        // tier on residual jitter alone. The constraint is explicit intent -
+        // dimension the gap, never the angle (an Angle dim here would fight
+        // the existing Parallel).
+        if (folded <= kDimParallelExactTolRad ||
+            linesConstrainedParallel(sk, a.id, b.id)) {
             const SketchLine* lb = lineById(b.id);
             const SketchLine* la = lineById(a.id);
             if (!lb || !la) return out;
@@ -5875,6 +5882,30 @@ bool SketchTool::linesParallelWithinDimTol(const Sketch& sk, int lineIdA, int li
     while (ang < -M_PI) ang += 2.0 * M_PI;
     double folded = std::min(std::abs(ang), M_PI - std::abs(ang));
     return folded <= kDimParallelTolRad;
+}
+
+bool SketchTool::linesConstrainedParallel(const Sketch& sk, int lineIdA, int lineIdB) {
+    for (const auto& c : sk.getConstraints()) {
+        if (c.type == ConstraintType::Parallel &&
+            ((c.entityA == lineIdA && c.entityB == lineIdB) ||
+             (c.entityA == lineIdB && c.entityB == lineIdA)))
+            return true;
+    }
+    // Both lines axis-aligned on the SAME axis pins both directions without
+    // any constraint naming the pair: Horizontal+Horizontal or Vertical+
+    // Vertical are parallel by construction. (entityA is the line id for
+    // both types - see SketchSolver's computeError.)
+    bool hA = false, hB = false, vA = false, vB = false;
+    for (const auto& c : sk.getConstraints()) {
+        if (c.type == ConstraintType::Horizontal) {
+            if (c.entityA == lineIdA) hA = true;
+            else if (c.entityA == lineIdB) hB = true;
+        } else if (c.type == ConstraintType::Vertical) {
+            if (c.entityA == lineIdA) vA = true;
+            else if (c.entityA == lineIdB) vB = true;
+        }
+    }
+    return (hA && hB) || (vA && vB);
 }
 
 } // namespace materializr

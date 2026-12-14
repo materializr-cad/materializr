@@ -725,6 +725,14 @@ public:
     // a missing line id or a degenerate (zero-length) line.
     static bool linesParallelWithinDimTol(const Sketch& sk, int lineIdA, int lineIdB);
 
+    // True when the pair is parallel BY CONSTRAINT rather than by drawn
+    // angle: an explicit Parallel linking both line ids, or both lines
+    // Horizontal / both Vertical. The solver's tolerance scales with sketch
+    // extent (SketchSolver.cpp), so past a few hundred mm a constrained pair
+    // can converge a hair off exact - resolveDimension must not let that
+    // jitter turn an intended gap into an angle dimension.
+    static bool linesConstrainedParallel(const Sketch& sk, int lineIdA, int lineIdB);
+
 private:
     // Catch-range multipliers - >1 only at the Max inference tier, so Full and
     // below snap exactly as before on every device. See enum InferenceLevel.

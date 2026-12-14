@@ -1461,7 +1461,7 @@ inline const TrEntry kZhTwCatalogue[] = {
     { "Intersect couldn't make a valid solid from these bodies - they may not overlap, share a coincident face, or the geometry is too degenerate.", "相交無法從這些實體生成有效實體 - 它們可能不重疊、不共享重合面，或幾何過於退化。" },
     { "Subtract couldn't make a valid solid from these bodies - they may not overlap, share a coincident face, or the geometry is too degenerate.", "減除無法從這些實體生成有效實體 - 它們可能不重疊、不共享重合面，或幾何過於退化。" },
     { "Same entity - pick a different one.", "同一個實體 - 請換一個。" },
-    { "These lines can't be dimensioned to each other (they meet, or are collinear).", "這兩條線之間無法標注尺寸（它們相交或共線）。" },
+    { "These lines can't be dimensioned to each other (they are collinear).", "這兩條線之間無法標注尺寸（它們共線）。" },
     { "That pair can't be dimensioned.", "這一對無法標注尺寸。" },
     { "A single point has no dimension - pick a second entity.", "單個點沒有尺寸 - 請選第二個元素。" },
     { "Distance per side (%s)", "每側距離（%s）" },

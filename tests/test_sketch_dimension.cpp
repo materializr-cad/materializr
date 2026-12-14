@@ -653,7 +653,12 @@ TEST(DimensionResolve, PointLineEitherOrderIsDistancePointLine) {
 }
 
 TEST(DimensionResolve, ParallelLinesGiveDistance_NonParallelGiveAngle) {
-    DimFixture par(0.5f);   // inside the 1° parallel threshold
+    // 0.001 deg is inside the INNER exact tier (0.01 deg): drawn-parallel
+    // enough that the solver's own tolerance cannot tell them apart, so the
+    // pair dimensions as a gap. The old single 1 deg threshold sent 0.5 deg
+    // here too; the two-tier window moved it to the angle side (pinned in
+    // test_dim_click_flow's band tests).
+    DimFixture par(0.001f);
     auto rp = SketchTool::resolveDimension(par.sk, pick(DimEntityKind::Line, par.lnAB),
                                            pick(DimEntityKind::Line, par.lnCD));
     ASSERT_TRUE(rp.valid);
@@ -672,8 +677,11 @@ TEST(DimensionResolve, ParallelLinesGiveDistance_NonParallelGiveAngle) {
 }
 
 TEST(DimensionResolve, AntiParallelLinesGiveDistance) {
-    // 179.5° apart folds to 0.5° - inside the parallel threshold.
-    DimFixture f(179.5f);
+    // 179.999° apart folds to 0.001° - inside the inner exact tier, so the
+    // folded pair dimensions as a gap like any near-parallel one. (The old
+    // 179.5° case folds to 0.5°, which now auto-commits an angle - pinned
+    // in test_dim_click_flow's band tests.)
+    DimFixture f(179.999f);
     auto r = SketchTool::resolveDimension(f.sk, pick(DimEntityKind::Line, f.lnAB),
                                           pick(DimEntityKind::Line, f.lnCD));
     ASSERT_TRUE(r.valid);
@@ -754,40 +762,60 @@ TEST(DimensionResolve, RejectsPointOnOwnLineEndpoint) {
     EXPECT_TRUE(r3.valid);
 }
 
-TEST(DimensionResolve, RejectsChainedCollinearLineLineSharedVertex) {
+TEST(DimensionResolve, ChainedSharedVertexKinkDimsAsAngle_ExactCollinearStillRejected) {
     Sketch sk;
     int pA = sk.addPoint({0.0f, 0.0f});
     int pB = sk.addPoint({10.0f, 0.0f});
     int lnAB = sk.addLine(pA, pB);
     // Second line starts exactly AT pB (a chained segment sharing the
     // vertex, e.g. drawn as a continuing line chain) and is nearly
-    // collinear with AB (~0.29 deg) - inside the parallel threshold. The
-    // parallel branch's derived point (second line's start == pB) is an
-    // endpoint of the FIRST line, so this must reject just like the direct
-    // point+line pick above.
+    // collinear with AB (~0.29 deg) - inside the parallel band. Under the
+    // two-tier window that kink auto-commits a signed ANGLE: the
+    // shared-endpoint zero-distance rejection only guards the gap path
+    // (matches NearParallelSharedVertexKinkDimsAsAngle in the click-flow
+    // suite).
     int pF = sk.addPoint({20.0f, 0.05f});
     int lnBF = sk.addLine(pB, pF);
     auto r = SketchTool::resolveDimension(sk, pick(DimEntityKind::Line, lnAB),
                                           pick(DimEntityKind::Line, lnBF));
-    EXPECT_FALSE(r.valid);
+    ASSERT_TRUE(r.valid);
+    EXPECT_EQ(r.type, ConstraintType::Angle);
+    EXPECT_EQ(r.entityA, lnAB);
+    EXPECT_EQ(r.entityB, lnBF);
+    EXPECT_NEAR(r.measured, std::atan(0.005f), 1e-4f);   // signed, B rel A
+
+    // Exactly collinear chained segments still refuse: the gap path's
+    // derived point would be an endpoint of the first line (zero-distance
+    // pick in disguise), and the perpendicular distance is zero by
+    // construction - the only surviving line+line rejection.
+    Sketch sk2;
+    int qA = sk2.addPoint({0.0f, 0.0f});
+    int qB = sk2.addPoint({10.0f, 0.0f});
+    int lnQA = sk2.addLine(qA, qB);
+    int qF = sk2.addPoint({20.0f, 0.0f});
+    int lnQB = sk2.addLine(qB, qF);
+    auto r2 = SketchTool::resolveDimension(sk2, pick(DimEntityKind::Line, lnQA),
+                                           pick(DimEntityKind::Line, lnQB));
+    EXPECT_FALSE(r2.valid);
 }
 
-// TEST GAP 9: pin the parallel/angle threshold's boundary behaviour. The
-// tolerance check in resolveDimension is `folded <= kParallelTol` with
-// kParallelTol == 1.0 degree in double precision. DimFixture builds its
-// rotated line through a FLOAT pi/180 conversion and float sin/cos, so the
-// angle it actually produces for deg=1.0 is not bit-identical to the double
-// 1-degree tolerance - empirically (see scratch probe) it lands a hair
-// UNDER the tolerance, so <= keeps 1.0 deg on the parallel
-// (DistancePointLine) side. 1.5 deg is unambiguously past the threshold.
+// Two-tier contract pin (kDimParallelExactTolRad / kDimParallelTolRad in
+// SketchTool.h): type selection now hinges ONLY on the inner exact tier -
+// inside 0.01 deg keeps the gap dimension, anything wider auto-commits a
+// signed Angle, including the old single 1 deg threshold's whole band. The
+// outer 1 deg tolerance lives solely in linesParallelWithinDimTol (the
+// mirrored-DistancePointLine dedup), not here. DimFixture builds its
+// rotated line through float sin/cos, so bit-exact boundary landing is
+// impossible - but 1.0 and 1.5 deg are both far past the inner tier, so
+// the float hair no longer matters for the expected type.
 TEST(DimensionResolve, ParallelThresholdBoundary) {
-    DimFixture at1(1.0f);
+    DimFixture at1(1.0f);         // old threshold: used to be distance
     auto atThreshold = SketchTool::resolveDimension(
         at1.sk, pick(DimEntityKind::Line, at1.lnAB), pick(DimEntityKind::Line, at1.lnCD));
     ASSERT_TRUE(atThreshold.valid);
-    EXPECT_EQ(atThreshold.type, ConstraintType::DistancePointLine);
+    EXPECT_EQ(atThreshold.type, ConstraintType::Angle);
 
-    DimFixture at15(1.5f);
+    DimFixture at15(1.5f);        // unambiguously past: angle, unchanged
     auto pastThreshold = SketchTool::resolveDimension(
         at15.sk, pick(DimEntityKind::Line, at15.lnAB), pick(DimEntityKind::Line, at15.lnCD));
     ASSERT_TRUE(pastThreshold.valid);

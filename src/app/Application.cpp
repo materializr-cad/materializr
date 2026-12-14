@@ -7581,7 +7581,15 @@ void Application::applyPendingDimension() {
             // Mirrored derivation is only actually the same measurement
             // when the two lines are parallel (see resolveDimension's
             // line-line branch, which is the only place that produces this
-            // point/line pairing shape in the first place).
+            // point/line pairing shape in the first place). Since the
+            // two-tier window that shape only comes from LEGACY band-pair
+            // DistancePointLines - a fresh pick inside the band commits an
+            // Angle, and the loop's type check skips non-matching types, so
+            // re-picking such a pair adds the angle alongside the old gap
+            // dim instead of replacing it (different freedoms; no conflict).
+            // The outer tier stays the right question here: it asks whether
+            // the stored shapes read as parallel, not what a new pick would
+            // create.
             return SketchTool::linesParallelWithinDimTol(*m_activeSketch, cLine->id, pdLine->id);
         };
         for (auto& c : m_activeSketch->getMutableConstraints()) {

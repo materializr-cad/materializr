@@ -212,8 +212,8 @@ TEST(DimClickFlow, NearParallelBandDimsAsAngleNotDistance) {
 
 TEST(DimClickFlow, NearParallelSharedVertexKinkDimsAsAngle) {
     // The old dead end: shared endpoint, 0.3 deg kink -> refused with the
-    // "they meet, or are collinear" toast. Now it auto-switches to arc/
-    // degrees; the wedge still renders (see the geometry pin below).
+    // collinear toast. Now it auto-switches to arc/degrees; the wedge still
+    // renders (see the geometry pin below).
     ParallelWinFixture f;
     f.setup();
     const int pc = f.sk.addPoint({0.0f, 0.0f});
@@ -272,7 +272,7 @@ TEST(DimClickFlow, ExactCollinearMeetingLinesStillRejected) {
     EXPECT_FALSE(f.tool.dimReadyToCommit());
     EXPECT_STREQ(f.tool.consumeDimRejection(),
                  "These lines can't be dimensioned to each other "
-                 "(they meet, or are collinear).");
+                 "(they are collinear).");
 }
 
 TEST(DimClickFlow, NearParallelKinkWedgeIsRenderable) {
@@ -289,4 +289,112 @@ TEST(DimClickFlow, NearParallelKinkWedgeIsRenderable) {
         wedge));
     EXPECT_GT(wedge.arcR, 0.0f);
     EXPECT_NEAR(std::abs(wedge.diff), static_cast<float>(0.3 * kDegToRad), 1e-5f);
+}
+
+TEST(DimClickFlow, ConstrainedParallelPairDimsAsGapDespiteResidualTilt) {
+    // Review finding 1: the solver's tolerance scales with sketch extent
+    // (SketchSolver.cpp), so a Parallel-constrained pair drawn far from the
+    // origin can sit above the inner exact tier on residual jitter alone -
+    // the constraint is explicit intent, so the gap still dimensions.
+    ParallelWinFixture f;
+    f.setup();
+    const float tilt = std::atan(0.0002f);   // ~0.011 deg: past the inner tier
+    const int p0 = f.sk.addPoint({500.0f, 0.0f});
+    const int p1 = f.sk.addPoint({560.0f, 0.0f});
+    const int p2 = f.sk.addPoint({500.0f, 25.0f});
+    const int p3 = f.sk.addPoint({560.0f, 25.0f + 60.0f * tilt});
+    const int la = f.sk.addLine(p0, p1);
+    const int lb = f.sk.addLine(p2, p3);
+    materializr::Constraint c{};
+    c.type = materializr::ConstraintType::Parallel;
+    c.entityA = la;
+    c.entityB = lb;
+    f.sk.addConstraint(c);
+
+    f.tool.onMouseDown({530.0f, 0.0f}, true);
+    f.tool.onMouseDown({530.0f, 25.0f + 30.0f * tilt}, true);
+
+    ASSERT_TRUE(f.tool.dimReadyToCommit());
+    const materializr::PendingDimension& pd = f.tool.getPendingDimension();
+    EXPECT_EQ(pd.type, materializr::ConstraintType::DistancePointLine)
+        << "a Parallel-constrained pair keeps its gap dimension";
+    EXPECT_NEAR(pd.measured, 25.0, 1e-3);
+}
+
+TEST(DimClickFlow, OffsetBandPairWedgeSpansTrueAngle) {
+    // Review finding 2: near-parallel OFFSET carriers meet ~4.8 m away -
+    // outside the overshoot window - so the wedge vertex falls back to the
+    // midpoint of the closest endpoint pair. The old far-endpoint rays from
+    // that phantom vertex swept ~24 deg for a 0.3 deg kink while the label
+    // read 0.3 deg. The arc must span what the resolver measures.
+    const float c = std::cos(0.3 * kDegToRad), s = std::sin(0.3 * kDegToRad);
+    materializr::DimAngleArc wedge;
+    ASSERT_TRUE(materializr::dimAngleArcGeometry(
+        {0.0f, 0.0f}, {60.0f, 0.0f},
+        {0.0f, 25.0f}, {60.0f * c, 25.0f + 60.0f * s},
+        wedge));
+    EXPECT_NEAR(std::abs(wedge.diff), static_cast<float>(0.3 * kDegToRad), 1e-4f);
+}
+
+TEST(DimClickFlow, AntiParallelBandPairWedgeSpansTrueAngle) {
+    // Same fallback, anti-parallel: the drawn angle is pi - 0.3 deg and the
+    // wedge must sweep that, not something built from far-endpoint rays.
+    const float c = std::cos((180.0f - 0.3f) * kDegToRad),
+                s = std::sin((180.0f - 0.3f) * kDegToRad);
+    materializr::DimAngleArc wedge;
+    ASSERT_TRUE(materializr::dimAngleArcGeometry(
+        {0.0f, 0.0f}, {60.0f, 0.0f},
+        {0.0f, 25.0f}, {60.0f * c, 25.0f + 60.0f * s},
+        wedge));
+    EXPECT_NEAR(std::abs(wedge.diff),
+                static_cast<float>(std::acos(-1.0) - 0.3 * kDegToRad), 1e-4f);
+}
+
+TEST(DimClickFlow, LinesConstrainedParallelCoversExplicitAndAxisPairs) {
+    // Unit pins for the resolver's constrained-parallel gate: an explicit
+    // Parallel naming the pair, or both lines pinned to the same axis.
+    Sketch sk;
+    const int p0 = sk.addPoint({0.0f, 0.0f});
+    const int p1 = sk.addPoint({60.0f, 0.0f});
+    const int p2 = sk.addPoint({0.0f, 25.0f});
+    const int p3 = sk.addPoint({60.0f, 25.0f});
+    const int la = sk.addLine(p0, p1);
+    const int lb = sk.addLine(p2, p3);
+    EXPECT_FALSE(SketchTool::linesConstrainedParallel(sk, la, lb))
+        << "drawn-parallel alone is not parallel BY CONSTRAINT";
+    materializr::Constraint c{};
+    c.type = materializr::ConstraintType::Parallel;
+    c.entityA = la;
+    c.entityB = lb;
+    sk.addConstraint(c);
+    EXPECT_TRUE(SketchTool::linesConstrainedParallel(sk, la, lb));
+
+    Sketch sk2;
+    const int q0 = sk2.addPoint({0.0f, 0.0f});
+    const int q1 = sk2.addPoint({60.0f, 0.0f});
+    const int q2 = sk2.addPoint({0.0f, 25.0f});
+    const int q3 = sk2.addPoint({60.0f, 25.0f});
+    const int ha = sk2.addLine(q0, q1);
+    const int hb = sk2.addLine(q2, q3);
+    materializr::Constraint h{};
+    h.type = materializr::ConstraintType::Horizontal;
+    h.entityA = ha;
+    sk2.addConstraint(h);
+    h.entityA = hb;
+    sk2.addConstraint(h);
+    EXPECT_TRUE(SketchTool::linesConstrainedParallel(sk2, ha, hb))
+        << "both Horizontal pins both directions";
+    // One axis-aligned line alone is not parallelism.
+    Sketch sk3;
+    const int r0 = sk3.addPoint({0.0f, 0.0f});
+    const int r1 = sk3.addPoint({60.0f, 0.0f});
+    const int r2 = sk3.addPoint({0.0f, 25.0f});
+    const int r3 = sk3.addPoint({30.0f, 45.0f});
+    const int ra = sk3.addLine(r0, r1);
+    const int rb = sk3.addLine(r2, r3);
+    materializr::Constraint v{};
+    v.type = materializr::ConstraintType::Horizontal;
+    v.entityA = ra;
+    sk3.addConstraint(v);
+    EXPECT_FALSE(SketchTool::linesConstrainedParallel(sk3, ra, rb));
 }
