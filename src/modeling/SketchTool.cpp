@@ -5783,7 +5783,22 @@ PendingDimension SketchTool::resolveDimension(const Sketch& sk, DimPick a, DimPi
         glm::vec2 as, ae, bs, be;
         if (!lineEnds(a.id, as, ae) || !lineEnds(b.id, bs, be)) return out;
         glm::vec2 da = ae - as, db = be - bs;
-        if (glm::length(da) < 1e-10f || glm::length(db) < 1e-10f) return out;
+        // Representation-noise scale: the solver's own tolerance floor
+        // grows with coordinate size (4*FLT_EPSILON*extent over every
+        // point - see SketchSolver.cpp). A fixed 1e-10f lets micrometre
+        // slivers through at large coordinates, where float representation
+        // error dominates their direction and any dimension derived from
+        // them is garbage. Scaled to the same floor the guard rejects
+        // anything whose direction the data cannot hold (~0.5 nm at extent
+        // 1 mm, ~0.25 um at 500 mm) - far below real geometry.
+        double extent = 1.0;
+        for (const auto& pt : sk.getPoints())
+            extent = std::max({extent, static_cast<double>(std::fabs(pt.pos.x)),
+                               static_cast<double>(std::fabs(pt.pos.y))});
+        const double noise = 4.0 * std::numeric_limits<float>::epsilon() * extent;
+        if (glm::length(da) < static_cast<float>(std::max(1e-10, noise)) ||
+            glm::length(db) < static_cast<float>(std::max(1e-10, noise)))
+            return out;
         // Signed angle of B relative to A, wrapped to [-π, π] - same
         // convention as the solver's Angle error term.
         double ang = std::atan2(db.y, db.x) - std::atan2(da.y, da.x);
@@ -5843,7 +5858,13 @@ PendingDimension SketchTool::resolveDimension(const Sketch& sk, DimPick a, DimPi
             double d = perpDist(candPos[bestPt], as, ae);
             // d≈0 means the lines are collinear (chained polyline segments):
             // a zero-distance dim is meaningless and destabilises the solver.
-            if (d >= 1e-6)
+            // The threshold scales with extent like the length guard above:
+            // chains joined by Coincident rather than a shared point id land
+            // here too, and post-solve jitter leaves them a gap of tens of
+            // microns at large coordinates - representation noise, not a
+            // real gap worth dimensioning. The fixed 1e-6 stays as the floor
+            // so small sketches keep today's exact behaviour.
+            if (d >= static_cast<float>(std::max(1e-6, noise)))
                 out = {ConstraintType::DistancePointLine, candIds[bestPt], a.id, d, true};
         } else {
             // Not parallel to within numerical noise: the signed angle is

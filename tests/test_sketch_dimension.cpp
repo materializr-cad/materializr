@@ -822,6 +822,78 @@ TEST(DimensionResolve, ParallelThresholdBoundary) {
     EXPECT_EQ(pastThreshold.type, ConstraintType::Angle);
 }
 
+// Epsilon guards in the line-line branch scale with sketch extent (the
+// solver's noise floor 4*FLT_EPSILON*extent - see SketchSolver.cpp): fixed
+// epsilons tuned at small sketches let representation-noise geometry
+// through at large coordinates. Each guard is pinned from both sides -
+// refused at ~500 mm, still committing near the origin.
+
+// A 10 nm segment is below the noise floor once the sketch reaches a few
+// hundred mm: its direction is float garbage, so the pair must be refused
+// instead of dimensioned from it. Near the origin the same segment is
+// above the floor and dims as an angle (90 deg to the horizontal).
+TEST(DimensionResolve, SubNoiseSliversScaleEpsilonWithExtent) {
+    {   // Extent ~530 mm -> floor ~2.5e-4 mm > 1e-5 mm sliver: refuse.
+        Sketch sk;
+        int p1 = sk.addPoint({500.0f, 0.0f});
+        int p2 = sk.addPoint({500.0f, 1e-5f});
+        int sliver = sk.addLine(p1, p2);
+        int p3 = sk.addPoint({520.0f, 0.0f});
+        int p4 = sk.addPoint({530.0f, 0.0f});
+        int horiz = sk.addLine(p3, p4);
+        auto r = SketchTool::resolveDimension(sk, pick(DimEntityKind::Line, sliver),
+                                              pick(DimEntityKind::Line, horiz));
+        EXPECT_FALSE(r.valid);
+    }
+    {   // Extent 8 mm -> floor ~3.8e-6 mm < 1e-5 mm sliver: dims.
+        Sketch sk;
+        int p1 = sk.addPoint({0.0f, 0.0f});
+        int p2 = sk.addPoint({0.0f, 1e-5f});
+        int sliver = sk.addLine(p1, p2);
+        int p3 = sk.addPoint({5.0f, 0.0f});
+        int p4 = sk.addPoint({8.0f, 0.0f});
+        int horiz = sk.addLine(p3, p4);
+        auto r = SketchTool::resolveDimension(sk, pick(DimEntityKind::Line, sliver),
+                                              pick(DimEntityKind::Line, horiz));
+        ASSERT_TRUE(r.valid);
+        EXPECT_EQ(r.type, ConstraintType::Angle);
+    }
+}
+
+// A collinear chain whose join points carry different ids but sit ~10 nm
+// apart - what a Coincident-constrained chain looks like after the solver's
+// extent-scaled tolerance. The gap gate scales for the same reason: at
+// ~600 mm that jitter is below representation noise and must be refused;
+// near the origin it is above the floor and still dims as a gap.
+TEST(DimensionResolve, SubNoiseGapsScaleEpsilonWithExtent) {
+    {   // Extent ~620 mm -> floor ~3e-4 mm > 1e-5 mm jitter: refuse.
+        Sketch sk;
+        int a1 = sk.addPoint({500.0f, 0.0f});
+        int a2 = sk.addPoint({560.0f, 0.0f});
+        int lnA = sk.addLine(a1, a2);
+        int b1 = sk.addPoint({560.0f, 1e-5f});
+        int b2 = sk.addPoint({620.0f, 1e-5f});
+        int lnB = sk.addLine(b1, b2);
+        auto r = SketchTool::resolveDimension(sk, pick(DimEntityKind::Line, lnA),
+                                              pick(DimEntityKind::Line, lnB));
+        EXPECT_FALSE(r.valid);
+    }
+    {   // Extent 20 mm -> floor ~9.5e-6 mm < 1e-5 mm jitter: gap dims.
+        Sketch sk;
+        int a1 = sk.addPoint({0.0f, 0.0f});
+        int a2 = sk.addPoint({10.0f, 0.0f});
+        int lnA = sk.addLine(a1, a2);
+        int b1 = sk.addPoint({10.0f, 1e-5f});
+        int b2 = sk.addPoint({20.0f, 1e-5f});
+        int lnB = sk.addLine(b1, b2);
+        auto r = SketchTool::resolveDimension(sk, pick(DimEntityKind::Line, lnA),
+                                              pick(DimEntityKind::Line, lnB));
+        ASSERT_TRUE(r.valid);
+        EXPECT_EQ(r.type, ConstraintType::DistancePointLine);
+        EXPECT_NEAR(r.measured, 1e-5, 1e-9);
+    }
+}
+
 // linesParallelWithinDimTol is the shared "same tolerance as
 // resolveDimension's line-line branch" helper the mirrored-DistancePointLine
 // dedup in Application::applyPendingDimension gates on (Application-level
