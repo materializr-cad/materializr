@@ -92,10 +92,26 @@ public:
     // its TShape, which this cannot see: Application::rebuildMeshes calls
     // invalidate() so the next pick runs in full.
     void invalidate() { m_lastValid = false; }
+    // Section view: the renderer discards everything where
+    // dot(p - point, normal) > 0, so the picker must treat that half as absent.
+    // Otherwise a click lands on (or an edge is taken from) geometry that is
+    // not drawn, and the cut-away front of a body blocks what is visible
+    // behind it. Part of the unchanged-frame cache key.
+    void setClipPlane(bool enabled, const glm::vec3& point = glm::vec3(0.0f),
+                      const glm::vec3& normal = glm::vec3(0.0f, 1.0f, 0.0f)) {
+        m_clipOn = enabled; m_clipPoint = point; m_clipNormal = normal;
+    }
     // Whether the last pick() was answered from the previous result.
     bool lastPickWasCached() const { return m_lastCached; }
 
 private:
+    bool m_clipOn = false;
+    glm::vec3 m_clipPoint{0.0f};
+    glm::vec3 m_clipNormal{0.0f, 1.0f, 0.0f};
+    bool clipped(const glm::vec3& p) const {
+        return m_clipOn && glm::dot(p - m_clipPoint, m_clipNormal) > 0.0f;
+    }
+
     // Unproject screen point to world ray
     void screenToRay(float sx, float sy, float vpW, float vpH,
                      const Camera& camera,
@@ -164,8 +180,10 @@ private:
         glm::mat4 proj{1.0f};
         std::vector<std::pair<int, TopoDS_Shape>> bodies;
         std::vector<double> datums;
+        bool clipOn = false;
+        glm::vec3 clipPoint{0.0f}, clipNormal{0.0f};
     };
-    static void gatherInputs(PickInputs& out, float sx, float sy, float vpW, float vpH,
+    void gatherInputs(PickInputs& out, float sx, float sy, float vpW, float vpH,
                              const Camera& camera, const Document& doc,
                              float edgeFallbackPx);
     static bool sameInputs(const PickInputs& a, const PickInputs& b);
