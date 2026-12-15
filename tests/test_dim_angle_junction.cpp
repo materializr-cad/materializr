@@ -39,8 +39,10 @@ TEST(DimAngleJunction, TTouchAnchorsAtTrueJunction) {
     EXPECT_NEAR(g.dirB.x, 0.0f, 1e-4f);
     EXPECT_NEAR(g.dirB.y, 1.0f, 1e-4f);
     EXPECT_NEAR(std::abs(g.diff), 90.0f * kDeg2Rad, 1e-4f);
-    // min(70, 60)/4 = 15 - measured from the TRUE junction now.
-    EXPECT_NEAR(g.arcR, 15.0f, 1e-4f);
+    // Stock min(70, 60)/4 = 15 from the TRUE junction; the 90 deg sweep draws
+    // 23.6mm of curve at that radius, so the 15mm arc-length cap pulls it to
+    // 15/(pi/2) ~ 9.55mm.
+    EXPECT_NEAR(g.arcR, 30.0f / kPi, 1e-3f);
 }
 
 TEST(DimAngleJunction, CrossingLinesAnchorAtIntersection) {
@@ -73,7 +75,8 @@ TEST(DimAngleJunction, OvershootPastCornerStillAnchorsAtJunction) {
     EXPECT_NEAR(g.dirA.x, -1.0f, 1e-4f);
     EXPECT_NEAR(g.dirB.y, 1.0f, 1e-4f);
     EXPECT_NEAR(std::abs(g.diff), 90.0f * kDeg2Rad, 1e-4f);
-    EXPECT_NEAR(g.arcR, 15.0f, 1e-3f);             // min(105, 60)/4
+    // Stock min(105, 60)/4 = 15, pulled to 15/(pi/2) by the arc-length cap.
+    EXPECT_NEAR(g.arcR, 30.0f / kPi, 1e-3f);
 }
 
 TEST(DimAngleJunction, SkewCarriersFallBackToClosestPair) {
@@ -103,14 +106,17 @@ TEST(DimAngleJunction, SkewCarriersFallBackToClosestPair) {
 
 TEST(DimAngleJunction, WeldedCornerPathUnchanged) {
     // Regression pin: shared-start corner must produce EXACTLY what the
-    // pre-fix code produced (welded fast path, far-end rays).
+    // pre-fix code produced for vertex, rays and sweep (welded fast path,
+    // far-end rays). The arc-length cap shrinks the drawn radius like every
+    // other wedge - a render-policy change, not a path change.
     DimAngleArc g;
     ASSERT_TRUE(dimAngleArcGeometry({0.0f, 0.0f}, {60.0f, 0.0f},
                                     {0.0f, 0.0f}, {0.0f, 120.0f}, g));
     EXPECT_NEAR(g.vertex.x, 0.0f, 1e-6f);
     EXPECT_NEAR(g.vertex.y, 0.0f, 1e-6f);
     EXPECT_NEAR(g.diff, 90.0f * kDeg2Rad, 1e-4f);
-    EXPECT_NEAR(g.arcR, 15.0f, 1e-4f);             // min(60,120)/4
+    // Stock min(60,120)/4 = 15; the 15mm arc-length cap pulls it to 15/(pi/2).
+    EXPECT_NEAR(g.arcR, 30.0f / kPi, 1e-3f);
 }
 
 TEST(DimAngleJunction, MixedOrientationWeldedShowsBodyAngle) {
@@ -130,7 +136,8 @@ TEST(DimAngleJunction, MixedOrientationWeldedShowsBodyAngle) {
     EXPECT_NEAR(g.vertex.y, 0.0f, 1e-4f);
     const float body = kPi - std::atan2(40.0f, 30.0f);   // 126.87 deg
     EXPECT_NEAR(std::abs(g.diff), body, 1e-4f);
-    EXPECT_NEAR(g.arcR, 12.5f, 1e-4f);                   // min(100,50)/4
+    // Stock min(100,50)/4 = 12.5; the 15mm arc-length cap pulls it to 15/body ~ 6.77mm.
+    EXPECT_NEAR(g.arcR, 15.0f / body, 1e-3f);
 }
 
 } // namespace

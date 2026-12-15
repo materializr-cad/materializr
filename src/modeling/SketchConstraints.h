@@ -132,8 +132,9 @@ struct DimAngleArc {
     glm::vec2 dirA   = glm::vec2(0.0f);  // unit vector from the vertex toward line A's far end
     glm::vec2 dirB   = glm::vec2(0.0f);  // unit vector from the vertex toward line B's far end
     float arcR = 0.0f;                   // wedge radius: min(lenA,lenB)/4 clamped to [2, 20] mm;
-                                         // sub-2-degree sweeps grow it up to 4x the clamp so the
-                                         // marker stays visible (finding 7, see dimAngleArcGeometry)
+                                         // sub-2-degree sweeps grow it up to 4x the clamp and wide
+                                         // sweeps shrink it, keeping the DRAWN ARC inside a readable
+                                         // length band (finding 7 + near-straight cap, below)
     float angA = 0.0f;                   // direction of dirA, radians
     float diff = 0.0f;                   // signed sweep angA -> angB wrapped to (-pi, pi]:
                                          // always spans the SHORTER wedge the user reads as
@@ -246,6 +247,21 @@ inline bool dimAngleArcGeometry(glm::vec2 aS, glm::vec2 aE,
     if (absDiff > 1e-6f && absDiff < kDimTinySweepRad) {
         out.arcR = std::clamp(kMinTinyArcLen / absDiff, out.arcR,
                               out.arcR * 4.0f);
+    }
+
+    // Mirror image at the other end of the sweep range: a near-straight wedge
+    // on long legs draws |diff| * arcR mm of curve - at the stock 20 mm clamp
+    // a 176.9 deg corner spans ~62 mm and bulges across the whole profile,
+    // reading as a stray circle instead of a corner marker (user video,
+    // 2026-12-14). Cap the drawn arc length by shrinking the radius. The two
+    // rules are mutually exclusive in practice: a tiny sweep would need a
+    // >300 mm radius to trip this cap, which the stock clamp never reaches.
+    // |d| <= pi always, so the shrunk radius stays >= kMaxWedgeArcLen/pi
+    // (~4.8 mm) and the 2 mm floor is never violated.
+    constexpr float kMaxWedgeArcLen = 15.0f;   // mm of drawn curve we allow
+    if (absDiff > 1e-6f) {
+        const float maxR = kMaxWedgeArcLen / absDiff;
+        if (maxR < out.arcR) out.arcR = maxR;
     }
     return true;
 }
