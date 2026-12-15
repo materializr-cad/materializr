@@ -86,6 +86,67 @@ TEST(DimAngleArc, ArcRadiusClamps) {
     EXPECT_NEAR(big.arcR, 20.0f, 1e-4f);
 }
 
+// ---- Finding 7: tiny-sweep radius growth -----------------------------------
+// Below ~2 deg the stock arc is sub-pixel at any sane zoom (arc length =
+// |diff| * arcR; at the 2 mm floor a 0.3 deg sweep spans ~0.01 mm). The
+// geometry helper grows the radius toward 2 mm of arc length, capped at 4x
+// the stock clamp so the marker never floats away from the corner.
+
+TEST(DimAngleArc, TinySweepGrowsRadiusTowardVisibleArc) {
+    // 0.3 deg kink on 60 mm legs: stock radius min(60,60)/4 = 15 would span
+    // ~0.08 mm of arc. Growth aims for 2 mm (R ~ 382 mm) but caps at 4x
+    // stock = 60 mm. The sweep itself must be untouched.
+    DimAngleArc g;
+    const float c = std::cos(0.3f * kDeg2Rad), s = std::sin(0.3f * kDeg2Rad);
+    ASSERT_TRUE(dimAngleArcGeometry({0.0f, 0.0f}, {60.0f, 0.0f},
+                                    {0.0f, 0.0f}, {60.0f * c, 60.0f * s}, g));
+    EXPECT_NEAR(std::abs(g.diff), 0.3f * kDeg2Rad, 1e-5f);
+    EXPECT_NEAR(g.arcR, 60.0f, 1e-3f);   // 4x stock cap
+    // Arc points ride the grown radius (leader target and auto label follow).
+    const glm::vec2 mid = dimAngleArcPoint(g, 0.5f);
+    EXPECT_NEAR(glm::length(mid - g.vertex), g.arcR, 1e-4f);
+}
+
+TEST(DimAngleArc, GrowthIsBoundedByFourTimesStockRadius) {
+    // 10 mm legs: stock 2.5 mm, growth wants 2/0.0087 ~ 229 mm - the cap
+    // keeps the marker at 10 mm instead of floating 20x past the legs.
+    DimAngleArc g;
+    const float c = std::cos(0.5f * kDeg2Rad), s = std::sin(0.5f * kDeg2Rad);
+    ASSERT_TRUE(dimAngleArcGeometry({0.0f, 0.0f}, {10.0f, 0.0f},
+                                    {0.0f, 0.0f}, {10.0f * c, 10.0f * s}, g));
+    EXPECT_NEAR(g.arcR, 10.0f, 1e-3f);
+}
+
+TEST(DimAngleArc, GrowthStopsAboveTwoDegrees) {
+    // 1.5 deg: still grown (4x stock of min(40,40)/4 = 10 -> 40 mm).
+    // 2.5 deg: stock behaviour untouched even though the raw arc would be
+    // only ~0.44 mm - the growth is for the sub-pixel regime, not a general
+    // radius policy.
+    DimAngleArc below, above;
+    const float c1 = std::cos(1.5f * kDeg2Rad), s1 = std::sin(1.5f * kDeg2Rad);
+    ASSERT_TRUE(dimAngleArcGeometry({0.0f, 0.0f}, {40.0f, 0.0f},
+                                    {0.0f, 0.0f}, {40.0f * c1, 40.0f * s1},
+                                    below));
+    EXPECT_NEAR(below.arcR, 40.0f, 1e-3f);
+    const float c2 = std::cos(2.5f * kDeg2Rad), s2 = std::sin(2.5f * kDeg2Rad);
+    ASSERT_TRUE(dimAngleArcGeometry({0.0f, 0.0f}, {40.0f, 0.0f},
+                                    {0.0f, 0.0f}, {40.0f * c2, 40.0f * s2},
+                                    above));
+    EXPECT_NEAR(above.arcR, 10.0f, 1e-4f);   // min(40,40)/4, unchanged
+}
+
+TEST(DimAngleArc, GrowthPreservesSignOfSweep) {
+    // Negative tiny sweep (b clockwise from a): the radius grows the same
+    // way and diff stays negative - the label side must not flip.
+    DimAngleArc g;
+    const float c = std::cos(-0.5f * kDeg2Rad), s = std::sin(-0.5f * kDeg2Rad);
+    ASSERT_TRUE(dimAngleArcGeometry({0.0f, 0.0f}, {60.0f, 0.0f},
+                                    {0.0f, 0.0f}, {60.0f * c, 60.0f * s}, g));
+    EXPECT_LT(g.diff, 0.0f);
+    EXPECT_NEAR(std::abs(g.diff), 0.5f * kDeg2Rad, 1e-5f);
+    EXPECT_NEAR(g.arcR, 60.0f, 1e-3f);   // 4x stock of 15
+}
+
 TEST(DimAngleArc, LooseCoincidentVertex) {
     // Endpoints a few microns apart (loose Coincident): the vertex is the
     // midpoint of the closest pair, not either endpoint.

@@ -131,7 +131,9 @@ struct DimAngleArc {
                                          // cross without sharing a point ID
     glm::vec2 dirA   = glm::vec2(0.0f);  // unit vector from the vertex toward line A's far end
     glm::vec2 dirB   = glm::vec2(0.0f);  // unit vector from the vertex toward line B's far end
-    float arcR = 0.0f;                   // wedge radius: min(lenA,lenB)/4 clamped to [2, 20] mm
+    float arcR = 0.0f;                   // wedge radius: min(lenA,lenB)/4 clamped to [2, 20] mm;
+                                         // sub-2-degree sweeps grow it up to 4x the clamp so the
+                                         // marker stays visible (finding 7, see dimAngleArcGeometry)
     float angA = 0.0f;                   // direction of dirA, radians
     float diff = 0.0f;                   // signed sweep angA -> angB wrapped to (-pi, pi]:
                                          // always spans the SHORTER wedge the user reads as
@@ -226,6 +228,25 @@ inline bool dimAngleArcGeometry(glm::vec2 aS, glm::vec2 aE,
     while (d >  kPi) d -= kTwoPi;
     while (d < -kPi) d += kTwoPi;
     out.diff = d;
+
+    // Review finding 7: below ~2 deg the stock arc is shorter than a pixel
+    // at any sane zoom (arc length = |diff| * arcR; at the 2 mm floor a
+    // 0.3 deg sweep spans ~0.01 mm), so the auto-switched angle dim read as
+    // an unexplained smudge. Grow the radius so the sweep spans at least
+    // kMinTinyArcLen mm of arc, but never more than 4x the stock radius -
+    // the marker stays in the corner's neighbourhood instead of floating
+    // past short legs. Witness ticks were the other candidate and were
+    // rejected on geometry: two marks on legs theta apart sit theta*R apart
+    // laterally, so for tiny sweeps they merge into one dash at any radius.
+    // Below ~0.3 deg even the grown arc is only a few pixels; there the
+    // degree label carries the value, as it always did.
+    constexpr float kDimTinySweepRad = 2.0f * kPi / 180.0f;
+    constexpr float kMinTinyArcLen = 2.0f;   // mm of visible arc we aim for
+    const float absDiff = std::fabs(d);
+    if (absDiff > 1e-6f && absDiff < kDimTinySweepRad) {
+        out.arcR = std::clamp(kMinTinyArcLen / absDiff, out.arcR,
+                              out.arcR * 4.0f);
+    }
     return true;
 }
 

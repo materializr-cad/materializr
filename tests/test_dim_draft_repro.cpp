@@ -129,7 +129,9 @@ void expectRenderable(const materializr::DimAngleArc& g) {
     EXPECT_TRUE(std::isfinite(g.arcR) && std::isfinite(g.angA) &&
                 std::isfinite(g.diff));
     EXPECT_GE(g.arcR, 2.0f) << "arc radius clamp floor";
-    EXPECT_LE(g.arcR, 20.0f) << "arc radius clamp ceiling";
+    // Stock clamp ceiling is 20 mm; the finding-7 tiny-sweep growth can
+    // raise it up to 4x the stock radius (absolute max 4*20 = 80 mm).
+    EXPECT_LE(g.arcR, 80.0f) << "arc radius growth ceiling";
     EXPECT_LE(std::abs(g.diff), 3.14159265f) << "diff wraps to (-pi, pi]";
     EXPECT_GT(g.vertex.x, kMinX); EXPECT_LT(g.vertex.x, kMaxX);
     EXPECT_GT(g.vertex.y, kMinY); EXPECT_LT(g.vertex.y, kMaxY);
