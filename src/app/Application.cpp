@@ -7506,24 +7506,12 @@ void Application::applyPendingDimension() {
     const PendingDimension pd = m_sketchTool->getPendingDimension();
     if (!pd.valid || !m_sketchTool->dimReadyToCommit()) return;
 
-    // Label offset = placed position minus the auto anchor the renderer uses.
-    // The renderer resolves anchor per type; store the raw placed position
-    // relative to the dimension's geometric anchor (computed the same way the
-    // label pass does - see dimensionAutoAnchor in Application_Viewport.cpp).
-    glm::vec2 anchor = dimensionAutoAnchor(pd);
-    // No placement click (the normal two-click flow): store a ZERO offset.
-    // The renderer reads zero as auto-placed - the label hugs the geometry
-    // with no leader and keeps tracking edits. Dragging the committed label
-    // stores a real offset instead. A placed drop goes through dimLabelOffset
-    // so landing exactly on the anchor nudges instead of collapsing into
-    // that same sentinel - the guard the live drag path already uses.
-    glm::vec2 off{0.0f, 0.0f};
-    if (m_sketchTool->dimLabelPlaced()) {
-        const glm::vec2 pos = m_sketchTool->getDimLabelPos();
-        double ox = 0.0, oy = 0.0;
-        materializr::dimLabelOffset(pos.x, pos.y, anchor.x, anchor.y, ox, oy);
-        off = glm::vec2(static_cast<float>(ox), static_cast<float>(oy));
-    }
+    // Every commit path stores a ZERO label offset: the pair resolves on the
+    // second click, the single-entity dim confirms on an empty-space click -
+    // both auto-place. The renderer reads zero as auto-placed: the label hugs
+    // the geometry with no leader and keeps tracking edits. Dragging the
+    // committed label stores a real offset instead (viewport drag path).
+    const glm::vec2 off{0.0f, 0.0f};
 
     int editId = -1;
     // Popup prefill value: the new-add path prefills from the freshly
@@ -7579,20 +7567,90 @@ void Application::applyPendingDimension() {
             // overwrite the first dimension's constraint with the second
             // pick's entity ids while keeping the first's stale value.
             // Mirrored derivation is only actually the same measurement
-            // when the two lines are parallel (see resolveDimension's
-            // line-line branch, which is the only place that produces this
-            // point/line pairing shape in the first place). Since the
-            // two-tier window that shape only comes from LEGACY band-pair
-            // DistancePointLines - a fresh pick inside the band commits an
-            // Angle, and the loop's type check skips non-matching types, so
-            // re-picking such a pair adds the angle alongside the old gap
-            // dim instead of replacing it (different freedoms; no conflict).
-            // The outer tier stays the right question here: it asks whether
-            // the stored shapes read as parallel, not what a new pick would
-            // create.
+            // when the two lines are parallel. Under the contact rule a
+            // fresh pick on SEPARATED lines commits a gap distance whatever
+            // their tilt, so reversed-order re-picks of genuinely angled
+            // pairs do NOT match here and stack as two measurements -
+            // deliberate: along non-parallel carriers the two orders anchor
+            // at different ends and read different numbers. Parallel pairs
+            // still dedup via this gate. The outer tier stays the right
+            // question here: it asks whether the stored shapes read as
+            // parallel, not what a new pick would create.
             return SketchTool::linesParallelWithinDimTol(*m_activeSketch, cLine->id, pdLine->id);
         };
+        // Same-carrier DistancePointLine identity: under click-aware
+        // anchoring a re-pick of the SAME parallel pair can land near the
+        // other end and pin that end, so c and pd differ only in WHICH
+        // endpoint of the second line is pinned. Same carrier line + both
+        // pinned points on one common line that reads parallel to it = the
+        // same physical gap: replace in place (adopting the new pick's ids)
+        // instead of stacking a duplicate. Non-parallel carriers still stack
+        // deliberately - along angled lines the two ends read different gaps
+        // (same philosophy as the mirrored gate above).
+        auto sameCarrierDPL = [&](const Constraint& c) -> bool {
+            if (c.type != ConstraintType::DistancePointLine ||
+                pd.type != ConstraintType::DistancePointLine) return false;
+            if (c.entityB != pd.entityB) return false; // same carrier line
+            for (const auto& l : m_activeSketch->getLines()) {
+                if (l.id == c.entityB) continue; // not its own counterpart
+                const bool pOnC  = (c.entityA  == l.startPointId ||
+                                    c.entityA  == l.endPointId);
+                const bool pOnPd = (pd.entityA == l.startPointId ||
+                                    pd.entityA == l.endPointId);
+                if (pOnC && pOnPd)
+                    return SketchTool::linesParallelWithinDimTol(*m_activeSketch,
+                                                                 l.id, c.entityB);
+            }
+            return false;
+        };
+        // Cross-type line-pair identity (the Shift toggle): the SAME two
+        // lines dimensioned as an Angle in the file but re-picked as a gap
+        // distance (or the reverse) is ONE dimension changing interpretation,
+        // not two dimensions stacking - replace it in place. Only Angle <->
+        // DistancePointLine qualifies: those are the two types
+        // resolveDimension's line-line branch emits for one pair.
+        auto linePairOf = [&](const auto& x, int& l1, int& l2) -> bool {
+            if (x.type == ConstraintType::Angle) {
+                l1 = x.entityA; l2 = x.entityB; return true;
+            }
+            if (x.type == ConstraintType::DistancePointLine) {
+                l2 = x.entityB; // the carrier line
+                for (const auto& l : m_activeSketch->getLines())
+                    if (l.startPointId == x.entityA || l.endPointId == x.entityA) {
+                        l1 = l.id; return true; // the line owning the pinned point
+                    }
+            }
+            return false;
+        };
         for (auto& c : m_activeSketch->getMutableConstraints()) {
+            bool crossTypePair = false;
+            if ((c.type == ConstraintType::Angle && pd.type == ConstraintType::DistancePointLine) ||
+                (c.type == ConstraintType::DistancePointLine && pd.type == ConstraintType::Angle)) {
+                int ca = -1, cb = -1, pa = -1, pb = -1;
+                crossTypePair = linePairOf(c, ca, cb) && linePairOf(pd, pa, pb) &&
+                                ca != cb && ((ca == pa || ca == pb) && (cb == pa || cb == pb));
+            }
+            if (crossTypePair) {
+                // Replace in place: the interpretation changed, so type,
+                // entities AND value all change together - the old number
+                // described the other type and must not survive. The recorded
+                // orientation described the old ordering too: clear it and let
+                // the solver re-record from geometry. isDriving is kept:
+                // whatever enforcement state the user set carries over to the
+                // new type.
+                c.type = pd.type;
+                c.entityA = pd.entityA;
+                c.entityB = pd.entityB;
+                c.value = pd.measured;
+                c.orientX = 0.0;
+                c.orientY = 0.0;
+                c.labelOffX = off.x;
+                c.labelOffY = off.y;
+                editId = c.id;
+                prefillValue = pd.measured; // popup shows the NEW measurement
+                replaced = true;
+                break;
+            }
             if (c.type != pd.type) continue;
             bool same = (c.entityA == pd.entityA && c.entityB == pd.entityB);
             bool distSwapped = (c.type == ConstraintType::Distance &&
@@ -7603,13 +7661,18 @@ void Application::applyPendingDimension() {
             // of the same pair is the same dimension.
             bool gapSwapped = (c.type == ConstraintType::CircleGap &&
                                 c.entityA == pd.entityB && c.entityB == pd.entityA);
-            bool mirroredDPL = !same && !distSwapped && !angleSwapped && isMirroredDPL(c);
-            if (same || distSwapped || angleSwapped || gapSwapped || mirroredDPL) {
-                // Reversed-order matches (Angle swap, mirrored
-                // DistancePointLine) adopt the NEW pick's entity order/ids
-                // so the constraint stays consistent with how it was just
-                // re-picked.
-                if (distSwapped || angleSwapped || gapSwapped || mirroredDPL) {
+            // Two ways one physical gap re-picks as a different
+            // (point,line) id pair: reversed order across the two lines
+            // (mirrored), or the same carrier with the click landing near
+            // the other end (same-carrier). Both adopt the new pick's ids.
+            const bool dplRePick = !same && !distSwapped && !angleSwapped &&
+                                   (isMirroredDPL(c) || sameCarrierDPL(c));
+            if (same || distSwapped || angleSwapped || gapSwapped || dplRePick) {
+                // Reversed-order / re-anchored matches (Angle swap, mirrored
+                // DistancePointLine, same-carrier DistancePointLine) adopt
+                // the NEW pick's entity order/ids so the constraint stays
+                // consistent with how it was just re-picked.
+                if (distSwapped || angleSwapped || gapSwapped || dplRePick) {
                     c.entityA = pd.entityA;
                     c.entityB = pd.entityB;
                     // The recorded orientation describes the OLD ordering: a

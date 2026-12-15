@@ -3,10 +3,10 @@
 // Upstream took THREE clicks for a pair dimension: PickFirst ->
 // PickSecondOrPlace -> PlaceLabel (a third click just positioned the label).
 // The fork removed the placement phase: the pair resolves and commits on the
-// second click with m_dimLabelPlaced=false, so the app stores a zero label
-// offset - the renderer's "auto-placed" sentinel (label hugs the geometry,
-// no leader, keeps tracking edits). A single-entity dim still needs the
-// empty-space click to place its label, and that path marks it placed.
+// second click, and a single-entity dim confirms on an empty-space click -
+// both store a zero label offset, the renderer's "auto-placed" sentinel
+// (label hugs the geometry, no leader, keeps tracking edits). Dragging the
+// committed label stores a real offset instead.
 //
 // Clicks go through onMouseDown's real path: grid snap ON at 1 mm so integer
 // clicks survive snapping untouched, inferences OFF so nothing pulls a click
@@ -40,8 +40,9 @@ using materializr::SketchToolMode;
 namespace {
 
 // Two lines meeting at the origin: A along +X (length 60), B along +Y
-// (length 120). Non-parallel, so the pair resolves to an Angle of +pi/2
-// (signed angle of B relative to A - the first pick stays the reference).
+// (length 120). They SHARE the origin endpoint, so the contact rule
+// dimensions the corner: an Angle of +pi/2 (signed angle of B relative to
+// A - the first pick stays the reference).
 struct DimFlowFixture {
     Sketch sk;
     SketchSolver solver;
@@ -64,8 +65,8 @@ struct DimFlowFixture {
 } // namespace
 
 // The core contract: clicking the second entity commits the pair dimension on
-// that same click - no third placement click, and the label is NOT marked
-// placed (zero offset = renderer auto-placement).
+// that same click - no third placement click; the label auto-places (zero
+// offset = renderer sentinel).
 TEST(DimClickFlow, PairCommitsOnSecondClick) {
     DimFlowFixture f;
     f.tool.onMouseDown({30.0f, 0.0f}, false);   // line A
@@ -74,29 +75,26 @@ TEST(DimClickFlow, PairCommitsOnSecondClick) {
     f.tool.onMouseDown({0.0f, 60.0f}, false);   // line B -> commit
     EXPECT_TRUE(f.tool.dimReadyToCommit())
         << "pair dim must be ready to commit after the SECOND click";
-    EXPECT_FALSE(f.tool.dimLabelPlaced())
-        << "auto-committed label must carry the unplaced (zero-offset) flag";
     const materializr::PendingDimension& pd = f.tool.getPendingDimension();
     ASSERT_TRUE(pd.valid);
     EXPECT_EQ(pd.type, materializr::ConstraintType::Angle);
     EXPECT_NEAR(pd.measured, 1.5707963267948966, 1e-6); // +90 deg, A first
 }
 
-// Single-entity dims keep the old two-click shape: entity, then empty space
-// to place the label. That path MUST mark the label placed so the stored
-// offset is a real one, not the auto sentinel.
-TEST(DimClickFlow, SingleEntityPlacesLabelOnEmptySpaceClick) {
+// Single-entity dims keep the two-click shape: entity, then empty space to
+// confirm. The confirm commits with the AUTO-placed label like a pair - the
+// click point is not a label target, so a stray dead-space click cannot
+// teleport the label across the sketch.
+TEST(DimClickFlow, SingleEntityCommitsOnEmptySpaceClickWithAutoLabel) {
     DimFlowFixture f;
     f.tool.onMouseDown({30.0f, 0.0f}, false);    // line A (tentative length)
     EXPECT_FALSE(f.tool.dimReadyToCommit());
-    f.tool.onMouseDown({200.0f, 200.0f}, false); // empty space -> place
+    f.tool.onMouseDown({200.0f, 200.0f}, false); // empty space -> confirm
     EXPECT_TRUE(f.tool.dimReadyToCommit());
-    EXPECT_TRUE(f.tool.dimLabelPlaced())
-        << "an explicitly placed label must not fall back to auto placement";
-    const glm::vec2 pos = f.tool.getDimLabelPos();
-    EXPECT_FLOAT_EQ(pos.x, 200.0f);
-    EXPECT_FLOAT_EQ(pos.y, 200.0f);
-    EXPECT_TRUE(f.tool.getPendingDimension().valid);
+    const materializr::PendingDimension& pd = f.tool.getPendingDimension();
+    ASSERT_TRUE(pd.valid);
+    EXPECT_EQ(pd.type, materializr::ConstraintType::Distance);
+    EXPECT_NEAR(pd.measured, 60.0, 1e-6);        // line A spans (0,0)-(60,0)
 }
 
 // Rejections must not advance or commit anything: clicking the same entity
@@ -113,29 +111,27 @@ TEST(DimClickFlow, SameEntityTwiceIsRejectedWithoutCommitting) {
 }
 
 // clearDimState (what the app calls after committing, and Escape's backout)
-// must reset the placed flag too - a stale true would make the NEXT dim
-// store a bogus offset instead of auto-placing.
-TEST(DimClickFlow, ClearDimStateResetsPlacedFlag) {
+// must reset the commit state - a stale ready/pending would re-commit the
+// SAME dimension on the next frame.
+TEST(DimClickFlow, ClearDimStateResetsCommitState) {
     DimFlowFixture f;
     f.tool.onMouseDown({30.0f, 0.0f}, false);
-    f.tool.onMouseDown({200.0f, 200.0f}, false); // placed single-entity dim
-    ASSERT_TRUE(f.tool.dimLabelPlaced());
+    f.tool.onMouseDown({200.0f, 200.0f}, false); // confirms single-entity dim
+    ASSERT_TRUE(f.tool.dimReadyToCommit());
     f.tool.clearDimState();
     EXPECT_FALSE(f.tool.dimReadyToCommit());
-    EXPECT_FALSE(f.tool.dimLabelPlaced())
-        << "clearDimState must reset the placed flag";
     EXPECT_FALSE(f.tool.getPendingDimension().valid);
 }
 
-// ---- Two-tier parallel window (SketchTool.h kDimParallel*TolRad) ----------
-// Exact parallels keep the gap-distance dim; anything looser - up to the
-// 1 deg outer tier and beyond - auto-switches to arc/degrees, because
-// converging carriers make the perpendicular gap vary along their length.
-// These pin every branch of resolveDimension's line-line resolver.
+// ---- Contact rule (SketchTool.h) ------------------------------------------
+// Separated line pairs dimension as a GAP distance at any tilt; touching or
+// crossing pairs dimension the corner angle; Shift (setDimForceAngle) forces
+// the angle on a separated pair. These pin every branch of resolveDimension's
+// line-line resolver through the real click path.
 
 namespace {
 
-// Segment builder + tool wiring for the parallel-window matrix. Grid snap
+// Segment builder + tool wiring for the contact-rule matrix. Grid snap
 // OFF so fractional click points survive untouched, inferences OFF so
 // nothing pulls a click onto nearby geometry.
 struct ParallelWinFixture {
@@ -189,16 +185,54 @@ TEST(DimClickFlow, ExactAntiparallelRailsKeepGapDistance) {
     EXPECT_NEAR(pd.measured, 25.0, 1e-3);
 }
 
-TEST(DimClickFlow, NearParallelBandDimsAsAngleNotDistance) {
+TEST(DimClickFlow, NearParallelSeparatedPairDimsAsGapAnchoredAtClick) {
     ParallelWinFixture f;
     f.setup();
     f.seg(0.0f, 0.0f, 60.0f, 0.0f);    // A along +X
-    // B leaves (0,25) heading 0.3 deg up: carriers converge, so the old
-    // endpoint-pinned "gap" would vary ~0.3 mm along a 60 mm span - the
-    // angle is the well-defined measurement and now wins automatically.
+    // B leaves (0,25) heading 0.3 deg up: the carriers meet ~4.8 km away,
+    // far outside the contact window, so the pair is SEPARATED and the
+    // default is the gap - anchored at whichever end of B the second click
+    // landed nearer ("measure from below where my cursor is"). The gap
+    // varies along B: 25.000 mm at its start, ~25.314 mm at its end.
     f.seg(0.0f, 25.0f,
           static_cast<float>(60.0 * std::cos(0.3 * kDegToRad)),
           static_cast<float>(25.0 + 60.0 * std::sin(0.3 * kDegToRad)));
+    f.tool.onMouseDown({30.0f, 0.0f}, false);
+    f.tool.onMouseDown(
+        {45.0f, static_cast<float>(25.0 + 45.0 * std::tan(0.3 * kDegToRad))},
+        false);
+    EXPECT_TRUE(f.tool.dimReadyToCommit());
+    const materializr::PendingDimension& pd = f.tool.getPendingDimension();
+    ASSERT_TRUE(pd.valid);
+    EXPECT_EQ(pd.type, materializr::ConstraintType::DistancePointLine);
+    EXPECT_NEAR(pd.measured, 25.0 + 60.0 * std::sin(0.3 * kDegToRad), 1e-3);
+
+    // Same pair, second click near B's START: the anchor - and the reading -
+    // move to the other end.
+    f.tool.clearDimState();
+    f.tool.onMouseDown({30.0f, 0.0f}, false);
+    f.tool.onMouseDown(
+        {15.0f, static_cast<float>(25.0 + 15.0 * std::tan(0.3 * kDegToRad))},
+        false);
+    EXPECT_TRUE(f.tool.dimReadyToCommit());
+    const materializr::PendingDimension& pd2 = f.tool.getPendingDimension();
+    ASSERT_TRUE(pd2.valid);
+    EXPECT_EQ(pd2.type, materializr::ConstraintType::DistancePointLine);
+    EXPECT_NEAR(pd2.measured, 25.0, 1e-3);
+}
+
+TEST(DimClickFlow, ShiftForcesAngleOnSeparatedPair) {
+    // The same separated near-parallel pair with Shift held on the second
+    // click (the viewport sets this from ImGui KeyShift; tests set it
+    // directly): the resolver returns the directional angle instead of the
+    // gap. Touching pairs are unaffected - they dimension the corner anyway.
+    ParallelWinFixture f;
+    f.setup();
+    f.seg(0.0f, 0.0f, 60.0f, 0.0f);
+    f.seg(0.0f, 25.0f,
+          static_cast<float>(60.0 * std::cos(0.3 * kDegToRad)),
+          static_cast<float>(25.0 + 60.0 * std::sin(0.3 * kDegToRad)));
+    f.tool.setDimForceAngle(true);
     f.tool.onMouseDown({30.0f, 0.0f}, false);
     f.tool.onMouseDown(
         {30.0f, static_cast<float>(25.0 + 30.0 * std::tan(0.3 * kDegToRad))},
@@ -212,7 +246,8 @@ TEST(DimClickFlow, NearParallelBandDimsAsAngleNotDistance) {
 
 TEST(DimClickFlow, NearParallelSharedVertexKinkDimsAsAngle) {
     // The old dead end: shared endpoint, 0.3 deg kink -> refused with the
-    // collinear toast. Now it auto-switches to arc/degrees; the wedge still
+    // collinear toast. Under the contact rule the shared endpoint makes the
+    // pair TOUCHING and the corner dimensions as an angle; the wedge still
     // renders (see the geometry pin below).
     ParallelWinFixture f;
     f.setup();
@@ -233,10 +268,14 @@ TEST(DimClickFlow, NearParallelSharedVertexKinkDimsAsAngle) {
     EXPECT_NEAR(pd.measured, 0.3 * kDegToRad, 1e-4);
 }
 
-TEST(DimClickFlow, NearAntiparallelBandDimsAsAngle) {
-    // 179.7 deg apart: 0.3 deg off ANTI-parallel. The fold puts it in the
-    // band -> signed angle ~pi - 0.3 deg, not the old arbitrary endpoint
-    // gap between converging carriers.
+TEST(DimClickFlow, NearAntiparallelSeparatedPairDimsAsGap) {
+    // 179.7 deg apart: 0.3 deg off ANTI-parallel, carriers meeting ~4.8 km
+    // away -> SEPARATED, so the default is the gap. The foot-inside score
+    // dominates here: B's start foot lands inside A's span (score 0) while
+    // its end foot lands a full segment-length outside, so the pin is the
+    // START endpoint and the reading is 25.000 mm wherever on B the click
+    // fell. Shift on this pair forces the signed angle ~pi - 0.3 deg (the
+    // force branch itself is pinned in ShiftForcesAngleOnSeparatedPair).
     ParallelWinFixture f;
     f.setup();
     f.seg(0.0f, 0.0f, 60.0f, 0.0f);    // A along +X
@@ -252,8 +291,8 @@ TEST(DimClickFlow, NearAntiparallelBandDimsAsAngle) {
     EXPECT_TRUE(f.tool.dimReadyToCommit());
     const materializr::PendingDimension& pd = f.tool.getPendingDimension();
     ASSERT_TRUE(pd.valid);
-    EXPECT_EQ(pd.type, materializr::ConstraintType::Angle);
-    EXPECT_NEAR(pd.measured, 3.14159265358979323846 - 0.3 * kDegToRad, 1e-4);
+    EXPECT_EQ(pd.type, materializr::ConstraintType::DistancePointLine);
+    EXPECT_NEAR(pd.measured, 25.0, 1e-3);
 }
 
 TEST(DimClickFlow, ExactCollinearMeetingLinesStillRejected) {
@@ -276,10 +315,10 @@ TEST(DimClickFlow, ExactCollinearMeetingLinesStillRejected) {
 }
 
 TEST(DimClickFlow, NearParallelKinkWedgeIsRenderable) {
-    // The auto-switched 0.3 deg kink must produce drawable wedge geometry:
+    // The 0.3 deg shared-corner kink must produce drawable wedge geometry:
     // dimAngleArcGeometry only bails on degenerate legs and clamps arcR to
     // >= 2 mm, so the sliver stays finite. ("Two lines, nothing draws" was
-    // the original complaint - this pins that the band really renders.)
+    // the original complaint - this pins that the corner really renders.)
     materializr::DimAngleArc wedge;
     const float c = static_cast<float>(std::cos(0.3 * kDegToRad));
     const float s = static_cast<float>(std::sin(0.3 * kDegToRad));
@@ -294,8 +333,10 @@ TEST(DimClickFlow, NearParallelKinkWedgeIsRenderable) {
 TEST(DimClickFlow, ConstrainedParallelPairDimsAsGapDespiteResidualTilt) {
     // Review finding 1: the solver's tolerance scales with sketch extent
     // (SketchSolver.cpp), so a Parallel-constrained pair drawn far from the
-    // origin can sit above the inner exact tier on residual jitter alone -
-    // the constraint is explicit intent, so the gap still dimensions.
+    // origin can sit above the inner exact tier on residual jitter alone.
+    // Separated pairs dimension as a gap anyway; the constraint is explicit
+    // intent. The pin is click-aware like any separated pair - this fixture
+    // clicks the exact midpoint of B, so the first candidate still pins.
     ParallelWinFixture f;
     f.setup();
     const float tilt = std::atan(0.0002f);   // ~0.011 deg: past the inner tier

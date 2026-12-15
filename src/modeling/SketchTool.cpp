@@ -5585,6 +5585,7 @@ void SketchTool::handleDimensionTool(glm::vec2 pos) {
         case DimPhase::PickFirst: {
             DimPick hit = hitTestDimEntity(pos);
             if (hit.kind == DimEntityKind::None) return;
+            hit.pos = pos; // click-aware gap anchoring - see DimPick::pos
             m_dimPickA = hit;
             if (hit.kind == DimEntityKind::Line ||
                 hit.kind == DimEntityKind::Circle ||
@@ -5601,19 +5602,20 @@ void SketchTool::handleDimensionTool(glm::vec2 pos) {
         }
         case DimPhase::PickSecondOrPlace: {
             DimPick hit = hitTestDimEntity(pos);
+            hit.pos = pos; // click-aware gap anchoring - see DimPick::pos
             if (hit.kind != DimEntityKind::None) {
                 if (hit.kind == m_dimPickA.kind && hit.id == m_dimPickA.id) {
                     m_dimRejectReason = "Same entity - pick a different one.";
                     return;
                 }
-                PendingDimension pair = resolveDimension(*m_sketch, m_dimPickA, hit);
+                PendingDimension pair =
+                    resolveDimension(*m_sketch, m_dimPickA, hit, m_dimForceAngle);
                 // Onshape-style commit: the pair resolves and the dimension
                 // appears on this same click with an auto-placed label - no
                 // third click to position it. Dragging the committed label
                 // stores an explicit offset instead.
                 if (pair.valid) {
                     m_dimPending = pair;
-                    m_dimLabelPlaced = false;
                     m_dimReady = true;
                     return;
                 }
@@ -5626,9 +5628,14 @@ void SketchTool::handleDimensionTool(glm::vec2 pos) {
                         : "That pair can't be dimensioned.";
                 return;
             }
-            // Empty space: places the tentative single-entity dim (line length).
+            // Empty space confirms the tentative single-entity dim (line
+            // length / circle diameter). It commits with the SAME auto-placed
+            // label as a pair commit - the click is a "yes, place it" gesture,
+            // not a label target, so a stray dead-space click cannot teleport
+            // the label across the sketch. Dragging the committed label
+            // stores an explicit offset instead.
             if (m_dimPending.valid) {
-                m_dimLabelPos = pos; m_dimLabelPlaced = true; m_dimReady = true;
+                m_dimReady = true;
                 return;
             }
             // Lone point + empty space: nothing to measure yet.
@@ -5644,10 +5651,10 @@ void SketchTool::clearDimState() {
     m_dimPickA = DimPick{};
     m_dimPending = PendingDimension{};
     m_dimReady = false;
-    m_dimLabelPlaced = false;
 }
 
-PendingDimension SketchTool::resolveDimension(const Sketch& sk, DimPick a, DimPick b) {
+PendingDimension SketchTool::resolveDimension(const Sketch& sk, DimPick a, DimPick b,
+                                                     bool forceAngle) {
     PendingDimension out;
     auto lineById = [&sk](int id) -> const SketchLine* {
         for (const auto& l : sk.getLines()) if (l.id == id) return &l;
@@ -5805,74 +5812,108 @@ PendingDimension SketchTool::resolveDimension(const Sketch& sk, DimPick a, DimPi
         while (ang >  M_PI) ang -= 2.0 * M_PI;
         while (ang < -M_PI) ang += 2.0 * M_PI;
         double folded = std::min(std::abs(ang), M_PI - std::abs(ang));
-        // Two-tier window (see SketchTool.h). INNER tier only - carriers
-        // parallel to within numerical noise (~0.01 deg): the gap between
-        // them is unambiguous, so dimension it. Pinned to one of the SECOND
-        // line's endpoints measured to the FIRST line (the first pick stays
-        // the reference for both branches). Endpoint choice matters
-        // visually: in chained sketches (rectangles) an endpoint is a shared
-        // corner and its perpendicular foot can land outside the first
-        // segment, hanging the label off to the side over unrelated geometry.
-        // Prefer the endpoint whose foot falls INSIDE the first segment, and
-        // skip endpoints the first line owns (zero-distance pick in disguise).
-        // The distance path also covers pairs the user CONSTRAINED parallel:
-        // the solver's tolerance scales with sketch extent, so at large
-        // coordinates a Parallel-constrained pair can sit above the inner
-        // tier on residual jitter alone. The constraint is explicit intent -
-        // dimension the gap, never the angle (an Angle dim here would fight
-        // the existing Parallel).
-        if (folded <= kDimParallelExactTolRad ||
-            linesConstrainedParallel(sk, a.id, b.id)) {
-            const SketchLine* lb = lineById(b.id);
-            const SketchLine* la = lineById(a.id);
-            if (!lb || !la) return out;
-            // Chained segments (sharing a vertex) that read as parallel to
-            // within numerical noise are collinear polyline continuations -
-            // a "distance between these lines" dim is ill-defined (gap ~0)
-            // and the angle is 0/180 deg. Reject the pair. A slight kink
-            // above the exact tier no longer lands here: it dimensions as
-            // an angle instead of this dead end.
-            if (lb->startPointId == la->startPointId || lb->startPointId == la->endPointId ||
-                lb->endPointId == la->startPointId || lb->endPointId == la->endPointId)
-                return out;
-            glm::vec2 dA = ae - as;
-            float lenA2 = glm::dot(dA, dA); // >0: parallel branch already
-                                            // rejected degenerate lines
-            int bestPt = -1;
-            double bestScore = -1.0;
-            const int candIds[2] = {lb->startPointId, lb->endPointId};
-            const glm::vec2 candPos[2] = {bs, be};
-            for (int i = 0; i < 2; ++i) {
-                if (candIds[i] == la->startPointId || candIds[i] == la->endPointId)
-                    continue;
-                float t = glm::dot(candPos[i] - as, dA) / lenA2;
-                // Score: distance of the foot parameter from the segment
-                // interior - 0 while inside [0,1], grows outside. Lower wins.
-                double outside = (t < 0.0f) ? -t : (t > 1.0f ? t - 1.0f : 0.0);
-                if (bestPt < 0 || outside < bestScore) {
-                    bestPt = i;
-                    bestScore = outside;
-                }
+        // --- contact rule (see SketchTool.h) --------------------------------
+        // An angle dimension needs a corner to draw at. The lines TOUCH when
+        // they share an endpoint id, or when their carriers cross on (or
+        // within 25% of) either segment - the same window dimAngleArcGeometry's
+        // tier-2 vertex uses, so every Angle result below has a real anchored
+        // wedge to render. Lines that never meet within that window get the
+        // gap distance instead: an angle between rails that never touch has
+        // no corner, and "dimension these two lines" reads as the distance
+        // between them.
+        const SketchLine* la = lineById(a.id);
+        const SketchLine* lb = lineById(b.id);
+        if (!la || !lb) return out;
+        bool touching =
+            (lb->startPointId == la->startPointId || lb->startPointId == la->endPointId ||
+             lb->endPointId == la->startPointId || lb->endPointId == la->endPointId);
+        if (!touching) {
+            const float denom = da.x * db.y - da.y * db.x;
+            if (std::fabs(denom) > 1e-9f) {
+                constexpr float kExtFrac = 0.25f; // match the wedge geometry
+                const glm::vec2 r = bs - as;
+                const float tA = (r.x * db.y - r.y * db.x) / denom;
+                const float tB = (r.x * da.y - r.y * da.x) / denom;
+                touching = (tA >= -kExtFrac && tA <= 1.0f + kExtFrac &&
+                            tB >= -kExtFrac && tB <= 1.0f + kExtFrac);
             }
-            if (bestPt < 0) return out; // both endpoints belong to line A
-            double d = perpDist(candPos[bestPt], as, ae);
-            // d≈0 means the lines are collinear (chained polyline segments):
-            // a zero-distance dim is meaningless and destabilises the solver.
-            // The threshold scales with extent like the length guard above:
-            // chains joined by Coincident rather than a shared point id land
-            // here too, and post-solve jitter leaves them a gap of tens of
-            // microns at large coordinates - representation noise, not a
-            // real gap worth dimensioning. The fixed 1e-6 stays as the floor
-            // so small sketches keep today's exact behaviour.
-            if (d >= static_cast<float>(std::max(1e-6, noise)))
-                out = {ConstraintType::DistancePointLine, candIds[bestPt], a.id, d, true};
-        } else {
-            // Not parallel to within numerical noise: the signed angle is
-            // the well-defined measurement even when the carriers nearly
-            // touch parallel (the band up to kDimParallelTolRad) - this is
-            // the auto-switch from near-parallel line dims to arc/degrees.
-            out = {ConstraintType::Angle, a.id, b.id, ang, true};
         }
+
+        if (touching) {
+            // Corner kink: dimension the signed angle. Carriers that read as
+            // parallel within numerical noise AND share contact are a
+            // collinear chain continuation - a "distance between these lines"
+            // dim is ill-defined (gap ~0) and the angle is 0/180 deg. Reject
+            // the pair. A slight kink above the exact tier no longer lands
+            // here: it dimensions as an angle instead of this dead end.
+            if (folded <= kDimParallelExactTolRad ||
+                linesConstrainedParallel(sk, a.id, b.id))
+                return out;
+            out = {ConstraintType::Angle, a.id, b.id, ang, true};
+            return out;
+        }
+
+        // Separated pair. Shift forces the directional angle even here - the
+        // marker then falls back to the wedge geometry's phantom-vertex
+        // tier, the documented cost of asking for an angle between lines
+        // that never meet.
+        if (forceAngle) {
+            out = {ConstraintType::Angle, a.id, b.id, ang, true};
+            return out;
+        }
+
+        // Default: the gap distance. Pinned to one of the SECOND line's
+        // endpoints measured to the FIRST line (the first pick stays the
+        // reference). Endpoint choice matters visually: in chained sketches
+        // (rectangles) an endpoint is a shared corner and its perpendicular
+        // foot can land outside the first segment, hanging the label off to
+        // the side over unrelated geometry. Prefer the endpoint whose foot
+        // falls INSIDE the first segment, and skip endpoints the first line
+        // owns (zero-distance pick in disguise). On score ties the end
+        // nearest the second click wins - at EVERY tilt, parallel pairs
+        // included. A constant gap reads the same everywhere, so for those
+        // the click only decides WHICH end anchors ("measure from below
+        // where my cursor is"); a re-pick landing near the other end stays
+        // dedup-stable through applyPendingDimension's same-carrier match.
+        // No click info (programmatic resolves, tests) keeps the historic
+        // first-candidate pin. The distance path also covers pairs the user
+        // CONSTRAINED parallel: the solver's tolerance scales with sketch
+        // extent, so at large coordinates a Parallel-constrained pair can
+        // sit above the exact tier on residual jitter alone - the constraint
+        // is explicit intent, and the gap stands either way.
+        int bestPt = -1;
+        double bestScore = -1.0;
+        float bestClickD = 0.0f;
+        const int candIds[2] = {lb->startPointId, lb->endPointId};
+        const glm::vec2 candPos[2] = {bs, be};
+        const bool hasClick = (b.pos.x != 0.0f || b.pos.y != 0.0f);
+        for (int i = 0; i < 2; ++i) {
+            if (candIds[i] == la->startPointId || candIds[i] == la->endPointId)
+                continue;
+            float t = glm::dot(candPos[i] - as, da) / glm::dot(da, da);
+            // Score: distance of the foot parameter from the segment
+            // interior - 0 while inside [0,1], grows outside. Lower wins.
+            double outside = (t < 0.0f) ? -t : (t > 1.0f ? t - 1.0f : 0.0);
+            const float clickD = hasClick ? glm::distance(candPos[i], b.pos) : 0.0f;
+            if (bestPt < 0 || outside < bestScore ||
+                (outside == bestScore && clickD < bestClickD)) {
+                bestPt = i;
+                bestScore = outside;
+                bestClickD = clickD;
+            }
+        }
+        if (bestPt < 0) return out; // both endpoints belong to line A
+        double d = perpDist(candPos[bestPt], as, ae);
+        // d≈0 means the lines are collinear (chained polyline segments):
+        // a zero-distance dim is meaningless and destabilises the solver.
+        // The threshold scales with extent like the length guard above:
+        // chains joined by Coincident rather than a shared point id land
+        // here too, and post-solve jitter leaves them a gap of tens of
+        // microns at large coordinates - representation noise, not a
+        // real gap worth dimensioning. The fixed 1e-6 stays as the floor
+        // so small sketches keep today's exact behaviour.
+        if (d >= static_cast<float>(std::max(1e-6, noise)))
+            out = {ConstraintType::DistancePointLine, candIds[bestPt], a.id, d, true};
         return out;
     }
     return out; // circle/arc pairs and circle+point: out of scope

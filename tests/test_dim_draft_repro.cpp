@@ -12,11 +12,12 @@
 //     reproducing the values already stored in the file - including the
 //     point-line dim and both angle sign conventions?
 //
-// It also pins the two-tier near-parallel window: shared-endpoint kinks
-// inside the band (0.5 deg off straight) auto-switch to arc/degrees where
-// they used to be refused, and exactly-collinear carriers still refuse
-// with the collinear toast - the only line+line shape
-// left that commits nothing.
+// It also pins the contact rule: shared-endpoint kinks (0.5 deg off
+// straight) dimension as angles where they used to be refused, separated
+// pairs commit their GAP distance on a plain click (the stored menu angles
+// stay reachable with Shift), and exactly-collinear carriers still refuse
+// with the collinear toast - the only line+line shape left that commits
+// nothing.
 //
 // Clicks go through onMouseDown's real path. Grid snap is OFF here (the
 // draft geometry is non-integer; snapping would move clicks off the lines),
@@ -162,28 +163,46 @@ TEST(DimDraftRepro, DraftAnglePairsProduceRenderableWedges) {
 }
 
 // The user's reported gesture: Dimension tool, click two lines, commit on the
-// second click. L15+L18 is the pair the file already carries as a menu angle
-// constraint (K5, -2.69636 rad) - the tool must resolve the same value.
+// second click. L15+L18 are SEPARATED carriers (different profiles; their
+// carriers cross far outside both segments), so the contact rule commits the
+// GAP - 21.607 mm pinned at p16, whose foot lands inside L15 (t ~ 0.99)
+// while p1's lands well outside. The file's stored menu-angle constraint
+// (K5, -2.69636 rad) stays reachable: Shift on the second click forces the
+// directional reading (second phase below).
 TEST(DimDraftRepro, TwoLinePickCommitsOnSecondClick) {
     DraftFixture f;
     f.tool.onMouseDown(DraftCoords::mid(15), false);
     EXPECT_FALSE(f.tool.dimReadyToCommit());
     f.tool.onMouseDown(DraftCoords::mid(18), false);
     EXPECT_TRUE(f.tool.dimReadyToCommit())
-        << "two non-parallel lines must commit on the second click";
-    EXPECT_FALSE(f.tool.dimLabelPlaced());
+        << "two separated lines must commit a gap on the second click";
     const materializr::PendingDimension& pd = f.tool.getPendingDimension();
     ASSERT_TRUE(pd.valid);
-    EXPECT_EQ(pd.type, materializr::ConstraintType::Angle);
+    EXPECT_EQ(pd.type, materializr::ConstraintType::DistancePointLine);
+    EXPECT_EQ(pd.entityA, f.p[16]); // pinned end of L18
+    EXPECT_EQ(pd.entityB, f.l[15]); // first pick stays the reference
+    EXPECT_NEAR(pd.measured, 21.607, 5e-3);
+
+    // Shift phase: same picks, forceAngle -> the stored K5 angle.
+    f.tool.clearDimState();
+    f.tool.setDimForceAngle(true);
+    f.tool.onMouseDown(DraftCoords::mid(15), false);
+    f.tool.onMouseDown(DraftCoords::mid(18), false);
+    EXPECT_TRUE(f.tool.dimReadyToCommit());
+    const materializr::PendingDimension& pd2 = f.tool.getPendingDimension();
+    ASSERT_TRUE(pd2.valid);
+    EXPECT_EQ(pd2.type, materializr::ConstraintType::Angle);
     // Signed angle L15->L18 with the file's serialized directions; stored K5
     // is -2.69636 rad. 5e-3 covers float rounding on both sides.
-    EXPECT_NEAR(pd.measured, -2.69636, 5e-3);
+    EXPECT_NEAR(pd2.measured, -2.69636, 5e-3);
 }
 
 // The sign convention, pinned against the file's second angle: L7+L11 run
-// near-opposite in direction (stored K4 = +3.08686 rad ~ +176.9 deg). The
-// tool must reproduce the POSITIVE directional value - a folded/absolute
-// reading would fail here.
+// near-opposite in direction (stored K4 = +3.08686 rad ~ +176.9 deg). They
+// are SEPARATED carriers, so a plain click commits their gap first - 10.789
+// mm pinned at p8, whose foot lands inside L7 while p10's lands just
+// outside - and Shift then forces the directional ANGLE, which must
+// reproduce the POSITIVE value: a folded/absolute reading would fail here.
 TEST(DimDraftRepro, AngleSignMatchesStoredDirectionalValue) {
     DraftFixture f;
     f.tool.onMouseDown(DraftCoords::mid(7), false);
@@ -191,8 +210,19 @@ TEST(DimDraftRepro, AngleSignMatchesStoredDirectionalValue) {
     EXPECT_TRUE(f.tool.dimReadyToCommit());
     const materializr::PendingDimension& pd = f.tool.getPendingDimension();
     ASSERT_TRUE(pd.valid);
-    EXPECT_EQ(pd.type, materializr::ConstraintType::Angle);
-    EXPECT_NEAR(pd.measured, 3.08686, 1e-3);
+    EXPECT_EQ(pd.type, materializr::ConstraintType::DistancePointLine);
+    EXPECT_EQ(pd.entityA, f.p[8]);  // pinned end of L11
+    EXPECT_NEAR(pd.measured, 10.789, 5e-3);
+
+    f.tool.clearDimState();
+    f.tool.setDimForceAngle(true);
+    f.tool.onMouseDown(DraftCoords::mid(7), false);
+    f.tool.onMouseDown(DraftCoords::mid(11), false);
+    EXPECT_TRUE(f.tool.dimReadyToCommit());
+    const materializr::PendingDimension& pd2 = f.tool.getPendingDimension();
+    ASSERT_TRUE(pd2.valid);
+    EXPECT_EQ(pd2.type, materializr::ConstraintType::Angle);
+    EXPECT_NEAR(pd2.measured, 3.08686, 1e-3);
 }
 
 // The draft's one committed tool dim (K2): perpendicular distance from point
@@ -211,11 +241,12 @@ TEST(DimDraftRepro, PointLinePickMatchesStoredDim) {
     EXPECT_NEAR(pd.measured, 14.6016, 0.01);
 }
 
-// The near-parallel window after the auto-switch change: a shared-endpoint
-// kink 0.5 deg off straight now DIMS as an angle (it used to be the dead-end
-// refusal), 5 deg dims as an angle as always, and exactly-collinear carriers
-// that share no vertex still refuse with the explanatory toast.
-TEST(DimDraftRepro, NearParallelWindowDimsAsAngleExceptExactCollinear) {
+// The contact rule on shared corners: a kink 0.5 deg off straight DIMS as an
+// angle (it used to be the dead-end refusal), 5 deg dims as an angle as
+// always, and exactly-collinear carriers that share no vertex still refuse
+// with the explanatory toast (separated + parallel-within-noise -> zero gap
+// below the noise floor).
+TEST(DimDraftRepro, TouchingKinksDimensionAsAngle_ExactCollinearStillRefused) {
     auto build = [](double degB, Sketch& sk, int& la, int& lb) {
         const int pc = sk.addPoint({0.0f, 0.0f});      // shared corner
         const int pa = sk.addPoint({60.0f, 0.0f});
@@ -223,9 +254,8 @@ TEST(DimDraftRepro, NearParallelWindowDimsAsAngleExceptExactCollinear) {
         la = sk.addLine(pc, pa);
         lb = sk.addLine(pc, pb);
     };
-    // 0.5 deg apart, shared endpoint -> inside the near-parallel band but
-    // above the exact tier: the kink dimensions as an angle instead of
-    // being refused.
+    // 0.5 deg apart, shared endpoint -> TOUCHING, kink above the exact
+    // tier: the corner dimensions as an angle instead of being refused.
     {
         Sketch sk; SketchSolver solver; SketchTool tool;
         int la = -1, lb = -1;
@@ -243,8 +273,7 @@ TEST(DimDraftRepro, NearParallelWindowDimsAsAngleExceptExactCollinear) {
         EXPECT_EQ(pd.type, materializr::ConstraintType::Angle);
         EXPECT_NEAR(pd.measured, 0.5 * 3.14159265358979323846 / 180.0, 1e-3);
     }
-    // 5 deg apart, shared endpoint -> valid angle (well above the 1 deg
-    // window): unchanged by the two-tier split.
+    // 5 deg apart, shared endpoint -> valid angle: unchanged.
     {
         Sketch sk; SketchSolver solver; SketchTool tool;
         int la = -1, lb = -1;
@@ -262,8 +291,8 @@ TEST(DimDraftRepro, NearParallelWindowDimsAsAngleExceptExactCollinear) {
         EXPECT_EQ(pd.type, materializr::ConstraintType::Angle);
         EXPECT_NEAR(pd.measured, 5.0 * 3.14159265358979323846 / 180.0, 1e-3);
     }
-    // Exactly-collinear carriers sharing no vertex: gap ~0, angle 0 - the
-    // one surviving refusal, still explained by the toast.
+    // Exactly-collinear carriers sharing no vertex: separated + parallel
+    // within noise -> zero gap below the floor, refused with the toast.
     {
         Sketch sk; SketchSolver solver; SketchTool tool;
         const int p0 = sk.addPoint({0.0f, 0.0f});

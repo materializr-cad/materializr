@@ -3214,8 +3214,8 @@ void Application::renderViewport() {
                 // `leaderFrom` overrides where a placed label's leader starts
                 // (default: the anchor). DistancePointLine passes its dim
                 // line's midpoint - the offset math must stay anchored on
-                // dimensionAutoAnchor (what applyPendingDimension stored
-                // against), but a leader drawn from that anchor points at the
+                // dimensionAutoAnchor (what the drag path stores against),
+                // but a leader drawn from that anchor points at the
                 // constraint's pinned corner, not the dimension line.
                 auto placeLabel = [&](glm::vec2 anchor, glm::vec2 autoOff,
                                       const char* text, const Constraint& c,
@@ -7272,6 +7272,10 @@ void Application::renderViewport() {
                         // A click that landed while the ##DimEdit popup was up
                         // belongs to the popup (dismiss) - never a fresh pick.
                         if (!m_dimPopupSwallowClick) {
+                            // Shift held at the press forces the angle dim on a
+                            // separated line pair whose default is now the gap
+                            // distance (see SketchTool's contact rule).
+                            m_sketchTool->setDimForceAngle(ImGui::GetIO().KeyShift);
                             m_sketchTool->onMouseDown(sketchCoord, false);
                             if (m_sketchTool->dimReadyToCommit())
                                 applyPendingDimension();

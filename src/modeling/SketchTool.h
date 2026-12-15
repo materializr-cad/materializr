@@ -20,7 +20,14 @@ namespace materializr {
 enum class SketchToolMode { None, Select, Line, Circle, Rectangle, Arc, Spline, Polygon, Trim, Text, Svg, Mirror, Dimension, Airfoil, Offset, Point, Fill, Reference, Corner };
 
 enum class DimEntityKind { None, Point, Line, Circle, Arc };
-struct DimPick { DimEntityKind kind = DimEntityKind::None; int id = -1; };
+// pos = where on the entity the user clicked (sketch mm), stamped by
+// handleDimensionTool. On score ties the resolver anchors the gap at the
+// end nearest the second click - "measure from below where my cursor is",
+// not from a fixed rule - parallel pairs included: a constant gap reads the
+// same everywhere, so the click only decides WHICH end anchors. Zero = no
+// click info (tests, the tentative single-entity path): selection falls
+// back to its historic deterministic order.
+struct DimPick { DimEntityKind kind = DimEntityKind::None; int id = -1; glm::vec2 pos{0.0f, 0.0f}; };
 
 // A pick set resolved into the constraint it would create. measured is the
 // current geometry value: mm for distances, RADIUS in mm for Radius (UI
@@ -32,25 +39,41 @@ struct PendingDimension {
     bool valid = false;
 };
 
-// Two-tier line-line dimension window, in radians. OUTER tier
-// kDimParallelTolRad (1 degree): pairs whose carriers read as parallel or
-// anti-parallel at all - beyond it the tool always dimensions the signed
-// angle. INNER tier kDimParallelExactTolRad (0.01 degree): carriers that
-// are parallel within numerical noise (float coordinate jitter, solver
-// residual on constrained parallels). Only inside the inner tier is the
-// perpendicular gap unambiguous, so only there does the tool dimension a
-// DistancePointLine instead of an angle. Between the tiers the carriers
-// visibly converge: the "gap" varies along their length and depends on
-// which endpoint measures it, while the signed angle stays exact - so a
-// near-parallel pick auto-switches to arc/degrees instead of a distance
-// (or, for shared-endpoint kinks, the old dead-end refusal).
-// Single source of truth also used by Application::applyPendingDimension's
-// mirrored-DistancePointLine dedup (which must not treat two genuinely
-// angled lines as the same gap just because their picked point/line ids
-// happen to cross-reference each other's endpoints - see
-// SketchTool::linesParallelWithinDimTol, which asks the OUTER-tier
-// question). Written as literals rather than via M_PI/180 so this header
-// doesn't need to pull in <cmath> or the M_PI portability guard every
+// Line-pair dimension semantics - the CONTACT rule.
+//
+// Two picked lines that TOUCH - they share an endpoint id, or their carriers
+// cross on (or within 25% of) either segment, the same window
+// dimAngleArcGeometry's tier-2 vertex uses so every Angle result has a real
+// anchored wedge to draw - dimension the signed ANGLE at that corner.
+// Touching AND parallel within numerical noise is a collinear chain
+// continuation, not a corner: refused with the explanatory toast instead of
+// a zero-width wedge.
+//
+// Two picked lines that never meet get the GAP DISTANCE (DistancePointLine):
+// an angle between rails that never touch has no corner to anchor a marker
+// to, and "dimension these two lines" reads as the distance between them.
+// The gap pins one endpoint of the SECOND line against the first. Where it
+// pins is click-aware at every tilt: on score ties DimPick.pos breaks
+// toward the end nearest the second click, so the number anchors from under
+// the cursor ("from below where my marker is", not from the far right).
+// Parallel-within-noise pairs have a constant gap - the click only decides
+// WHICH end anchors there - and a re-pick landing near the other end stays
+// dedup-stable through applyPendingDimension's same-carrier match, which
+// replaces the dimension in place instead of stacking a duplicate.
+//
+// Shift held on the second click (setDimForceAngle) forces the ANGLE for a
+// separated pair - the toggle for when the directional value is wanted
+// anyway; the wedge then renders through dimAngleArcGeometry's phantom-
+// vertex fallback tier. Re-picking the same pair replaces the existing
+// dimension in place (the Angle <-> DistancePointLine cross-type match in
+// applyPendingDimension).
+//
+// kDimParallelExactTolRad (0.01 deg) separates "drawn parallel" from
+// "kinked": it gates the collinear-chain refusal on touching pairs.
+// kDimParallelTolRad (1 deg) lives solely in linesParallelWithinDimTol
+// (the mirrored-DistancePointLine dedup - see its comment for why that gate
+// stays parallel-only). Written as literals rather than via M_PI/180 so this
+// header doesn't need to pull in <cmath> or the M_PI portability guard every
 // other file including it uses.
 constexpr double kDimParallelTolRad = 0.017453292519943295; // 1.0 deg
 constexpr double kDimParallelExactTolRad = 0.00017453292519943295; // 0.01 deg
@@ -701,8 +724,6 @@ public:
     DimPhase getDimPhase() const { return m_dimPhase; }
     DimPick getDimPickA() const { return m_dimPickA; }
     const PendingDimension& getPendingDimension() const { return m_dimPending; }
-    glm::vec2 getDimLabelPos() const { return m_dimLabelPos; } // valid when dimLabelPlaced()
-    bool dimLabelPlaced() const { return m_dimLabelPlaced; }   // false = auto-place (zero offset)
     bool dimReadyToCommit() const { return m_dimReady; }       // app commits + calls clearDimState()
     void clearDimState();                                       // back to PickFirst, pending invalidated
     // One-shot reason the last Dimension click was refused, or nullptr. The
@@ -714,15 +735,30 @@ public:
         m_dimRejectReason = nullptr;
         return r;
     }
+    // Shift-held flag for the Dimension tool's second click: forces the
+    // angle dimension on a separated line pair whose default is now the gap
+    // distance. The app sets it each press from ImGui KeyShift; tests set
+    // it directly. Defaults false; only read while resolving a line-line
+    // pair, so leaving it set between presses is harmless.
+    void setDimForceAngle(bool v) { m_dimForceAngle = v; }
     DimPick dimHitTest(glm::vec2 pos) const { return hitTestDimEntity(pos); } // hover highlight for the viewport
-    static PendingDimension resolveDimension(const Sketch& sk, DimPick a, DimPick b);
+    // forceAngle: Shift held on the second click - dimensions a separated
+    // line pair as an Angle even though the separated-pair default is now
+    // the gap distance (see the contact-rule comment above the tier
+    // constants). Touching pairs are unaffected: they dimension the angle
+    // anyway.
+    static PendingDimension resolveDimension(const Sketch& sk, DimPick a, DimPick b,
+                                             bool forceAngle = false);
     // True when the two lines' directions are parallel or anti-parallel
-    // within kDimParallelTolRad - the same test resolveDimension's line-line
-    // branch uses to decide DistancePointLine vs Angle. Exposed standalone
-    // so callers outside resolveDimension (the mirrored-DistancePointLine
-    // dedup in Application::applyPendingDimension) can gate on the same
-    // definition of "parallel enough" instead of re-deriving it. False for
-    // a missing line id or a degenerate (zero-length) line.
+    // within kDimParallelTolRad. Exposed standalone so callers outside
+    // resolveDimension (the mirrored-DistancePointLine dedup in
+    // Application::applyPendingDimension) can gate on the same definition
+    // of "parallel enough" instead of re-deriving it. resolveDimension no
+    // longer consults this for type selection - the contact rule decides
+    // Angle vs gap distance - but the dedup still needs it: endpoint
+    // cross-membership alone must not treat two genuinely angled lines as
+    // the same gap. False for a missing line id or a degenerate
+    // (zero-length) line.
     static bool linesParallelWithinDimTol(const Sketch& sk, int lineIdA, int lineIdB);
 
     // True when the pair is parallel BY CONSTRAINT rather than by drawn
@@ -1012,10 +1048,9 @@ private:
     // --- Dimension tool state ---
     DimPhase m_dimPhase = DimPhase::PickFirst;
     DimPick m_dimPickA;
+    bool m_dimForceAngle = false; // Shift at the second click -> angle on separated pairs
     PendingDimension m_dimPending;
-    glm::vec2 m_dimLabelPos{0.0f};
     bool m_dimReady = false;
-    bool m_dimLabelPlaced = false; // false = commit with auto-placed label
     // Static string literal (never owns storage) - see consumeDimRejection.
     const char* m_dimRejectReason = nullptr;
     DimPick hitTestDimEntity(glm::vec2 pos) const;
