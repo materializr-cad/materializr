@@ -749,6 +749,7 @@ void Application::renderViewport() {
                     pass.render(*m_pluginContext, view, proj);
             }
         }
+        if (m_picker) m_picker->setClipPlane(false);
         // Section view: feed the clip plane to the body shader and refresh
         // the intersection-curve overlay when geometry or the plane changed.
         if (m_sectionEnabled && m_sectionView) {
@@ -758,6 +759,10 @@ void Application::renderViewport() {
             glm::vec3 p(o.X() + n.X() * m_sectionOffset,
                         o.Y() + n.Y() * m_sectionOffset,
                         o.Z() + n.Z() * m_sectionOffset);
+            // Picking sees the same cut: what is clipped away is not drawn,
+            // so it must neither be hit nor block what shows behind it.
+            if (m_picker)
+                m_picker->setClipPlane(true, p, glm::vec3(n.X(), n.Y(), n.Z()));
             m_shapeRenderer->setSectionPlane(true, p,
                                              glm::vec3(n.X(), n.Y(), n.Z()));
             m_edgeRenderer->setSectionPlane(true, p,

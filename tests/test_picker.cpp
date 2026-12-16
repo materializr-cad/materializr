@@ -388,3 +388,40 @@ TEST(Picker, EdgeFallbackRadiusIsPartOfTheCacheKey) {
     EXPECT_TRUE(picker.pick(x, y, kW, kH, cam, doc, 8.0f).edgeOnlyHit);
     EXPECT_FALSE(picker.pick(x, y, kW, kH, cam, doc, 0.0f).edgeOnlyHit);
 }
+
+TEST(Picker, SectionViewClipHidesWhatTheRendererDoesNotDraw) {
+    // Section view discards everything where dot(p - point, normal) > 0. A
+    // click must land on what is still drawn: the cut-away near wall neither
+    // takes the hit nor blocks the interior behind it.
+    TopoDS_Shape box = BRepPrimAPI_MakeBox(100.0, 60.0, 40.0).Shape();
+    meshLikeRendererLow(box);
+    Document doc;
+    const int id = doc.addBody(box, "block");
+    Camera cam = framing(box);
+    const glm::vec3 centre(50.0f, 30.0f, 20.0f);
+    const glm::vec3 toCam = glm::normalize(cam.getPosition() - cam.getTarget());
+
+    Picker picker;
+    PickResult open = picker.pick(kW * 0.5f, kH * 0.5f, kW, kH, cam, doc);
+    ASSERT_TRUE(open.hit);
+    EXPECT_GT(glm::dot(open.hitPoint - centre, toCam), 0.0f); // near side
+
+    // Cut through the middle, camera side removed: the click reaches the far
+    // wall seen from inside, and the cache does not answer with the old hit.
+    picker.setClipPlane(true, centre, toCam);
+    PickResult cut = picker.pick(kW * 0.5f, kH * 0.5f, kW, kH, cam, doc);
+    ASSERT_TRUE(cut.hit);
+    EXPECT_FALSE(picker.lastPickWasCached());
+    EXPECT_EQ(cut.bodyId, id);
+    EXPECT_GT(cut.distance, open.distance);
+    EXPECT_LE(glm::dot(cut.hitPoint - centre, toCam), 1e-2f);
+
+    // Plane beyond the whole body: nothing is drawn, nothing is pickable.
+    picker.setClipPlane(true, centre - toCam * 500.0f, toCam);
+    EXPECT_FALSE(picker.pick(kW * 0.5f, kH * 0.5f, kW, kH, cam, doc).hit);
+
+    picker.setClipPlane(false);
+    PickResult back = picker.pick(kW * 0.5f, kH * 0.5f, kW, kH, cam, doc);
+    ASSERT_TRUE(back.hit);
+    EXPECT_NEAR(back.distance, open.distance, 1e-3f);
+}

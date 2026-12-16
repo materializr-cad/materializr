@@ -231,7 +231,7 @@ int Picker::findNearestFace(const glm::vec3& origin, const glm::vec3& dir,
 
             float t = 0.0f;
             if (rayTriangleIntersect(origin, dir, v0, v1, v2, t)) {
-                if (t < bestDist) {
+                if (t < bestDist && !clipped(origin + dir * t)) {
                     bestDist = t;
                     hitPt = origin + dir * t;
                     hitFace = face;
@@ -288,7 +288,8 @@ int Picker::pickMeshBody(const glm::vec3& origin, const glm::vec3& dir,
     float best = std::numeric_limits<float>::max();
     for (const MeshTri& mt : it->second.tris) {
         float t;
-        if (rayTriangleIntersect(origin, dir, mt.v[0], mt.v[1], mt.v[2], t) && t < best) {
+        if (rayTriangleIntersect(origin, dir, mt.v[0], mt.v[1], mt.v[2], t) && t < best &&
+            !clipped(origin + dir * t)) {
             best = t;
             hitFaceIdx = mt.faceIdx;
             hitFace = mt.face;
@@ -396,6 +397,7 @@ void Picker::findNearestEdge(const TopoDS_Shape& shape, const glm::vec3& hitPt,
 
             // Skip edge segments hidden behind the picked face's plane.
             glm::vec3 wp = w1 + t * (w2 - w1);
+            if (clipped(wp)) continue;   // section view: that part is not drawn
             if (havePlaneCheck &&
                 glm::dot(wp - hitPt, planeN) < -planeTol) continue;
 
@@ -521,6 +523,7 @@ void Picker::gatherInputs(PickInputs& out, float sx, float sy, float vpW, float 
 {
     out.sx = sx; out.sy = sy; out.vpW = vpW; out.vpH = vpH;
     out.edgeFallbackPx = edgeFallbackPx;
+    out.clipOn = m_clipOn; out.clipPoint = m_clipPoint; out.clipNormal = m_clipNormal;
     out.view = camera.getViewMatrix();
     out.proj = camera.getProjectionMatrix();
     out.bodies.clear();
@@ -552,6 +555,9 @@ void Picker::gatherInputs(PickInputs& out, float sx, float sy, float vpW, float 
 
 bool Picker::sameInputs(const PickInputs& a, const PickInputs& b)
 {
+    if (a.clipOn != b.clipOn ||
+        (a.clipOn && (a.clipPoint != b.clipPoint || a.clipNormal != b.clipNormal)))
+        return false;
     if (a.sx != b.sx || a.sy != b.sy || a.vpW != b.vpW || a.vpH != b.vpH) return false;
     if (a.edgeFallbackPx != b.edgeFallbackPx) return false;
     if (a.view != b.view || a.proj != b.proj) return false;
