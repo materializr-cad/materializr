@@ -1,6 +1,9 @@
 #pragma once
 #include <glm/glm.hpp>
 #include <vector>
+#include <algorithm>
+#include <cmath>
+#include <cfloat>
 
 namespace materializr {
 
@@ -110,6 +113,98 @@ inline void dimLabelOffset(double wantX, double wantY,
     outX = wantX - anchorX;
     outY = wantY - anchorY;
     if (outX == 0.0 && outY == 0.0) outX = 1e-4;
+}
+
+// Angle-dimension wedge geometry (#243). The committed render pass and the
+// placement preview both need to answer "where is the angle marker?" - the
+// vertex, the sweep and the radius of the yellow arc drawn between two
+// constrained lines. Keeping that math here, next to the other dimension
+// helpers, means the arc, the auto label and the leader can never disagree
+// about where the angle is - and it is unit-testable headless.
+struct DimAngleArc {
+    // Default-initialised: dimAngleArcGeometry() writes `vertex` before its
+    // degenerate-leg check, so a false return must not leave the remaining
+    // fields indeterminate for any caller that reads them anyway.
+    glm::vec2 vertex = glm::vec2(0.0f);  // midpoint of the closest endpoint pair
+                                         // (lines may be only loose-coincident,
+                                         // a few microns apart)
+    glm::vec2 dirA   = glm::vec2(0.0f);  // unit vector from the vertex toward line A's far end
+    glm::vec2 dirB   = glm::vec2(0.0f);  // unit vector from the vertex toward line B's far end
+    float arcR = 0.0f;                   // wedge radius: min(lenA,lenB)/4 clamped to [2, 20] mm
+    float angA = 0.0f;                   // direction of dirA, radians
+    float diff = 0.0f;                   // signed sweep angA -> angB wrapped to (-pi, pi]:
+                                         // always spans the SHORTER wedge the user reads as
+                                         // "the angle"
+};
+
+// Fills `out` from the two lines' endpoint positions. Returns false when a
+// line degenerates at the meeting point (no direction can be formed); the
+// render pass skips the marker in that case.
+inline bool dimAngleArcGeometry(glm::vec2 aS, glm::vec2 aE,
+                                glm::vec2 bS, glm::vec2 bE,
+                                DimAngleArc& out) {
+    // Vertex = the closest pair of endpoints between the two lines. Average
+    // them so the arc is anchored even when the lines don't quite touch
+    // (Coincident-loose).
+    const glm::vec2 aEnds[2] = { aS, aE };
+    const glm::vec2 bEnds[2] = { bS, bE };
+    int ai = 0, bi = 0;
+    float minD = FLT_MAX;
+    for (int i = 0; i < 2; ++i)
+        for (int j = 0; j < 2; ++j) {
+            float d = glm::length(aEnds[i] - bEnds[j]);
+            if (d < minD) { minD = d; ai = i; bi = j; }
+        }
+    out.vertex = 0.5f * (aEnds[ai] + bEnds[bi]);
+    glm::vec2 dirA = aEnds[1 - ai] - out.vertex;
+    glm::vec2 dirB = bEnds[1 - bi] - out.vertex;
+    float lenA = glm::length(dirA), lenB = glm::length(dirB);
+    if (lenA < 1e-4f || lenB < 1e-4f) return false;
+    // Arc radius scales with the shorter line so the arc stays inside the
+    // visible angle. Clamped so it never shrinks below 2mm (illegible) or
+    // balloons past 20mm (covers neighbouring geometry).
+    out.dirA = dirA / lenA;
+    out.dirB = dirB / lenB;
+    float arcR = std::min(lenA, lenB) * 0.25f;
+    out.arcR = std::clamp(arcR, 2.0f, 20.0f);
+    out.angA = std::atan2(out.dirA.y, out.dirA.x);
+    float angB = std::atan2(out.dirB.y, out.dirB.x);
+    // Pick the SHORTER arc between dirA and dirB so the label sits in the
+    // same wedge the user sees as "the angle". Signed delta wrapped to
+    // (-pi, pi]. Local pi literals rather than M_PI: headers here avoid the
+    // _USE_MATH_DEFINES portability guard (see the note in SketchTool.h).
+    float d = angB - out.angA;
+    constexpr float kPi = 3.14159265358979323846f;
+    constexpr float kTwoPi = 6.28318530717958647692f;
+    while (d >  kPi) d -= kTwoPi;
+    while (d < -kPi) d += kTwoPi;
+    out.diff = d;
+    return true;
+}
+
+// Point ON the drawn arc at sweep parameter t in [0, 1] (t = 0 lands on
+// dirA, t = 1 on dirB).
+inline glm::vec2 dimAngleArcPoint(const DimAngleArc& g, float t) {
+    float a = g.angA + g.diff * t;
+    return g.vertex + glm::vec2(std::cos(a), std::sin(a)) * g.arcR;
+}
+
+// Where a placed angle label's leader must start (#243): the arc midpoint,
+// a point ON the yellow marker along its bisector. The label's stored
+// offset stays relative to dimensionAutoAnchor's Angle anchor (the mean of
+// the four endpoints) - changing THAT would drift every saved placement -
+// but the leader used to start there too, and the mean is a phantom point
+// floating between the lines: leaders stopped short of the arc or pointed
+// away from it entirely. Same pattern as DistancePointLine's leaderFrom.
+inline glm::vec2 dimAngleLeaderTarget(const DimAngleArc& g) {
+    return dimAngleArcPoint(g, 0.5f);
+}
+
+// Auto label position: just outside the arc midpoint, along the bisector.
+inline glm::vec2 dimAngleAutoLabelPos(const DimAngleArc& g) {
+    const glm::vec2 mid = dimAngleArcPoint(g, 0.5f);
+    const glm::vec2 bis = (mid - g.vertex) / g.arcR;   // unit; arcR >= 2 always
+    return mid + bis * 2.5f;
 }
 
 } // namespace materializr
