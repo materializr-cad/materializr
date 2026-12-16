@@ -181,7 +181,10 @@ void SketchTool::onMouseDown(glm::vec2 pos, bool addToSel) {
 
     switch (m_mode) {
         case SketchToolMode::Select:
-            handleSelectTool(snapped);
+            // Raw cursor, like Offset: the app pre-picks the raw position, and
+            // grid-rounding a click can move it off a diagonal curve past the
+            // pick tolerance.
+            handleSelectTool(pos);
             break;
         case SketchToolMode::Line:
             handleLineTool(snapped);
@@ -2575,10 +2578,31 @@ void SketchTool::selectAll() {
     for (const auto& sp : m_sketch->getSplines()) m_selectedSplines.insert(sp.id);
 }
 
+int SketchTool::pickSpline(glm::vec2 pos, float tol) const {
+    if (!m_sketch) return -1;
+    int best = -1;
+    float bestD = 0.0f;
+    for (const auto& sp : m_sketch->getSplines()) {
+        const std::vector<glm::vec2> pts = m_sketch->sampleSpline2D(sp, 12);
+        for (size_t i = 0; i + 1 < pts.size(); ++i) {
+            glm::vec2 ab = pts[i + 1] - pts[i];
+            float len2 = glm::dot(ab, ab);
+            float t = len2 < 1e-12f ? 0.0f
+                                    : glm::clamp(glm::dot(pos - pts[i], ab) / len2, 0.0f, 1.0f);
+            float d = glm::distance(pts[i] + ab * t, pos);
+            if (d < tol && (best < 0 || d < bestD)) {
+                best = sp.id;
+                bestD = d;
+            }
+        }
+    }
+    return best;
+}
+
 void SketchTool::handleSelectTool(glm::vec2 pos) {
     if (!m_sketch) return;
 
-    // Hit-test priority: point first, then line, then circle/arc perimeter.
+    // Hit-test priority: point first, then line, then circle/arc/spline.
     // Points and line segments are usually the user's intended target; the
     // curve perimeters back them up when the click doesn't land on either.
     int nearPt = findCoincidentPoint(pos, -1);
@@ -2587,7 +2611,7 @@ void SketchTool::handleSelectTool(glm::vec2 pos) {
     int nearCircle = -1;
     int nearArc = -1;
     int nearSpline = -1;
-    const float tol = pickTol(0.5f, 0.5f) * snapScale(); // sketch units (wider on touch)
+    const float tol = selectTolerance(); // sketch units (wider on touch)
     if (nearPt < 0) {
         // Line segments. Lines drawn on top of one another sit at the same
         // distance from the click, so the nearest one is a coin toss that always
@@ -2657,25 +2681,9 @@ void SketchTool::handleSelectTool(glm::vec2 pos) {
                     bestArcD = d;
                 }
             }
-            // Splines: distance to the sampled curve (same sampling the trim and
-            // region code use). Without this a spline could only be box-selected.
-            if (nearArc < 0) {
-                float bestSplineD = 0.0f;
-                for (const auto& sp : m_sketch->getSplines()) {
-                    const std::vector<glm::vec2> samp = m_sketch->sampleSpline2D(sp, 24);
-                    for (size_t i = 0; i + 1 < samp.size(); ++i) {
-                        const glm::vec2 ab = samp[i + 1] - samp[i];
-                        const float len2 = glm::dot(ab, ab);
-                        const float t = len2 < 1e-12f ? 0.0f
-                            : glm::clamp(glm::dot(pos - samp[i], ab) / len2, 0.0f, 1.0f);
-                        const float d = glm::distance(samp[i] + ab * t, pos);
-                        if (d < tol && (nearSpline < 0 || d < bestSplineD)) {
-                            nearSpline = sp.id;
-                            bestSplineD = d;
-                        }
-                    }
-                }
-            }
+            // Splines only when no arc landed - arcs win the curve tier.
+            if (nearArc < 0)
+                nearSpline = pickSpline(pos, tol);
         }
     }
 
