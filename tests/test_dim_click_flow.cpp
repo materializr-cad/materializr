@@ -3,10 +3,11 @@
 // Upstream took THREE clicks for a pair dimension: PickFirst ->
 // PickSecondOrPlace -> PlaceLabel (a third click just positioned the label).
 // The fork removed the placement phase: the pair resolves and commits on the
-// second click, and a single-entity dim confirms on an empty-space click -
-// both store a zero label offset, the renderer's "auto-placed" sentinel
-// (label hugs the geometry, no leader, keeps tracking edits). Dragging the
-// committed label stores a real offset instead.
+// second click with m_dimLabelPlaced=false, so the app stores a zero label
+// offset - the renderer's "auto-placed" sentinel (label hugs the geometry,
+// no leader, keeps tracking edits). A single-entity dim commits when the
+// user confirms - an empty-space click or a re-click of the picked line -
+// and that path places the label AT the click point.
 //
 // Clicks go through onMouseDown's real path: grid snap ON at 1 mm so integer
 // clicks survive snapping untouched, inferences OFF so nothing pulls a click
@@ -65,8 +66,8 @@ struct DimFlowFixture {
 } // namespace
 
 // The core contract: clicking the second entity commits the pair dimension on
-// that same click - no third placement click; the label auto-places (zero
-// offset = renderer sentinel).
+// that same click - no third placement click, and the label is NOT marked
+// placed (zero offset = renderer auto-placement).
 TEST(DimClickFlow, PairCommitsOnSecondClick) {
     DimFlowFixture f;
     f.tool.onMouseDown({30.0f, 0.0f}, false);   // line A
@@ -75,51 +76,80 @@ TEST(DimClickFlow, PairCommitsOnSecondClick) {
     f.tool.onMouseDown({0.0f, 60.0f}, false);   // line B -> commit
     EXPECT_TRUE(f.tool.dimReadyToCommit())
         << "pair dim must be ready to commit after the SECOND click";
+    EXPECT_FALSE(f.tool.dimLabelPlaced())
+        << "auto-committed label must carry the unplaced (zero-offset) flag";
     const materializr::PendingDimension& pd = f.tool.getPendingDimension();
     ASSERT_TRUE(pd.valid);
     EXPECT_EQ(pd.type, materializr::ConstraintType::Angle);
     EXPECT_NEAR(pd.measured, 1.5707963267948966, 1e-6); // +90 deg, A first
 }
 
-// Single-entity dims keep the two-click shape: entity, then empty space to
-// confirm. The confirm commits with the AUTO-placed label like a pair - the
-// click point is not a label target, so a stray dead-space click cannot
-// teleport the label across the sketch.
-TEST(DimClickFlow, SingleEntityCommitsOnEmptySpaceClickWithAutoLabel) {
+// Single-entity dims keep the old two-click shape: entity, then empty space
+// to place the label. That path MUST mark the label placed so the stored
+// offset is a real one, not the auto sentinel.
+TEST(DimClickFlow, SingleEntityPlacesLabelOnEmptySpaceClick) {
     DimFlowFixture f;
     f.tool.onMouseDown({30.0f, 0.0f}, false);    // line A (tentative length)
     EXPECT_FALSE(f.tool.dimReadyToCommit());
-    f.tool.onMouseDown({200.0f, 200.0f}, false); // empty space -> confirm
+    f.tool.onMouseDown({200.0f, 200.0f}, false); // empty space -> place
     EXPECT_TRUE(f.tool.dimReadyToCommit());
+    EXPECT_TRUE(f.tool.dimLabelPlaced())
+        << "an explicitly placed label must not fall back to auto placement";
+    const glm::vec2 pos = f.tool.getDimLabelPos();
+    EXPECT_FLOAT_EQ(pos.x, 200.0f);
+    EXPECT_FLOAT_EQ(pos.y, 200.0f);
     const materializr::PendingDimension& pd = f.tool.getPendingDimension();
     ASSERT_TRUE(pd.valid);
     EXPECT_EQ(pd.type, materializr::ConstraintType::Distance);
     EXPECT_NEAR(pd.measured, 60.0, 1e-6);        // line A spans (0,0)-(60,0)
 }
 
-// Rejections must not advance or commit anything: clicking the same entity
-// twice keeps the first pick and explains itself.
-TEST(DimClickFlow, SameEntityTwiceIsRejectedWithoutCommitting) {
+// Re-clicking the already-picked entity is a confirmation gesture: it
+// commits the tentative single-entity dim with the label AT the click
+// point - the same placement rule as an empty-space click. Hand-testing:
+// users click the line itself to place its length dim; the old rejection
+// toast (easy to miss) left the dim tentative forever.
+TEST(DimClickFlow, SameLineReClickCommitsWithLabelAtClick) {
     DimFlowFixture f;
-    f.tool.onMouseDown({30.0f, 0.0f}, false);
-    f.tool.onMouseDown({30.0f, 0.0f}, false);   // same line again
+    f.tool.onMouseDown({30.0f, 0.0f}, false);    // line A (tentative length)
+    f.tool.onMouseDown({10.0f, 0.0f}, false);    // re-click ON the line
+    EXPECT_TRUE(f.tool.dimReadyToCommit())
+        << "re-clicking the picked line must confirm its length dim";
+    EXPECT_TRUE(f.tool.dimLabelPlaced());
+    const glm::vec2 pos = f.tool.getDimLabelPos();
+    EXPECT_FLOAT_EQ(pos.x, 10.0f);
+    EXPECT_FLOAT_EQ(pos.y, 0.0f);
+    const materializr::PendingDimension& pd = f.tool.getPendingDimension();
+    ASSERT_TRUE(pd.valid);
+    EXPECT_EQ(pd.type, materializr::ConstraintType::Distance);
+    EXPECT_NEAR(pd.measured, 60.0, 1e-6);        // line A spans (0,0)-(60,0)
+}
+
+// A lone point has no tentative dim to confirm, so re-clicking it still
+// rejects and explains itself.
+TEST(DimClickFlow, LonePointReClickIsStillRejected) {
+    DimFlowFixture f;
+    f.tool.onMouseDown({0.0f, 0.0f}, false);     // origin: point beats lines
+    ASSERT_FALSE(f.tool.getPendingDimension().valid)
+        << "a lone point forms no tentative dim";
+    f.tool.onMouseDown({0.0f, 0.0f}, false);     // same point again
     EXPECT_FALSE(f.tool.dimReadyToCommit());
     EXPECT_STREQ(f.tool.consumeDimRejection(),
                  "Same entity - pick a different one.");
-    // The first pick survives so the user can just click elsewhere now.
-    EXPECT_TRUE(f.tool.getPendingDimension().valid);
 }
 
 // clearDimState (what the app calls after committing, and Escape's backout)
-// must reset the commit state - a stale ready/pending would re-commit the
-// SAME dimension on the next frame.
-TEST(DimClickFlow, ClearDimStateResetsCommitState) {
+// must reset the placed flag too - a stale true would make the NEXT dim
+// store a bogus offset instead of auto-placing.
+TEST(DimClickFlow, ClearDimStateResetsPlacedFlag) {
     DimFlowFixture f;
     f.tool.onMouseDown({30.0f, 0.0f}, false);
-    f.tool.onMouseDown({200.0f, 200.0f}, false); // confirms single-entity dim
-    ASSERT_TRUE(f.tool.dimReadyToCommit());
+    f.tool.onMouseDown({200.0f, 200.0f}, false); // placed single-entity dim
+    ASSERT_TRUE(f.tool.dimLabelPlaced());
     f.tool.clearDimState();
     EXPECT_FALSE(f.tool.dimReadyToCommit());
+    EXPECT_FALSE(f.tool.dimLabelPlaced())
+        << "clearDimState must reset the placed flag";
     EXPECT_FALSE(f.tool.getPendingDimension().valid);
 }
 

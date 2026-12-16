@@ -855,6 +855,88 @@ TEST(DimensionResolve, ContactWindowDecidesAngleVsGap) {
     }
 }
 
+// dimClickStation: the ONE projection+clamp behind both the tentative
+// preview's leader origin and dimGapStationLabel's commit station - they
+// must never disagree about where the click is.
+TEST(DimensionResolve, ClickStationProjectsAndClamps) {
+    // Interior click projects exactly onto the carrier (offset ignored).
+    const glm::vec2 in = materializr::dimClickStation({0.0f, 0.0f},
+                                                      {60.0f, 0.0f},
+                                                      {17.0f, 3.0f});
+    EXPECT_NEAR(in.x, 17.0f, 1e-4f);
+    EXPECT_NEAR(in.y, 0.0f, 1e-4f);
+    // Past the end -> clamped to the end station.
+    const glm::vec2 past = materializr::dimClickStation({0.0f, 0.0f},
+                                                        {60.0f, 0.0f},
+                                                        {80.0f, -2.0f});
+    EXPECT_NEAR(past.x, 60.0f, 1e-4f);
+    // Before the start -> clamped.
+    const glm::vec2 before = materializr::dimClickStation({0.0f, 0.0f},
+                                                          {60.0f, 0.0f},
+                                                          {-5.0f, 1.0f});
+    EXPECT_NEAR(before.x, 0.0f, 1e-4f);
+    // Degenerate segment -> the click itself.
+    const glm::vec2 deg = materializr::dimClickStation({4.0f, 4.0f},
+                                                       {4.0f, 4.0f},
+                                                       {9.0f, 9.0f});
+    EXPECT_FLOAT_EQ(deg.x, 9.0f);
+    EXPECT_FLOAT_EQ(deg.y, 9.0f);
+}
+
+// Click-station anchoring for line-line gap dims (user-locked: "start the
+// dimension where I clicked, run straight across, no snapping to ends or
+// middle"). resolveDimension stamps the FIRST pick's click as the pending
+// station; dimGapStationLabel() turns it into the stored label position -
+// the gap midpoint at the click's station along the carrier - so the
+// rendered dimension line starts at the click point.
+TEST(DimensionResolve, GapStationCarriesFirstClickAndLabelsAtStation) {
+    // Two horizontal rails: carrier A along y=0 (x 0..60), B along y=14.
+    Sketch sk;
+    const int p0 = sk.addPoint({0.0f, 0.0f});
+    const int p1 = sk.addPoint({60.0f, 0.0f});
+    const int la = sk.addLine(p0, p1);
+    const int q0 = sk.addPoint({0.0f, 14.0f});
+    const int q1 = sk.addPoint({60.0f, 14.0f});
+    const int lb = sk.addLine(q0, q1);
+
+    // First click at x=17 on rail A; second click near B's right end.
+    DimPick pa{DimEntityKind::Line, la, glm::vec2(17.0f, 0.0f)};
+    DimPick pb{DimEntityKind::Line, lb, glm::vec2(55.0f, 14.0f)};
+    auto r = SketchTool::resolveDimension(sk, pa, pb);
+    ASSERT_TRUE(r.valid);
+    ASSERT_EQ(r.type, ConstraintType::DistancePointLine);
+    EXPECT_NEAR(r.measured, 14.0, 1e-3);
+    // Station = the FIRST pick's click (the carrier's), not the second's.
+    EXPECT_FLOAT_EQ(r.station.x, 17.0f);
+    EXPECT_FLOAT_EQ(r.station.y, 0.0f);
+
+    // Label position: gap midpoint at the click's station -> (17, 7).
+    const auto* dp = sk.getPoint(r.entityA);   // pinned point on B
+    ASSERT_TRUE(dp != nullptr);
+    const glm::vec2 labelPos = materializr::dimGapStationLabel(
+        {0.0f, 0.0f}, {60.0f, 0.0f}, dp->pos, r.station);
+    EXPECT_NEAR(labelPos.x, 17.0f, 1e-4f);
+    EXPECT_NEAR(labelPos.y, 7.0f, 1e-4f);
+
+    // No click info (programmatic picks) keeps auto placement: zero station.
+    auto r2 = SketchTool::resolveDimension(sk, pick(DimEntityKind::Line, la),
+                                           pick(DimEntityKind::Line, lb));
+    ASSERT_TRUE(r2.valid);
+    EXPECT_FLOAT_EQ(r2.station.x, 0.0f);
+    EXPECT_FLOAT_EQ(r2.station.y, 0.0f);
+}
+
+// dimGapStationLabel clamps the station like the renderer does, so a click
+// past the carrier's end still labels at the end station instead of
+// floating beyond the segment.
+TEST(DimensionResolve, GapStationLabelClampsToCarrierEnds) {
+    // Click at x=80 on a carrier spanning x 0..60 -> clamped to t=60.
+    const glm::vec2 labelPos = materializr::dimGapStationLabel(
+        {0.0f, 0.0f}, {60.0f, 0.0f}, {60.0f, 14.0f}, {80.0f, 0.0f});
+    EXPECT_NEAR(labelPos.x, 60.0f, 1e-4f);
+    EXPECT_NEAR(labelPos.y, 7.0f, 1e-4f);
+}
+
 // Click-aware gap anchoring (DimPick::pos): on score ties the pinned end
 // follows the second click - "measure from below where my cursor is" - at
 // EVERY tilt, parallel pairs included. A constant gap reads the same

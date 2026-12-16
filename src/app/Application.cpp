@@ -7506,12 +7506,50 @@ void Application::applyPendingDimension() {
     const PendingDimension pd = m_sketchTool->getPendingDimension();
     if (!pd.valid || !m_sketchTool->dimReadyToCommit()) return;
 
-    // Every commit path stores a ZERO label offset: the pair resolves on the
-    // second click, the single-entity dim confirms on an empty-space click -
-    // both auto-place. The renderer reads zero as auto-placed: the label hugs
-    // the geometry with no leader and keeps tracking edits. Dragging the
-    // committed label stores a real offset instead (viewport drag path).
-    const glm::vec2 off{0.0f, 0.0f};
+    // Label offset = placed position minus the auto anchor the renderer uses.
+    // The renderer resolves anchor per type; store the raw placed position
+    // relative to the dimension's geometric anchor (computed the same way the
+    // label pass does - see dimensionAutoAnchor in Application_Viewport.cpp).
+    glm::vec2 anchor = dimensionAutoAnchor(pd);
+    // No placement click (the normal two-click flow): store a ZERO offset.
+    // The renderer reads zero as auto-placed - the label hugs the geometry
+    // with no leader and keeps tracking edits. Dragging the committed label
+    // stores a real offset instead. A placed drop goes through dimLabelOffset
+    // so landing exactly on the anchor nudges instead of collapsing into
+    // that same sentinel - the guard the live drag path already uses.
+    glm::vec2 off{0.0f, 0.0f};
+    if (m_sketchTool->dimLabelPlaced()) {
+        const glm::vec2 pos = m_sketchTool->getDimLabelPos();
+        double ox = 0.0, oy = 0.0;
+        materializr::dimLabelOffset(pos.x, pos.y, anchor.x, anchor.y, ox, oy);
+        off = glm::vec2(static_cast<float>(ox), static_cast<float>(oy));
+    } else if (pd.type == ConstraintType::DistancePointLine &&
+               (pd.station.x != 0.0f || pd.station.y != 0.0f)) {
+        // Click-station anchoring for line-line gap dims (user-locked:
+        // "start the dimension where I clicked, run straight across to the
+        // second line, no snapping to ends or middle"). The label goes to
+        // the gap midpoint at the first click's station; because the
+        // renderer derives the drawn dimension line's station FROM the
+        // label position, this one offset stations the whole annotation at
+        // the click - no renderer or file-format change. Zero station
+        // (programmatic resolves, tests) keeps auto placement.
+        const SketchLine* cl = nullptr;
+        for (const auto& l : m_activeSketch->getLines())
+            if (l.id == pd.entityB) { cl = &l; break; }
+        const SketchPoint* cs = cl ? m_activeSketch->getPoint(cl->startPointId)
+                                   : nullptr;
+        const SketchPoint* ce = cl ? m_activeSketch->getPoint(cl->endPointId)
+                                   : nullptr;
+        const SketchPoint* dp = m_activeSketch->getPoint(pd.entityA);
+        if (cs && ce && dp) {
+            const glm::vec2 labelPos = materializr::dimGapStationLabel(
+                cs->pos, ce->pos, dp->pos, pd.station);
+            double ox = 0.0, oy = 0.0;
+            materializr::dimLabelOffset(labelPos.x, labelPos.y,
+                                        anchor.x, anchor.y, ox, oy);
+            off = glm::vec2(static_cast<float>(ox), static_cast<float>(oy));
+        }
+    }
 
     int editId = -1;
     // Popup prefill value: the new-add path prefills from the freshly

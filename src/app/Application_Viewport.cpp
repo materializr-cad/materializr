@@ -3214,8 +3214,8 @@ void Application::renderViewport() {
                 // `leaderFrom` overrides where a placed label's leader starts
                 // (default: the anchor). DistancePointLine passes its dim
                 // line's midpoint - the offset math must stay anchored on
-                // dimensionAutoAnchor (what the drag path stores against),
-                // but a leader drawn from that anchor points at the
+                // dimensionAutoAnchor (what applyPendingDimension stored
+                // against), but a leader drawn from that anchor points at the
                 // constraint's pinned corner, not the dimension line.
                 auto placeLabel = [&](glm::vec2 anchor, glm::vec2 autoOff,
                                       const char* text, const Constraint& c,
@@ -3581,6 +3581,34 @@ void Application::renderViewport() {
                         // drawing a stray leader from dimensionAutoAnchor's
                         // (0,0) fallback anchor (see the Angle branch below).
                         bool dimPreviewSkip = false;
+                        // Single-line length tentative: anchor the leader at
+                        // where the user CLICKED on the line, not its middle
+                        // (user-locked: "start the dimension where I clicked").
+                        // The committed dim stations at this same click through
+                        // the SAME shared projection (dimClickStation), so
+                        // preview and commit agree on the origin by
+                        // construction. Zero pos (programmatic picks, tests)
+                        // keeps the midpoint.
+                        if (pend.type == ConstraintType::Distance) {
+                            const DimPick pkA = m_sketchTool->getDimPickA();
+                            if (pkA.kind == DimEntityKind::Line &&
+                                (pkA.pos.x != 0.0f || pkA.pos.y != 0.0f)) {
+                                const SketchLine* pln = nullptr;
+                                for (const auto& l : m_activeSketch->getLines())
+                                    if (l.id == pkA.id) { pln = &l; break; }
+                                const SketchPoint* ps = pln ? m_activeSketch->getPoint(pln->startPointId) : nullptr;
+                                const SketchPoint* pe = pln ? m_activeSketch->getPoint(pln->endPointId) : nullptr;
+                                if (ps && pe) {
+                                    ganchor = materializr::dimClickStation(
+                                        ps->pos, pe->pos, pkA.pos);
+                                } else {
+                                    // Picked line vanished mid-gesture: no sane
+                                    // origin - skip the preview like the angle
+                                    // branch does, not a stray leader from (0,0).
+                                    dimPreviewSkip = true;
+                                }
+                            }
+                        }
                         // Pending angle dims preview the leader from where the
                         // committed render will draw the wedge marker (#243),
                         // not from dimensionAutoAnchor's Angle mean - that is

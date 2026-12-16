@@ -5605,6 +5605,19 @@ void SketchTool::handleDimensionTool(glm::vec2 pos) {
             hit.pos = pos; // click-aware gap anchoring - see DimPick::pos
             if (hit.kind != DimEntityKind::None) {
                 if (hit.kind == m_dimPickA.kind && hit.id == m_dimPickA.id) {
+                    // Re-clicking the already-picked entity is a confirmation
+                    // gesture, not a re-pick: commit the tentative single-
+                    // entity dim with its label AT this click - the same rule
+                    // as an empty-space click. Hand-testing showed users
+                    // clicking the line itself to place its length dim and
+                    // getting only the easy-to-miss rejection toast, so the
+                    // dim never landed where they pointed. A lone point has
+                    // no tentative dim, so it still gets the toast.
+                    if (m_dimPending.valid) {
+                        m_dimLabelPos = pos; m_dimLabelPlaced = true;
+                        m_dimReady = true;
+                        return;
+                    }
                     m_dimRejectReason = "Same entity - pick a different one.";
                     return;
                 }
@@ -5616,6 +5629,7 @@ void SketchTool::handleDimensionTool(glm::vec2 pos) {
                 // stores an explicit offset instead.
                 if (pair.valid) {
                     m_dimPending = pair;
+                    m_dimLabelPlaced = false;
                     m_dimReady = true;
                     return;
                 }
@@ -5628,14 +5642,13 @@ void SketchTool::handleDimensionTool(glm::vec2 pos) {
                         : "That pair can't be dimensioned.";
                 return;
             }
-            // Empty space confirms the tentative single-entity dim (line
-            // length / circle diameter). It commits with the SAME auto-placed
-            // label as a pair commit - the click is a "yes, place it" gesture,
-            // not a label target, so a stray dead-space click cannot teleport
-            // the label across the sketch. Dragging the committed label
-            // stores an explicit offset instead.
+            // Empty space commits the tentative single-entity dim (line
+            // length / circle diameter) and places its label AT the click
+            // point - the user-locked placement rule for single dims ("exactly
+            // where I clicked"). Pair commits keep auto-placement (zero
+            // offset); dragging a committed label stores a real offset.
             if (m_dimPending.valid) {
-                m_dimReady = true;
+                m_dimLabelPos = pos; m_dimLabelPlaced = true; m_dimReady = true;
                 return;
             }
             // Lone point + empty space: nothing to measure yet.
@@ -5651,6 +5664,7 @@ void SketchTool::clearDimState() {
     m_dimPickA = DimPick{};
     m_dimPending = PendingDimension{};
     m_dimReady = false;
+    m_dimLabelPlaced = false;
 }
 
 PendingDimension SketchTool::resolveDimension(const Sketch& sk, DimPick a, DimPick b,
@@ -5913,7 +5927,12 @@ PendingDimension SketchTool::resolveDimension(const Sketch& sk, DimPick a, DimPi
         // real gap worth dimensioning. The fixed 1e-6 stays as the floor
         // so small sketches keep today's exact behaviour.
         if (d >= static_cast<float>(std::max(1e-6, noise)))
-            out = {ConstraintType::DistancePointLine, candIds[bestPt], a.id, d, true};
+            // station carries the FIRST pick's click on the carrier line so
+            // the commit can anchor the label - and thus the whole drawn
+            // dimension line - at the click station instead of an end or
+            // the middle. Zero = no click info: auto placement, as before.
+            out = {ConstraintType::DistancePointLine, candIds[bestPt], a.id, d,
+                   true, a.pos};
         return out;
     }
     return out; // circle/arc pairs and circle+point: out of scope

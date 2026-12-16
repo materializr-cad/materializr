@@ -176,6 +176,7 @@ TEST(DimDraftRepro, TwoLinePickCommitsOnSecondClick) {
     f.tool.onMouseDown(DraftCoords::mid(18), false);
     EXPECT_TRUE(f.tool.dimReadyToCommit())
         << "two separated lines must commit a gap on the second click";
+    EXPECT_FALSE(f.tool.dimLabelPlaced());
     const materializr::PendingDimension& pd = f.tool.getPendingDimension();
     ASSERT_TRUE(pd.valid);
     EXPECT_EQ(pd.type, materializr::ConstraintType::DistancePointLine);

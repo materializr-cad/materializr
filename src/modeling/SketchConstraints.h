@@ -115,6 +115,49 @@ inline void dimLabelOffset(double wantX, double wantY,
     if (outX == 0.0 && outY == 0.0) outX = 1e-4;
 }
 
+// Point on a carrier segment at the user's click station: project `click`
+// onto ls->le and clamp into the segment. ONE source for "where is the
+// click along this line" - the tentative preview's leader origin and
+// dimGapStationLabel's commit station both call it, so they can never
+// disagree about where the click is (house style: shared dim math lives
+// here, headless-testable). Degenerate segment: the click itself.
+inline glm::vec2 dimClickStation(const glm::vec2& ls, const glm::vec2& le,
+                                 const glm::vec2& click) {
+    const glm::vec2 seg = le - ls;
+    const float segLen = glm::length(seg);
+    if (segLen < 1e-6f) return click;
+    const glm::vec2 dirA = seg / segLen;
+    const float t = std::min(std::max(glm::dot(click - ls, dirA), 0.0f),
+                             segLen);   // same clamp as the renderer
+    return ls + dirA * t;
+}
+
+// Label position for a line-line gap dimension (DistancePointLine), anchored
+// at the user's click station. User-locked semantics: "start the dimension
+// where I clicked on the first line, run straight across to the second line,
+// measure the gap there - no snapping to an end or the middle."
+//
+// Mirrors the committed render pass exactly (Application_Viewport.cpp's
+// DistancePointLine branch): station along the carrier segment ls->le at
+// the click (dimClickStation), then the midpoint of the gap there. The
+// renderer derives the drawn dimension line's station FROM the label
+// position, so storing this spot as the label puts the whole annotation on
+// the click - the line starts at the click point on the carrier and spans
+// |sd| (the measured value) straight across - with no renderer or
+// file-format change. `dp` is the pinned point on the other line; sd is its
+// signed offset from the carrier.
+inline glm::vec2 dimGapStationLabel(const glm::vec2& ls, const glm::vec2& le,
+                                    const glm::vec2& dp,
+                                    const glm::vec2& click) {
+    const glm::vec2 seg = le - ls;
+    const float segLen = glm::length(seg);
+    if (segLen < 1e-6f) return click;   // degenerate carrier: nothing better
+    const glm::vec2 dirA = seg / segLen;
+    const glm::vec2 nA(-dirA.y, dirA.x);
+    const float sd = glm::dot(dp - ls, nA);
+    return dimClickStation(ls, le, click) + nA * (sd * 0.5f);
+}
+
 // Angle-dimension wedge geometry (#243). The committed render pass and the
 // placement preview both need to answer "where is the angle marker?" - the
 // vertex, the sweep and the radius of the yellow arc drawn between two

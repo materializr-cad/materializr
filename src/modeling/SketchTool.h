@@ -37,6 +37,13 @@ struct PendingDimension {
     int entityA = -1, entityB = -1;
     double measured = 0.0;
     bool valid = false;
+    // Click-station info for line-line gap dims (DistancePointLine): where
+    // the user clicked on the FIRST-picked line (the carrier), sketch mm,
+    // stamped by resolveDimension's separated-pair branch. applyPending-
+    // Dimension turns it into the label offset that stations the drawn
+    // dimension line at the click ("start the dimension where I clicked").
+    // Zero = no click info (programmatic resolves, tests): auto placement.
+    glm::vec2 station{0.0f, 0.0f};
 };
 
 // Line-pair dimension semantics - the CONTACT rule.
@@ -724,6 +731,8 @@ public:
     DimPhase getDimPhase() const { return m_dimPhase; }
     DimPick getDimPickA() const { return m_dimPickA; }
     const PendingDimension& getPendingDimension() const { return m_dimPending; }
+    glm::vec2 getDimLabelPos() const { return m_dimLabelPos; } // valid when dimLabelPlaced()
+    bool dimLabelPlaced() const { return m_dimLabelPlaced; }   // false = auto-place (zero offset)
     bool dimReadyToCommit() const { return m_dimReady; }       // app commits + calls clearDimState()
     void clearDimState();                                       // back to PickFirst, pending invalidated
     // One-shot reason the last Dimension click was refused, or nullptr. The
@@ -1050,7 +1059,9 @@ private:
     DimPick m_dimPickA;
     bool m_dimForceAngle = false; // Shift at the second click -> angle on separated pairs
     PendingDimension m_dimPending;
+    glm::vec2 m_dimLabelPos{0.0f};
     bool m_dimReady = false;
+    bool m_dimLabelPlaced = false; // false = commit with auto-placed label
     // Static string literal (never owns storage) - see consumeDimRejection.
     const char* m_dimRejectReason = nullptr;
     DimPick hitTestDimEntity(glm::vec2 pos) const;
