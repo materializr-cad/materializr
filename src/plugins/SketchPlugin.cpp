@@ -102,9 +102,6 @@ public:
                 case DimPhase::PickSecondOrPlace:
                     msg = "DIMENSION - Click a second entity, or empty space to place.";
                     break;
-                case DimPhase::PlaceLabel:
-                    msg = "DIMENSION - Click to place the label.";
-                    break;
                 default: break;
             }
             materializr::viewportBanner(materializr::accentText(), "%s", msg);

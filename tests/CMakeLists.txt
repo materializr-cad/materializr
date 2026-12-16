@@ -324,6 +324,31 @@ add_executable(test_dim_angle_arc test_dim_angle_arc.cpp)
 target_link_libraries(test_dim_angle_arc PRIVATE materializr_core gtest gtest_main)
 add_test(NAME test_dim_angle_arc COMMAND test_dim_angle_arc)
 
+# test_dim_angle_junction - wedge vertex for lines that meet WITHOUT a shared
+# point ID (T-touch, X-crossing, overshoot): anchor at the true carrier
+# intersection, not the closest-endpoint midpoint. Welded path must stay
+# byte-identical to test_dim_angle_arc's pins.
+add_executable(test_dim_angle_junction test_dim_angle_junction.cpp)
+target_link_libraries(test_dim_angle_junction PRIVATE materializr_core gtest gtest_main)
+add_test(NAME test_dim_angle_junction COMMAND test_dim_angle_junction)
+
+# test_dim_click_flow - two-click dimension commit: a pair dim goes ready on
+# the second click with the label auto-placed (no third placement click);
+# single-entity dims still place their label via the empty-space click.
+add_executable(test_dim_click_flow test_dim_click_flow.cpp)
+target_link_libraries(test_dim_click_flow PRIVATE materializr_core gtest gtest_main)
+add_test(NAME test_dim_click_flow COMMAND test_dim_click_flow)
+
+# test_dim_draft_repro - the live draft-1.mzsketch geometry replayed through
+# the real click path: every angle pair in the file must yield renderable
+# wedge geometry (a false return is what makes the render pass draw nothing),
+# the stored point-line dim's picks must reproduce its value, and the
+# two-tier near-parallel window is pinned (band kinks auto-switch to angle,
+# exact-collinear carriers still refuse).
+add_executable(test_dim_draft_repro test_dim_draft_repro.cpp)
+target_link_libraries(test_dim_draft_repro PRIVATE materializr_core gtest gtest_main)
+add_test(NAME test_dim_draft_repro COMMAND test_dim_draft_repro)
+
 # test_fillet_probe - deadline guard for OCCT's uninterruptible fillet builder
 add_executable(test_fillet_probe test_fillet_probe.cpp)
 target_link_libraries(test_fillet_probe PRIVATE materializr_core gtest gtest_main)

@@ -652,28 +652,52 @@ TEST(DimensionResolve, PointLineEitherOrderIsDistancePointLine) {
     }
 }
 
-TEST(DimensionResolve, ParallelLinesGiveDistance_NonParallelGiveAngle) {
-    DimFixture par(0.5f);   // inside the 1° parallel threshold
+TEST(DimensionResolve, SeparatedRailsDimensionAsGapWhateverTheTilt) {
+    // Contact rule: these rails never touch (carriers cross far outside
+    // both segments), so the pair dimensions as a GAP at any tilt - the old
+    // two-tier window committed an angle for anything past 0.01 deg. These
+    // picks carry no click info, so the historic first-candidate pin stands;
+    // a click would break score ties at every tilt (pinned in
+    // GapAnchorFollowsClickOnScoreTies).
+    DimFixture par(0.001f);
     auto rp = SketchTool::resolveDimension(par.sk, pick(DimEntityKind::Line, par.lnAB),
                                            pick(DimEntityKind::Line, par.lnCD));
     ASSERT_TRUE(rp.valid);
     EXPECT_EQ(rp.type, ConstraintType::DistancePointLine);
     EXPECT_EQ(rp.entityA, par.pC);   // second line's start point
     EXPECT_EQ(rp.entityB, par.lnAB); // measured against the first line
+    EXPECT_NEAR(rp.measured, 5.0, 1e-3);
 
+    // 30 deg apart and still separated: gap, not arc - "dimension these two
+    // lines" between rails that never meet reads as the distance between
+    // them. Score tie (both feet inside), no click info -> first candidate.
     DimFixture ang(30.0f);
     auto ra = SketchTool::resolveDimension(ang.sk, pick(DimEntityKind::Line, ang.lnAB),
                                            pick(DimEntityKind::Line, ang.lnCD));
     ASSERT_TRUE(ra.valid);
-    EXPECT_EQ(ra.type, ConstraintType::Angle);
-    EXPECT_EQ(ra.entityA, ang.lnAB);
-    EXPECT_EQ(ra.entityB, ang.lnCD);
-    EXPECT_NEAR(ra.measured, 30.0 * 3.14159265358979 / 180.0, 1e-4); // signed, B rel A
+    EXPECT_EQ(ra.type, ConstraintType::DistancePointLine);
+    EXPECT_EQ(ra.entityA, ang.pC);
+    EXPECT_EQ(ra.entityB, ang.lnAB);
+    EXPECT_NEAR(ra.measured, 5.0, 1e-3);
+
+    // Shift (forceAngle) on the same separated pair forces the angle - the
+    // marker falls back to the wedge geometry's phantom-vertex tier.
+    auto rf = SketchTool::resolveDimension(ang.sk, pick(DimEntityKind::Line, ang.lnAB),
+                                           pick(DimEntityKind::Line, ang.lnCD), true);
+    ASSERT_TRUE(rf.valid);
+    EXPECT_EQ(rf.type, ConstraintType::Angle);
+    EXPECT_EQ(rf.entityA, ang.lnAB);
+    EXPECT_EQ(rf.entityB, ang.lnCD);
+    EXPECT_NEAR(rf.measured, 30.0 * 3.14159265358979 / 180.0, 1e-4); // signed, B rel A
 }
 
 TEST(DimensionResolve, AntiParallelLinesGiveDistance) {
-    // 179.5° apart folds to 0.5° - inside the parallel threshold.
-    DimFixture f(179.5f);
+    // 179.999° apart folds to 0.001° - parallel within the exact tier. The
+    // rails are separated, so the contact rule gives the gap anyway. No
+    // click info here, so the first candidate pins as before; a click would
+    // decide among tied ends like any separated pair. (The old 179.5° case
+    // folds to 0.5° - separated pairs dimension as a gap at ANY tilt now.)
+    DimFixture f(179.999f);
     auto r = SketchTool::resolveDimension(f.sk, pick(DimEntityKind::Line, f.lnAB),
                                           pick(DimEntityKind::Line, f.lnCD));
     ASSERT_TRUE(r.valid);
@@ -754,49 +778,308 @@ TEST(DimensionResolve, RejectsPointOnOwnLineEndpoint) {
     EXPECT_TRUE(r3.valid);
 }
 
-TEST(DimensionResolve, RejectsChainedCollinearLineLineSharedVertex) {
+TEST(DimensionResolve, ChainedSharedVertexKinkDimsAsAngle_ExactCollinearStillRejected) {
     Sketch sk;
     int pA = sk.addPoint({0.0f, 0.0f});
     int pB = sk.addPoint({10.0f, 0.0f});
     int lnAB = sk.addLine(pA, pB);
     // Second line starts exactly AT pB (a chained segment sharing the
     // vertex, e.g. drawn as a continuing line chain) and is nearly
-    // collinear with AB (~0.29 deg) - inside the parallel threshold. The
-    // parallel branch's derived point (second line's start == pB) is an
-    // endpoint of the FIRST line, so this must reject just like the direct
-    // point+line pick above.
+    // collinear with AB (~0.29 deg). Shared endpoint -> TOUCHING under the
+    // contact rule, and the kink is above the exact tier, so the pair
+    // commits a signed ANGLE at the shared corner (matches
+    // NearParallelSharedVertexKinkDimsAsAngle in the click-flow suite).
     int pF = sk.addPoint({20.0f, 0.05f});
     int lnBF = sk.addLine(pB, pF);
     auto r = SketchTool::resolveDimension(sk, pick(DimEntityKind::Line, lnAB),
                                           pick(DimEntityKind::Line, lnBF));
-    EXPECT_FALSE(r.valid);
+    ASSERT_TRUE(r.valid);
+    EXPECT_EQ(r.type, ConstraintType::Angle);
+    EXPECT_EQ(r.entityA, lnAB);
+    EXPECT_EQ(r.entityB, lnBF);
+    EXPECT_NEAR(r.measured, std::atan(0.005f), 1e-4f);   // signed, B rel A
+
+    // Exactly collinear chained segments still refuse: touching AND
+    // parallel-within-noise is a chain continuation - the gap is ~0 by
+    // construction and the angle reads 0/180 deg, nothing dimensionable.
+    Sketch sk2;
+    int qA = sk2.addPoint({0.0f, 0.0f});
+    int qB = sk2.addPoint({10.0f, 0.0f});
+    int lnQA = sk2.addLine(qA, qB);
+    int qF = sk2.addPoint({20.0f, 0.0f});
+    int lnQB = sk2.addLine(qB, qF);
+    auto r2 = SketchTool::resolveDimension(sk2, pick(DimEntityKind::Line, lnQA),
+                                           pick(DimEntityKind::Line, lnQB));
+    EXPECT_FALSE(r2.valid);
 }
 
-// TEST GAP 9: pin the parallel/angle threshold's boundary behaviour. The
-// tolerance check in resolveDimension is `folded <= kParallelTol` with
-// kParallelTol == 1.0 degree in double precision. DimFixture builds its
-// rotated line through a FLOAT pi/180 conversion and float sin/cos, so the
-// angle it actually produces for deg=1.0 is not bit-identical to the double
-// 1-degree tolerance - empirically (see scratch probe) it lands a hair
-// UNDER the tolerance, so <= keeps 1.0 deg on the parallel
-// (DistancePointLine) side. 1.5 deg is unambiguously past the threshold.
-TEST(DimensionResolve, ParallelThresholdBoundary) {
-    DimFixture at1(1.0f);
-    auto atThreshold = SketchTool::resolveDimension(
-        at1.sk, pick(DimEntityKind::Line, at1.lnAB), pick(DimEntityKind::Line, at1.lnCD));
-    ASSERT_TRUE(atThreshold.valid);
-    EXPECT_EQ(atThreshold.type, ConstraintType::DistancePointLine);
-
-    DimFixture at15(1.5f);
-    auto pastThreshold = SketchTool::resolveDimension(
-        at15.sk, pick(DimEntityKind::Line, at15.lnAB), pick(DimEntityKind::Line, at15.lnCD));
-    ASSERT_TRUE(pastThreshold.valid);
-    EXPECT_EQ(pastThreshold.type, ConstraintType::Angle);
+// Contact-window contract pin (SketchTool.h): type selection hinges on
+// CONTACT, not tilt. Carriers crossing on - or within 25% of - either
+// segment touch and dimension the corner angle; a crossing that lands just
+// PAST that window leaves the pair separated and it dimensions as a gap.
+// The old two-tier tilt thresholds are gone from type selection; the 1 deg
+// tolerance lives solely in linesParallelWithinDimTol (the mirrored-
+// DistancePointLine dedup). Boundary geometry: A along +X (length 60), B
+// vertical at x=74 crosses A's carrier at tA = 74/60 ~ 1.233 (inside the
+// 1.25 edge -> touching); at x=76 tA ~ 1.267 lands outside -> separated.
+TEST(DimensionResolve, ContactWindowDecidesAngleVsGap) {
+    {   // tA ~ 1.233 <= 1.25: touching -> signed angle B rel A = +90 deg.
+        Sketch sk;
+        const int p0 = sk.addPoint({0.0f, 0.0f});
+        const int p1 = sk.addPoint({60.0f, 0.0f});
+        const int la = sk.addLine(p0, p1);
+        const int q0 = sk.addPoint({74.0f, -10.0f});
+        const int q1 = sk.addPoint({74.0f, 10.0f});
+        const int lb = sk.addLine(q0, q1);
+        auto r = SketchTool::resolveDimension(sk, pick(DimEntityKind::Line, la),
+                                              pick(DimEntityKind::Line, lb));
+        ASSERT_TRUE(r.valid);
+        EXPECT_EQ(r.type, ConstraintType::Angle);
+        EXPECT_NEAR(r.measured, 3.14159265358979 / 2.0, 1e-4);
+    }
+    {   // tA ~ 1.267 > 1.25: separated -> gap. Both of B's endpoints foot
+        // identically outside A (t ~ 1.27), no click info -> first candidate
+        // pins and the perpendicular distance to A's carrier is 10 mm.
+        Sketch sk;
+        const int p0 = sk.addPoint({0.0f, 0.0f});
+        const int p1 = sk.addPoint({60.0f, 0.0f});
+        const int la = sk.addLine(p0, p1);
+        const int q0 = sk.addPoint({76.0f, -10.0f});
+        const int q1 = sk.addPoint({76.0f, 10.0f});
+        const int lb = sk.addLine(q0, q1);
+        auto r = SketchTool::resolveDimension(sk, pick(DimEntityKind::Line, la),
+                                              pick(DimEntityKind::Line, lb));
+        ASSERT_TRUE(r.valid);
+        EXPECT_EQ(r.type, ConstraintType::DistancePointLine);
+        EXPECT_NEAR(r.measured, 10.0, 1e-3);
+    }
 }
 
-// linesParallelWithinDimTol is the shared "same tolerance as
-// resolveDimension's line-line branch" helper the mirrored-DistancePointLine
-// dedup in Application::applyPendingDimension gates on (Application-level
+// dimClickStation: the ONE projection+clamp behind both the tentative
+// preview's leader origin and dimGapStationLabel's commit station - they
+// must never disagree about where the click is.
+TEST(DimensionResolve, ClickStationProjectsAndClamps) {
+    // Interior click projects exactly onto the carrier (offset ignored).
+    const glm::vec2 in = materializr::dimClickStation({0.0f, 0.0f},
+                                                      {60.0f, 0.0f},
+                                                      {17.0f, 3.0f});
+    EXPECT_NEAR(in.x, 17.0f, 1e-4f);
+    EXPECT_NEAR(in.y, 0.0f, 1e-4f);
+    // Past the end -> clamped to the end station.
+    const glm::vec2 past = materializr::dimClickStation({0.0f, 0.0f},
+                                                        {60.0f, 0.0f},
+                                                        {80.0f, -2.0f});
+    EXPECT_NEAR(past.x, 60.0f, 1e-4f);
+    // Before the start -> clamped.
+    const glm::vec2 before = materializr::dimClickStation({0.0f, 0.0f},
+                                                          {60.0f, 0.0f},
+                                                          {-5.0f, 1.0f});
+    EXPECT_NEAR(before.x, 0.0f, 1e-4f);
+    // Degenerate segment -> the click itself.
+    const glm::vec2 deg = materializr::dimClickStation({4.0f, 4.0f},
+                                                       {4.0f, 4.0f},
+                                                       {9.0f, 9.0f});
+    EXPECT_FLOAT_EQ(deg.x, 9.0f);
+    EXPECT_FLOAT_EQ(deg.y, 9.0f);
+}
+
+// Click-station anchoring for line-line gap dims (user-locked: "start the
+// dimension where I clicked, run straight across, no snapping to ends or
+// middle"). resolveDimension stamps the FIRST pick's click as the pending
+// station; dimGapStationLabel() turns it into the stored label position -
+// the gap midpoint at the click's station along the carrier - so the
+// rendered dimension line starts at the click point.
+TEST(DimensionResolve, GapStationCarriesFirstClickAndLabelsAtStation) {
+    // Two horizontal rails: carrier A along y=0 (x 0..60), B along y=14.
+    Sketch sk;
+    const int p0 = sk.addPoint({0.0f, 0.0f});
+    const int p1 = sk.addPoint({60.0f, 0.0f});
+    const int la = sk.addLine(p0, p1);
+    const int q0 = sk.addPoint({0.0f, 14.0f});
+    const int q1 = sk.addPoint({60.0f, 14.0f});
+    const int lb = sk.addLine(q0, q1);
+
+    // First click at x=17 on rail A; second click near B's right end.
+    DimPick pa{DimEntityKind::Line, la, glm::vec2(17.0f, 0.0f)};
+    DimPick pb{DimEntityKind::Line, lb, glm::vec2(55.0f, 14.0f)};
+    auto r = SketchTool::resolveDimension(sk, pa, pb);
+    ASSERT_TRUE(r.valid);
+    ASSERT_EQ(r.type, ConstraintType::DistancePointLine);
+    EXPECT_NEAR(r.measured, 14.0, 1e-3);
+    // Station = the FIRST pick's click (the carrier's), not the second's.
+    EXPECT_FLOAT_EQ(r.station.x, 17.0f);
+    EXPECT_FLOAT_EQ(r.station.y, 0.0f);
+
+    // Label position: gap midpoint at the click's station -> (17, 7).
+    const auto* dp = sk.getPoint(r.entityA);   // pinned point on B
+    ASSERT_TRUE(dp != nullptr);
+    const glm::vec2 labelPos = materializr::dimGapStationLabel(
+        {0.0f, 0.0f}, {60.0f, 0.0f}, dp->pos, r.station);
+    EXPECT_NEAR(labelPos.x, 17.0f, 1e-4f);
+    EXPECT_NEAR(labelPos.y, 7.0f, 1e-4f);
+
+    // No click info (programmatic picks) keeps auto placement: zero station.
+    auto r2 = SketchTool::resolveDimension(sk, pick(DimEntityKind::Line, la),
+                                           pick(DimEntityKind::Line, lb));
+    ASSERT_TRUE(r2.valid);
+    EXPECT_FLOAT_EQ(r2.station.x, 0.0f);
+    EXPECT_FLOAT_EQ(r2.station.y, 0.0f);
+}
+
+// dimGapStationLabel clamps the station like the renderer does, so a click
+// past the carrier's end still labels at the end station instead of
+// floating beyond the segment.
+TEST(DimensionResolve, GapStationLabelClampsToCarrierEnds) {
+    // Click at x=80 on a carrier spanning x 0..60 -> clamped to t=60.
+    const glm::vec2 labelPos = materializr::dimGapStationLabel(
+        {0.0f, 0.0f}, {60.0f, 0.0f}, {60.0f, 14.0f}, {80.0f, 0.0f});
+    EXPECT_NEAR(labelPos.x, 60.0f, 1e-4f);
+    EXPECT_NEAR(labelPos.y, 7.0f, 1e-4f);
+}
+
+// Click-aware gap anchoring (DimPick::pos): on score ties the pinned end
+// follows the second click - "measure from below where my cursor is" - at
+// EVERY tilt, parallel pairs included. A constant gap reads the same
+// everywhere, so for those the click only decides WHICH end anchors; a
+// re-pick near the other end resolves different ids and
+// applyPendingDimension's same-carrier match replaces in place instead of
+// stacking a duplicate. With no click info the historic first-candidate pin
+// stands.
+TEST(DimensionResolve, GapAnchorFollowsClickOnScoreTies) {
+    const float r3 = 0.3f * 3.14159265358979f / 180.0f;
+    Sketch sk;
+    const int a1 = sk.addPoint({0.0f, 0.0f});
+    const int a2 = sk.addPoint({60.0f, 0.0f});
+    const int lnA = sk.addLine(a1, a2);
+    const int b1 = sk.addPoint({0.0f, 25.0f});
+    const int b2 = sk.addPoint({static_cast<float>(60.0 * std::cos(r3)),
+                                static_cast<float>(25.0 + 60.0 * std::sin(r3))});
+    const int lnB = sk.addLine(b1, b2);
+
+    // Varying gap (0.3 deg kink): both endpoints' feet land inside A's span
+    // (score tie), so the click decides - near B's END pins that end and
+    // reads ~25.314 mm instead of 25.000 at the start.
+    DimPick nearEnd{DimEntityKind::Line, lnB, {45.0f, 25.0f}};
+    auto re = SketchTool::resolveDimension(sk, pick(DimEntityKind::Line, lnA), nearEnd);
+    ASSERT_TRUE(re.valid);
+    EXPECT_EQ(re.type, ConstraintType::DistancePointLine);
+    EXPECT_EQ(re.entityA, b2);
+    EXPECT_NEAR(re.measured, 25.0 + 60.0 * std::sin(r3), 1e-3);
+
+    // Same pair, click near B's START: the other end anchors, 25.000 mm.
+    DimPick nearStart{DimEntityKind::Line, lnB, {15.0f, 25.0f}};
+    auto rs = SketchTool::resolveDimension(sk, pick(DimEntityKind::Line, lnA), nearStart);
+    ASSERT_TRUE(rs.valid);
+    EXPECT_EQ(rs.type, ConstraintType::DistancePointLine);
+    EXPECT_EQ(rs.entityA, b1);
+    EXPECT_NEAR(rs.measured, 25.0, 1e-3);
+
+    // Constant gap (exact parallels): the click still decides WHICH end
+    // anchors - a click near C's END pins that end (the gap reads 50 mm at
+    // both ends). applyPendingDimension's same-carrier match keeps the
+    // re-pick replacing the dimension in place.
+    const int c1 = sk.addPoint({0.0f, 50.0f});
+    const int c2 = sk.addPoint({60.0f, 50.0f});
+    const int lnC = sk.addLine(c1, c2);
+    DimPick rightClick{DimEntityKind::Line, lnC, {55.0f, 50.0f}};
+    auto rp = SketchTool::resolveDimension(sk, pick(DimEntityKind::Line, lnA), rightClick);
+    ASSERT_TRUE(rp.valid);
+    EXPECT_EQ(rp.type, ConstraintType::DistancePointLine);
+    EXPECT_EQ(rp.entityA, c2) << "click near C's end pins that end";
+    EXPECT_NEAR(rp.measured, 50.0, 1e-3);
+
+    // No click info (programmatic resolve / tests): the historic
+    // deterministic pin stands - first candidate on ties.
+    auto rn = SketchTool::resolveDimension(sk, pick(DimEntityKind::Line, lnA),
+                                           DimPick{DimEntityKind::Line, lnC});
+    ASSERT_TRUE(rn.valid);
+    EXPECT_EQ(rn.entityA, c1);
+    EXPECT_NEAR(rn.measured, 50.0, 1e-3);
+}
+
+// Epsilon guards in the line-line branch scale with sketch extent (the
+// solver's noise floor 4*FLT_EPSILON*extent - see SketchSolver.cpp): fixed
+// epsilons tuned at small sketches let representation-noise geometry
+// through at large coordinates. Each guard is pinned from both sides -
+// refused at ~500 mm, still committing near the origin.
+
+// A 10 nm segment is below the noise floor once the sketch reaches a few
+// hundred mm: its direction is float garbage, so the pair must be refused
+// instead of dimensioned from it. Near the origin the same segment is above
+// the floor and the pair commits - as a gap now: the carriers cross at the
+// sliver's start, which lands OUTSIDE the horizontal line's contact window
+// (t ~ -1.67), so the separated-pair default applies.
+TEST(DimensionResolve, SubNoiseSliversScaleEpsilonWithExtent) {
+    {   // Extent ~530 mm -> floor ~2.5e-4 mm > 1e-5 mm sliver: refuse.
+        Sketch sk;
+        int p1 = sk.addPoint({500.0f, 0.0f});
+        int p2 = sk.addPoint({500.0f, 1e-5f});
+        int sliver = sk.addLine(p1, p2);
+        int p3 = sk.addPoint({520.0f, 0.0f});
+        int p4 = sk.addPoint({530.0f, 0.0f});
+        int horiz = sk.addLine(p3, p4);
+        auto r = SketchTool::resolveDimension(sk, pick(DimEntityKind::Line, sliver),
+                                              pick(DimEntityKind::Line, horiz));
+        EXPECT_FALSE(r.valid);
+    }
+    {   // Extent 8 mm -> floor ~3.8e-6 mm < 1e-5 mm sliver: commits.
+        Sketch sk;
+        int p1 = sk.addPoint({0.0f, 0.0f});
+        int p2 = sk.addPoint({0.0f, 1e-5f});
+        int sliver = sk.addLine(p1, p2);
+        int p3 = sk.addPoint({5.0f, 0.0f});
+        int p4 = sk.addPoint({8.0f, 0.0f});
+        int horiz = sk.addLine(p3, p4);
+        auto r = SketchTool::resolveDimension(sk, pick(DimEntityKind::Line, sliver),
+                                              pick(DimEntityKind::Line, horiz));
+        ASSERT_TRUE(r.valid);
+        // Separated under the contact rule (the carriers' crossing lands
+        // outside the horizontal line's window) -> gap: both endpoints' feet
+        // sit at the sliver carrier's origin, so the first candidate pins and
+        // the perpendicular distance is 5 mm.
+        EXPECT_EQ(r.type, ConstraintType::DistancePointLine);
+        EXPECT_NEAR(r.measured, 5.0, 1e-3);
+    }
+}
+
+// A collinear chain whose join points carry different ids but sit ~10 nm
+// apart - what a Coincident-constrained chain looks like after the solver's
+// extent-scaled tolerance. The gap gate scales for the same reason: at
+// ~600 mm that jitter is below representation noise and must be refused;
+// near the origin it is above the floor and still dims as a gap.
+TEST(DimensionResolve, SubNoiseGapsScaleEpsilonWithExtent) {
+    {   // Extent ~620 mm -> floor ~3e-4 mm > 1e-5 mm jitter: refuse.
+        Sketch sk;
+        int a1 = sk.addPoint({500.0f, 0.0f});
+        int a2 = sk.addPoint({560.0f, 0.0f});
+        int lnA = sk.addLine(a1, a2);
+        int b1 = sk.addPoint({560.0f, 1e-5f});
+        int b2 = sk.addPoint({620.0f, 1e-5f});
+        int lnB = sk.addLine(b1, b2);
+        auto r = SketchTool::resolveDimension(sk, pick(DimEntityKind::Line, lnA),
+                                              pick(DimEntityKind::Line, lnB));
+        EXPECT_FALSE(r.valid);
+    }
+    {   // Extent 20 mm -> floor ~9.5e-6 mm < 1e-5 mm jitter: gap dims.
+        Sketch sk;
+        int a1 = sk.addPoint({0.0f, 0.0f});
+        int a2 = sk.addPoint({10.0f, 0.0f});
+        int lnA = sk.addLine(a1, a2);
+        int b1 = sk.addPoint({10.0f, 1e-5f});
+        int b2 = sk.addPoint({20.0f, 1e-5f});
+        int lnB = sk.addLine(b1, b2);
+        auto r = SketchTool::resolveDimension(sk, pick(DimEntityKind::Line, lnA),
+                                              pick(DimEntityKind::Line, lnB));
+        ASSERT_TRUE(r.valid);
+        EXPECT_EQ(r.type, ConstraintType::DistancePointLine);
+        EXPECT_NEAR(r.measured, 1e-5, 1e-9);
+    }
+}
+
+// linesParallelWithinDimTol keeps resolveDimension's line-line branch fold
+// test as a standalone helper - type selection no longer consults it (the
+// contact rule decides Angle vs gap); the mirrored-DistancePointLine dedup
+// in Application::applyPendingDimension gates on it (Application-level
 // logic remains untestable here per the established exception; this
 // standalone helper is the part of that fix that IS unit-testable).
 TEST(DimensionResolve, LinesParallelWithinDimTol) {

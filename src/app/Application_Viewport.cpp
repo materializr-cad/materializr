@@ -3249,6 +3249,17 @@ void Application::renderViewport() {
                         const SketchPoint* p1 = m_activeSketch->getPoint(c.entityA);
                         const SketchPoint* p2 = m_activeSketch->getPoint(c.entityB);
                         if (!p1 || !p2) continue;
+                        // Witness chord: the measured span itself, drawn with
+                        // the same halo+stroke pair as every other dimension
+                        // marker (angle wedge, point-to-line dim line, circle
+                        // gap). Point-to-point distances used to render as a
+                        // floating tag with nothing tying it to the two
+                        // points it measures.
+                        ImVec2 wA, wB;
+                        if (toImg(dim2world(p1->pos), wA) && toImg(dim2world(p2->pos), wB)) {
+                            dl->AddLine(wA, wB, IM_COL32(20, 20, 28, 200), 3.0f);
+                            dl->AddLine(wA, wB, IM_COL32(255, 235, 120, 230), 1.5f);
+                        }
                         glm::vec2 mid = 0.5f * (p1->pos + p2->pos);
                         glm::vec2 perp(-(p2->pos.y - p1->pos.y), p2->pos.x - p1->pos.x);
                         float pl = glm::length(perp);
@@ -3554,8 +3565,7 @@ void Application::renderViewport() {
 
                     const PendingDimension& pend = m_sketchTool->getPendingDimension();
                     if (pend.valid &&
-                        (m_sketchTool->getDimPhase() == DimPhase::PlaceLabel ||
-                         m_sketchTool->getDimPhase() == DimPhase::PickSecondOrPlace)) {
+                        m_sketchTool->getDimPhase() == DimPhase::PickSecondOrPlace) {
                         char gbuf[40];
                         if (pend.type == ConstraintType::Angle)
                             std::snprintf(gbuf, sizeof(gbuf), "%.1f\xC2\xB0",
@@ -3571,6 +3581,34 @@ void Application::renderViewport() {
                         // drawing a stray leader from dimensionAutoAnchor's
                         // (0,0) fallback anchor (see the Angle branch below).
                         bool dimPreviewSkip = false;
+                        // Single-line length tentative: anchor the leader at
+                        // where the user CLICKED on the line, not its middle
+                        // (user-locked: "start the dimension where I clicked").
+                        // The committed dim stations at this same click through
+                        // the SAME shared projection (dimClickStation), so
+                        // preview and commit agree on the origin by
+                        // construction. Zero pos (programmatic picks, tests)
+                        // keeps the midpoint.
+                        if (pend.type == ConstraintType::Distance) {
+                            const DimPick pkA = m_sketchTool->getDimPickA();
+                            if (pkA.kind == DimEntityKind::Line &&
+                                (pkA.pos.x != 0.0f || pkA.pos.y != 0.0f)) {
+                                const SketchLine* pln = nullptr;
+                                for (const auto& l : m_activeSketch->getLines())
+                                    if (l.id == pkA.id) { pln = &l; break; }
+                                const SketchPoint* ps = pln ? m_activeSketch->getPoint(pln->startPointId) : nullptr;
+                                const SketchPoint* pe = pln ? m_activeSketch->getPoint(pln->endPointId) : nullptr;
+                                if (ps && pe) {
+                                    ganchor = materializr::dimClickStation(
+                                        ps->pos, pe->pos, pkA.pos);
+                                } else {
+                                    // Picked line vanished mid-gesture: no sane
+                                    // origin - skip the preview like the angle
+                                    // branch does, not a stray leader from (0,0).
+                                    dimPreviewSkip = true;
+                                }
+                            }
+                        }
                         // Pending angle dims preview the leader from where the
                         // committed render will draw the wedge marker (#243),
                         // not from dimensionAutoAnchor's Angle mean - that is
@@ -3644,6 +3682,22 @@ void Application::renderViewport() {
                         // leader reads as "measuring from the centre" and hid
                         // that a second circle click makes a rim gap.
                         bool drewSpecial = false;
+                        // Pending point-to-point distance previews the same
+                        // witness chord the committed render draws, so the
+                        // measured span shows while the label is still being
+                        // placed - the DistancePointLine and diameter
+                        // previews above do the same for their types.
+                        if (pend.type == ConstraintType::Distance) {
+                            const SketchPoint* gpa = m_activeSketch->getPoint(pend.entityA);
+                            const SketchPoint* gpb = m_activeSketch->getPoint(pend.entityB);
+                            ImVec2 wA, wB;
+                            if (gpa && gpb &&
+                                toImg(dim2world(gpa->pos), wA) &&
+                                toImg(dim2world(gpb->pos), wB)) {
+                                dl->AddLine(wA, wB, IM_COL32(20, 20, 28, 200), 3.0f);
+                                dl->AddLine(wA, wB, IM_COL32(255, 235, 120, 230), 1.5f);
+                            }
+                        }
                         if (pend.type == ConstraintType::Radius) {
                             glm::vec2 ctr(0.0f); float rad = 0.0f; bool found = false;
                             for (const auto& circ : m_activeSketch->getCircles())
@@ -7246,6 +7300,10 @@ void Application::renderViewport() {
                         // A click that landed while the ##DimEdit popup was up
                         // belongs to the popup (dismiss) - never a fresh pick.
                         if (!m_dimPopupSwallowClick) {
+                            // Shift held at the press forces the angle dim on a
+                            // separated line pair whose default is now the gap
+                            // distance (see SketchTool's contact rule).
+                            m_sketchTool->setDimForceAngle(ImGui::GetIO().KeyShift);
                             m_sketchTool->onMouseDown(sketchCoord, false);
                             if (m_sketchTool->dimReadyToCommit())
                                 applyPendingDimension();

@@ -1452,7 +1452,7 @@
  "Intersect couldn't make a valid solid from these bodies - they may not overlap, share a coincident face, or the geometry is too degenerate.": "相交无法从这些实体生成有效实体 - 它们可能不重叠、不共享重合面，或几何过于退化。",
  "Subtract couldn't make a valid solid from these bodies - they may not overlap, share a coincident face, or the geometry is too degenerate.": "减除无法从这些实体生成有效实体 - 它们可能不重叠、不共享重合面，或几何过于退化。",
  "Same entity - pick a different one.": "同一个实体 - 请换一个。",
- "These lines can't be dimensioned to each other (they meet, or are collinear).": "这两条线之间无法标注尺寸（它们相交或共线）。",
+ "These lines can't be dimensioned to each other (they are collinear).": "这两条线之间无法标注尺寸（它们共线）。",
  "That pair can't be dimensioned.": "这一对无法标注尺寸。",
  "A single point has no dimension - pick a second entity.": "单个点没有尺寸 - 请选第二个元素。",
  "Distance per side (%s)": "每侧距离（%s）",
