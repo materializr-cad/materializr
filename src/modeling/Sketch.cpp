@@ -1287,7 +1287,7 @@ bool Sketch::roundCurvedCorner(int pointId, double size, bool chamfer,
     struct Side {
         bool arc = false;
         int id = -1;           // the line or arc
-        int far = -1;          // its other end
+        int farEnd = -1;       // its other end
         bool atStart = false;  // arc: the corner is its start point
         bool cons = false;
         glm::dvec2 o{0.0};     // arc: centre
@@ -1304,9 +1304,9 @@ bool Sketch::roundCurvedCorner(int pointId, double size, bool chamfer,
         if (ln.startPointId != pointId && ln.endPointId != pointId) continue;
         Side s;
         s.id = ln.id;
-        s.far = ln.startPointId == pointId ? ln.endPointId : ln.startPointId;
+        s.farEnd = ln.startPointId == pointId ? ln.endPointId : ln.startPointId;
         s.cons = ln.isConstruction;
-        const SketchPoint* F = getPoint(s.far);
+        const SketchPoint* F = getPoint(s.farEnd);
         if (!F) return false;
         const glm::dvec2 d = glm::dvec2(F->pos) - p;
         s.reach = glm::length(d);
@@ -1320,7 +1320,7 @@ bool Sketch::roundCurvedCorner(int pointId, double size, bool chamfer,
         s.arc = true;
         s.id = a.id;
         s.atStart = a.startPointId == pointId;
-        s.far = s.atStart ? a.endPointId : a.startPointId;
+        s.farEnd = s.atStart ? a.endPointId : a.startPointId;
         s.cons = a.isConstruction;
         const SketchPoint* O = getPoint(a.centerPointId);
         const SketchPoint* S = getPoint(a.startPointId);
@@ -1445,7 +1445,7 @@ bool Sketch::roundCurvedCorner(int pointId, double size, bool chamfer,
     };
     bool eat1 = false, eat2 = false;
     if (!fits(s1, t1, eat1) || !fits(s2, t2, eat2)) return false;
-    if (eat1 && eat2 && s1.far == s2.far) return false;
+    if (eat1 && eat2 && s1.farEnd == s2.farEnd) return false;
 
     for (const auto& pg : m_polygons) {
         if (std::find(pg.vertexPointIds.begin(), pg.vertexPointIds.end(), pointId) != pg.vertexPointIds.end()) {
@@ -1456,12 +1456,12 @@ bool Sketch::roundCurvedCorner(int pointId, double size, bool chamfer,
 
     std::vector<int> made;
     auto cut = [&](const Side& s, glm::dvec2 t, bool eat) -> int {
-        const int T = eat ? s.far : addPoint(glm::vec2(t));
+        const int T = eat ? s.farEnd : addPoint(glm::vec2(t));
         if (!eat) made.push_back(T);
         if (!s.arc) {
             removeElement(s.id);
             if (!eat) {
-                const int nl = addLine(s.far, T);
+                const int nl = addLine(s.farEnd, T);
                 if (s.cons) setElementConstruction(nl, true);
                 made.push_back(nl);
             }
