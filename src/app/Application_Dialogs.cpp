@@ -1704,10 +1704,14 @@ void Application::renderSketchPatternPopup() {
     }
     ImGui::Separator();
 
-    if (m_sketchPatternFocusInput) {
+    // The first text field takes the focus (#237): the count, not the Left/Right
+    // toggles above it. With no direction picked yet there is none, so the
+    // request waits for the field to appear.
+    auto focusFirstField = [&]() {
+        if (!m_sketchPatternFocusInput) return;
         ImGui::SetKeyboardFocusHere();
         m_sketchPatternFocusInput = false;
-    }
+    };
     bool changed = false;
 
     const bool linear = m_sketchPatternKind == PatternKind::Linear;
@@ -1742,6 +1746,7 @@ void Application::renderSketchPatternPopup() {
                      const char* touchId, char* buf, size_t bufSize, float& value) {
         ImGui::Text("%s", materializr::tr(countLabel)); ImGui::SameLine();
         ImGui::SetNextItemWidth(80);
+        focusFirstField();
         materializr::inputNumberText(countId, countBuf, countBufSize,
                          ImGuiInputTextFlags_CharsDecimal);
         int newCount = std::min(maxCount, std::max(2, std::atoi(countBuf)));
@@ -1792,6 +1797,7 @@ void Application::renderSketchPatternPopup() {
     if (!linear) {
         ImGui::Text("%s", materializr::tr("Copies")); ImGui::SameLine();
         ImGui::SetNextItemWidth(80);
+        focusFirstField();
         materializr::inputNumberText("##spcount", m_sketchPatternCountBuf,
                          sizeof(m_sketchPatternCountBuf),
                          ImGuiInputTextFlags_CharsDecimal);
@@ -6228,6 +6234,9 @@ void Application::renderPrimitivePopup() {
                  ImGuiWindowFlags_NoSavedSettings |
                  ImGuiWindowFlags_AlwaysAutoResize);
     materializr::toolDialogRemember(uiScale());
+    // The first size field takes the focus when the popup opens (#237); not on
+    // touch, where a focused field raises the on-screen keyboard.
+    bool focusFirst = ImGui::IsWindowAppearing() && !materializr::touchMode();
 
     ImGui::TextColored(materializr::accentText(), "%s", materializr::tr("Dimensions"));
     // im-touch: number-pad amount fields (the native keyboard froze iOS);
@@ -6236,6 +6245,7 @@ void Application::renderPrimitivePopup() {
     // the other tools - the field's own -/+ only step one unit at a time.
     // Sizes get no 0 button (zero is not a useful size); origins keep it.
     auto dimField = [&](const char* label, double* v, bool isOrigin = false) {
+        if (focusFirst) { ImGui::SetKeyboardFocusHere(); focusFirst = false; }
         if (imTouchLayout())
             materializr::amountLengthField(label, label, v);
         else
