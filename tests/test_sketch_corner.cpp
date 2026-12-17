@@ -111,3 +111,118 @@ TEST(SketchCorner, AllFourCornersCanBeRounded) {
     EXPECT_EQ(sk.getLines().size(), 4u);
     EXPECT_EQ(sk.buildRegions().size(), 1u);
 }
+
+// ---- #256: a corner where a line meets an arc, or two arcs meet ----
+namespace {
+// A quarter disc: lines O-(10,0) and (0,10)-O, and the arc (10,0) -> (0,10) about O.
+void quarterDisc(Sketch& sk, int& a, int& b) {
+    const int o = sk.addPoint({0, 0});
+    a = sk.addPoint({10, 0});
+    b = sk.addPoint({0, 10});
+    sk.addLine(o, a);
+    sk.addLine(b, o);
+    sk.addArc(o, a, b, 10.0);
+}
+double distTo(const Sketch& sk, int pid, glm::dvec2 q) {
+    const auto* p = sk.getPoint(pid);
+    return glm::length(glm::dvec2(p->pos) - q);
+}
+// The fillet arc: the one whose radius is `r`.
+const materializr::SketchArc* arcOfRadius(const Sketch& sk, double r) {
+    for (const auto& a : sk.getArcs())
+        if (std::abs(a.radius - r) < 1e-9) return &a;
+    return nullptr;
+}
+}
+
+TEST(SketchCorner, LineMeetsArcCornerIsFilleted) {
+    Sketch sk;
+    int a = -1, b = -1;
+    quarterDisc(sk, a, b);
+    ASSERT_TRUE(sk.isRoundableCorner(a));
+    ASSERT_TRUE(sk.isRoundableCorner(b));
+
+    ASSERT_TRUE(sk.roundCorner(a, 2.0, /*chamfer=*/false));
+    EXPECT_EQ(sk.getPoint(a), nullptr);
+    ASSERT_EQ(sk.getArcs().size(), 2u);
+    const auto* f = arcOfRadius(sk, 2.0);
+    ASSERT_NE(f, nullptr);
+    // Centre 2 above the line and 2 inside the R10 arc: (sqrt(8^2 - 2^2), 2).
+    const glm::dvec2 c(std::sqrt(60.0), 2.0);
+    EXPECT_NEAR(distTo(sk, f->centerPointId, c), 0.0, 1e-4);
+    EXPECT_NEAR(distTo(sk, f->startPointId, c), 2.0, 1e-4);
+    EXPECT_NEAR(distTo(sk, f->endPointId, c), 2.0, 1e-4);
+    // The big arc kept its centre and radius; its start moved onto it, at the
+    // tangent point (on the ray from O through the fillet centre).
+    const auto* big = arcOfRadius(sk, 10.0);
+    ASSERT_NE(big, nullptr);
+    EXPECT_NEAR(distTo(sk, big->startPointId, glm::dvec2(0.0)), 10.0, 1e-4);
+    EXPECT_NEAR(distTo(sk, big->startPointId, c * (10.0 / glm::length(c))), 0.0, 1e-4);
+    EXPECT_EQ(big->endPointId, b);
+    EXPECT_EQ(sk.buildRegions().size(), 1u);
+
+    // The other corner too; still one closed region.
+    ASSERT_TRUE(sk.roundCorner(b, 2.0, false));
+    EXPECT_EQ(sk.getArcs().size(), 3u);
+    EXPECT_EQ(sk.buildRegions().size(), 1u);
+}
+
+TEST(SketchCorner, TwoArcCornerIsFilleted) {
+    // A lens: about (0,0) from (10,0) to (0,10), and about (10,10) from (0,10) to (10,0).
+    Sketch sk;
+    const int o1 = sk.addPoint({0, 0}), o2 = sk.addPoint({10, 10});
+    const int a = sk.addPoint({10, 0}), b = sk.addPoint({0, 10});
+    sk.addArc(o1, a, b, 10.0);
+    sk.addArc(o2, b, a, 10.0);
+    ASSERT_TRUE(sk.isRoundableCorner(b));
+    ASSERT_TRUE(sk.roundCorner(b, 1.0, false));
+    const auto* f = arcOfRadius(sk, 1.0);
+    ASSERT_NE(f, nullptr);
+    const auto* cp = sk.getPoint(f->centerPointId);
+    const glm::dvec2 c(cp->pos);
+    // 1 inside both R10 arcs.
+    EXPECT_NEAR(glm::length(c - glm::dvec2(0, 0)), 9.0, 1e-4);
+    EXPECT_NEAR(glm::length(c - glm::dvec2(10, 10)), 9.0, 1e-4);
+    EXPECT_LT(glm::length(c - glm::dvec2(0, 10)), 2.0) << "the crossing near the corner";
+    EXPECT_EQ(sk.buildRegions().size(), 1u);
+}
+
+TEST(SketchCorner, LineMeetsArcCornerIsChamfered) {
+    Sketch sk;
+    int a = -1, b = -1;
+    quarterDisc(sk, a, b);
+    std::vector<int> made;
+    ASSERT_TRUE(sk.roundCorner(a, 2.0, /*chamfer=*/true, &made));
+    EXPECT_EQ(sk.getArcs().size(), 1u);
+    // Setback 2 on the line, and 2 (straight) from the corner on the arc.
+    EXPECT_GE(pointNear(sk, {8, 0}), 0);
+    const auto& arc = sk.getArcs().front();
+    EXPECT_NEAR(distTo(sk, arc.startPointId, {10, 0}), 2.0, 1e-4);
+    EXPECT_NEAR(distTo(sk, arc.startPointId, {0, 0}), 10.0, 1e-4);
+    EXPECT_EQ(sk.buildRegions().size(), 1u);
+}
+
+TEST(SketchCorner, ATooBigArcCornerChangesNothing) {
+    Sketch sk;
+    int a = -1, b = -1;
+    quarterDisc(sk, a, b);
+    const size_t pts = sk.getPoints().size(), lines = sk.getLines().size();
+    EXPECT_FALSE(sk.roundCorner(a, 10.0, false)) << "no room inside an R10 arc";
+    EXPECT_FALSE(sk.roundCorner(a, 25.0, true)) << "longer than the arc's diameter";
+    EXPECT_EQ(sk.getPoints().size(), pts);
+    EXPECT_EQ(sk.getLines().size(), lines);
+    EXPECT_EQ(sk.getArcs().size(), 1u);
+    EXPECT_NE(sk.getPoint(a), nullptr);
+}
+
+TEST(SketchCorner, ASmoothLineArcJoinIsNoCorner) {
+    // The line carries on along the arc's tangent: nothing to round.
+    Sketch sk;
+    const int o = sk.addPoint({0, 0}), a = sk.addPoint({10, 0}), b = sk.addPoint({0, 10});
+    const int d = sk.addPoint({10, -5});
+    sk.addArc(o, a, b, 10.0);
+    sk.addLine(d, a);
+    ASSERT_TRUE(sk.isRoundableCorner(a));
+    EXPECT_FALSE(sk.roundCorner(a, 1.0, false));
+    EXPECT_NE(sk.getPoint(a), nullptr);
+}

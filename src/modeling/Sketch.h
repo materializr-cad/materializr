@@ -222,9 +222,10 @@ public:
     void clear();
 
     // Round (fillet) or bevel (chamfer) the corner at `pointId` where exactly two
-    // straight lines meet and nothing else is attached. `size` is the fillet
-    // radius, or the chamfer's setback along each line. Both lines are shortened
-    // to the tangent points and joined by an arc (or a straight chamfer line);
+    // straight lines meet and nothing else is attached - or a line and an arc, or
+    // two arcs (#256). `size` is the fillet radius, or the chamfer's setback along
+    // each side. Both sides are shortened to the tangent points (an arc keeps its
+    // id and centre) and joined by an arc (or a straight chamfer line);
     // the corner point goes. A polygon's corner dissolves the polygon into its
     // plain lines first, like Trim does. Returns false - and changes nothing -
     // when the point is not such a corner, the lines are (nearly) collinear, or
@@ -633,6 +634,8 @@ private:
     // stretching a line/rectangle that shares a point with an arc bends the arc
     // sensibly instead of leaving its endpoint off the circle.
     void moveEndpointPreservingArcs(int pointId, glm::vec2 newPos);
+    // roundCorner for a corner where one side or both are arcs (#256).
+    bool roundCurvedCorner(int pointId, double size, bool chamfer, std::vector<int>* createdIds);
 
     int m_nextId = 1;
     std::string m_name = "Sketch";

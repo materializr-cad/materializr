@@ -1001,12 +1001,16 @@ struct CornerLines { int l0 = -1, l1 = -1, a = -1, b = -1; };
 
 bool Sketch::isRoundableCorner(int pointId) const {
     if (!getPoint(pointId)) return false;
+    // Two curve ends meet here: two lines, a line and an arc, or two arcs (#256).
     int n = 0;
     for (const auto& ln : m_lines)
         if (ln.startPointId == pointId || ln.endPointId == pointId) ++n;
+    for (const auto& a : m_arcs) {
+        if (a.centerPointId == pointId) return false;
+        if (a.startPointId == pointId && a.endPointId == pointId) return false;
+        if (a.startPointId == pointId || a.endPointId == pointId) ++n;
+    }
     if (n != 2) return false;
-    for (const auto& a : m_arcs)
-        if (a.centerPointId == pointId || a.startPointId == pointId || a.endPointId == pointId) return false;
     for (const auto& c : m_circles)
         if (c.centerPointId == pointId) return false;
     for (const auto& sp : m_splines)
@@ -1169,6 +1173,9 @@ bool Sketch::joinLinesAt(int pointId, int* newLineId) {
 
 bool Sketch::roundCorner(int pointId, double size, bool chamfer, std::vector<int>* createdIds) {
     if (!(size > 0.0) || !isRoundableCorner(pointId)) return false;
+    for (const auto& a : m_arcs)
+        if (a.startPointId == pointId || a.endPointId == pointId)
+            return roundCurvedCorner(pointId, size, chamfer, createdIds);
 
     CornerLines cl;
     bool cons0 = false, cons1 = false;
@@ -1265,6 +1272,243 @@ bool Sketch::roundCorner(int pointId, double size, bool chamfer, std::vector<int
         const int arc = t1First ? addArc(C, T1, T2, size) : addArc(C, T2, T1, size);
         if (cons0 && cons1) setElementConstruction(arc, true);
         made.push_back(C); made.push_back(arc);
+    }
+    if (createdIds) *createdIds = std::move(made);
+    return true;
+}
+
+// A corner where one side or both are arcs (#256). Same result as two lines: each
+// side is cut back to a tangent point (fillet) or a setback point (chamfer) and an
+// arc or a line joins the two. A line is shortened as before; an arc keeps its id
+// and centre and only its end at the corner moves along it, so its constraints
+// stay. The chamfer setback on an arc is the straight distance from the corner.
+bool Sketch::roundCurvedCorner(int pointId, double size, bool chamfer,
+                               std::vector<int>* createdIds) {
+    struct Side {
+        bool arc = false;
+        int id = -1;           // the line or arc
+        int far = -1;          // its other end
+        bool atStart = false;  // arc: the corner is its start point
+        bool cons = false;
+        glm::dvec2 o{0.0};     // arc: centre
+        double R = 0.0;        // arc: radius
+        double reach = 0.0;    // how far the side goes: line length, arc sweep (rad)
+        glm::dvec2 u{0.0};     // unit tangent at the corner, pointing along the side
+    };
+    const SketchPoint* P = getPoint(pointId);
+    if (!P) return false;
+    const glm::dvec2 p(P->pos);
+
+    std::vector<Side> sides;
+    for (const auto& ln : m_lines) {
+        if (ln.startPointId != pointId && ln.endPointId != pointId) continue;
+        Side s;
+        s.id = ln.id;
+        s.far = ln.startPointId == pointId ? ln.endPointId : ln.startPointId;
+        s.cons = ln.isConstruction;
+        const SketchPoint* F = getPoint(s.far);
+        if (!F) return false;
+        const glm::dvec2 d = glm::dvec2(F->pos) - p;
+        s.reach = glm::length(d);
+        if (s.reach < 1e-6) return false;
+        s.u = d / s.reach;
+        sides.push_back(s);
+    }
+    for (const auto& a : m_arcs) {
+        if (a.startPointId != pointId && a.endPointId != pointId) continue;
+        Side s;
+        s.arc = true;
+        s.id = a.id;
+        s.atStart = a.startPointId == pointId;
+        s.far = s.atStart ? a.endPointId : a.startPointId;
+        s.cons = a.isConstruction;
+        const SketchPoint* O = getPoint(a.centerPointId);
+        const SketchPoint* S = getPoint(a.startPointId);
+        const SketchPoint* E = getPoint(a.endPointId);
+        if (!O || !S || !E || !(a.radius > 1e-6)) return false;
+        s.o = glm::dvec2(O->pos);
+        s.R = a.radius;
+        // Arcs run CCW from start to end.
+        double sw = std::atan2(double(E->pos.y) - s.o.y, double(E->pos.x) - s.o.x) -
+                    std::atan2(double(S->pos.y) - s.o.y, double(S->pos.x) - s.o.x);
+        while (sw <= 0.0) sw += 2.0 * M_PI;
+        while (sw > 2.0 * M_PI) sw -= 2.0 * M_PI;
+        s.reach = sw;
+        const glm::dvec2 r = p - s.o;
+        const double rl = glm::length(r);
+        if (rl < 1e-9) return false;
+        // Leaving the start goes CCW, leaving the end goes CW.
+        s.u = s.atStart ? glm::dvec2(-r.y, r.x) / rl : glm::dvec2(r.y, -r.x) / rl;
+        sides.push_back(s);
+    }
+    if (sides.size() != 2) return false;
+    const Side& s1 = sides[0];
+    const Side& s2 = sides[1];
+
+    // Tangent where they meet (a smooth join): there is no corner to round.
+    const double theta = std::acos(std::clamp(glm::dot(s1.u, s2.u), -1.0, 1.0));
+    if (theta < 0.02 || theta > M_PI - 0.02) return false;
+
+    constexpr double kFit = 1e-4;
+    // How far along a side a point on it lies, from the corner: a distance on a
+    // line, an angle on an arc.
+    auto along = [&](const Side& s, glm::dvec2 q) -> double {
+        if (!s.arc) return glm::dot(q - p, s.u);
+        const double a0 = std::atan2(p.y - s.o.y, p.x - s.o.x);
+        const double a1 = std::atan2(q.y - s.o.y, q.x - s.o.x);
+        double d = s.atStart ? a1 - a0 : a0 - a1;
+        while (d < 0.0) d += 2.0 * M_PI;
+        while (d >= 2.0 * M_PI) d -= 2.0 * M_PI;
+        return d;
+    };
+    auto tolOf = [&](const Side& s) { return s.arc ? kFit / s.R : kFit; };
+
+    glm::dvec2 t1, t2, c(0.0);
+    if (chamfer) {
+        auto setback = [&](const Side& s, glm::dvec2& t) -> bool {
+            if (!s.arc) { t = p + s.u * size; return true; }
+            if (size > 2.0 * s.R) return false;
+            const double phi = 2.0 * std::asin(size / (2.0 * s.R));
+            const double a0 = std::atan2(p.y - s.o.y, p.x - s.o.x);
+            const double a = s.atStart ? a0 + phi : a0 - phi;
+            t = s.o + s.R * glm::dvec2(std::cos(a), std::sin(a));
+            return true;
+        };
+        if (!setback(s1, t1) || !setback(s2, t2)) return false;
+    } else {
+        // The fillet's centre is `size` from both sides, on the inside of the
+        // corner: where the two sides' offset curves (a parallel line, a
+        // concentric circle) cross. Of the crossings, the one nearest where a
+        // two-line fillet would put it.
+        struct Off { bool circ = false; glm::dvec2 q{0.0}; glm::dvec2 d{0.0}; double rho = 0.0; };
+        auto offsetOf = [&](const Side& s, const Side& other, Off& f) -> bool {
+            glm::dvec2 n(-s.u.y, s.u.x);
+            if (glm::dot(n, other.u) < 0.0) n = -n;     // toward the inside
+            if (!s.arc) { f.circ = false; f.q = p + n * size; f.d = s.u; return true; }
+            const bool outward = glm::dot(n, p - s.o) > 0.0;
+            f.circ = true;
+            f.q = s.o;
+            f.rho = outward ? s.R + size : s.R - size;
+            return f.rho > 1e-9;
+        };
+        Off f1, f2;
+        if (!offsetOf(s1, s2, f1) || !offsetOf(s2, s1, f2)) return false;
+        auto cross2 = [](glm::dvec2 a, glm::dvec2 b) { return a.x * b.y - a.y * b.x; };
+        std::vector<glm::dvec2> cand;
+        auto lineCircle = [&](const Off& ln, const Off& ci) {
+            const glm::dvec2 w = ln.q - ci.q;
+            const double b = glm::dot(ln.d, w);
+            const double disc = b * b - (glm::dot(w, w) - ci.rho * ci.rho);
+            if (disc < -1e-12) return;
+            const double r = std::sqrt(std::max(0.0, disc));
+            cand.push_back(ln.q + ln.d * (-b + r));
+            cand.push_back(ln.q + ln.d * (-b - r));
+        };
+        if (!f1.circ && !f2.circ) {
+            const double den = cross2(f1.d, f2.d);
+            if (std::abs(den) > 1e-12)
+                cand.push_back(f1.q + f1.d * (cross2(f2.q - f1.q, f2.d) / den));
+        } else if (f1.circ != f2.circ) {
+            lineCircle(f1.circ ? f2 : f1, f1.circ ? f1 : f2);
+        } else {
+            const glm::dvec2 dv = f2.q - f1.q;
+            const double D = glm::length(dv);
+            if (D > 1e-12 && D <= f1.rho + f2.rho + 1e-9 && D >= std::abs(f1.rho - f2.rho) - 1e-9) {
+                const double a = (f1.rho * f1.rho - f2.rho * f2.rho + D * D) / (2.0 * D);
+                const double h = std::sqrt(std::max(0.0, f1.rho * f1.rho - a * a));
+                const glm::dvec2 m = f1.q + dv * (a / D);
+                const glm::dvec2 perp(-dv.y / D, dv.x / D);
+                cand.push_back(m + perp * h);
+                cand.push_back(m - perp * h);
+            }
+        }
+        if (cand.empty()) return false;
+        const glm::dvec2 est = p + glm::normalize(s1.u + s2.u) * (size / std::sin(theta * 0.5));
+        c = cand.front();
+        for (const auto& q : cand)
+            if (glm::length(q - est) < glm::length(c - est)) c = q;
+        auto foot = [&](const Side& s) {
+            if (!s.arc) return p + s.u * glm::dot(c - p, s.u);
+            return s.o + s.R * glm::normalize(c - s.o);
+        };
+        t1 = foot(s1);
+        t2 = foot(s2);
+    }
+
+    // Each cut has to land on its side, between the corner and the far end. All
+    // of a side may go (the far end is then reused), not more.
+    auto fits = [&](const Side& s, glm::dvec2 t, bool& eat) {
+        const double at = along(s, t), tol = tolOf(s);
+        if (!(at > tol) || at > s.reach + tol) return false;
+        eat = at >= s.reach - tol;
+        return true;
+    };
+    bool eat1 = false, eat2 = false;
+    if (!fits(s1, t1, eat1) || !fits(s2, t2, eat2)) return false;
+    if (eat1 && eat2 && s1.far == s2.far) return false;
+
+    for (const auto& pg : m_polygons) {
+        if (std::find(pg.vertexPointIds.begin(), pg.vertexPointIds.end(), pointId) != pg.vertexPointIds.end()) {
+            explodePolygon(pg.id);
+            break;
+        }
+    }
+
+    std::vector<int> made;
+    auto cut = [&](const Side& s, glm::dvec2 t, bool eat) -> int {
+        const int T = eat ? s.far : addPoint(glm::vec2(t));
+        if (!eat) made.push_back(T);
+        if (!s.arc) {
+            removeElement(s.id);
+            if (!eat) {
+                const int nl = addLine(s.far, T);
+                if (s.cons) setElementConstruction(nl, true);
+                made.push_back(nl);
+            }
+        } else if (eat) {
+            removeElement(s.id);
+        } else {
+            for (auto& a : m_arcs) {
+                if (a.id != s.id) continue;
+                if (s.atStart) a.startPointId = T; else a.endPointId = T;
+            }
+        }
+        return T;
+    };
+    const int T1 = cut(s1, t1, eat1);
+    const int T2 = cut(s2, t2, eat2);
+    removeElement(pointId);
+    // Constraints that named the corner or a side that went are meaningless now.
+    {
+        std::unordered_set<int> valid;
+        for (const auto& pt : m_points)   valid.insert(pt.id);
+        for (const auto& l : m_lines)     valid.insert(l.id);
+        for (const auto& ci : m_circles)  valid.insert(ci.id);
+        for (const auto& ar : m_arcs)     valid.insert(ar.id);
+        for (const auto& sp : m_splines)  valid.insert(sp.id);
+        for (const auto& pg : m_polygons) valid.insert(pg.id);
+        m_constraints.erase(
+            std::remove_if(m_constraints.begin(), m_constraints.end(),
+                [&](const Constraint& k) {
+                    return (k.entityA >= 0 && valid.find(k.entityA) == valid.end()) ||
+                           (k.entityB >= 0 && valid.find(k.entityB) == valid.end());
+                }),
+            m_constraints.end());
+    }
+
+    const bool consBoth = s1.cons && s2.cons;
+    if (chamfer) {
+        const int bevel = addLine(T1, T2);
+        if (consBoth) setElementConstruction(bevel, true);
+        made.push_back(bevel);
+    } else {
+        const int C = addPoint(glm::vec2(c));
+        const glm::dvec2 r1 = t1 - c, r2 = t2 - c;
+        const bool t1First = (r1.x * r2.y - r1.y * r2.x) > 0.0;   // the short way round
+        const int arc = t1First ? addArc(C, T1, T2, size) : addArc(C, T2, T1, size);
+        if (consBoth) setElementConstruction(arc, true);
+        made.push_back(C);
+        made.push_back(arc);
     }
     if (createdIds) *createdIds = std::move(made);
     return true;
