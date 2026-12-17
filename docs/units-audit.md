@@ -7,7 +7,7 @@ classifier is heuristic; rows it cannot decide are pinned in the script's OVERRI
 
 ## Controls by dimension
 
-- CONVERTED: 164
+- CONVERTED: 166
 - absolute-mm: 2
 - angle: 42
 - count: 1
@@ -85,7 +85,9 @@ classifier is heuristic; rows it cannot decide are pinned in the script's OVERRI
 | CONVERTED | src/app/Application_Dialogs.cpp | `if (materializr::lengthSlider(materializr::trFormat("Height (%s)", materializr::unitSuffix()).c_str(), &h, 1.0` |
 | CONVERTED | src/app/Application_Dialogs.cpp | `if (materializr::lengthSlider(materializr::trFormat("Chord (%s)", materializr::unitSuffix()).c_str(), &chord, ` |
 | seconds | src/app/Application_Dialogs.cpp | `if (ImGui::SliderInt(materializr::tr("Points per surface"), &budget, 8, 200) &&` |
-| CONVERTED | src/app/Application_Dialogs.cpp | `if (materializr::lengthSlider(materializr::trFormat("Width (%s)", materializr::unitSuffix()).c_str(), &w, 1.0f` |
+| CONVERTED | src/app/Application_Dialogs.cpp | `edited = materializr::amountLengthField("svgWidth", wLabel.c_str(), &w,` |
+| CONVERTED | src/app/Application_Dialogs.cpp | `edited = materializr::lengthField(wLabel.c_str(), &w).changed;` |
+| CONVERTED | src/app/Application_Dialogs.cpp | `edited \|= materializr::lengthStepperRow("##step", &w, /*allowNegative=*/true,` |
 | CONVERTED | src/app/Application_Dialogs.cpp | `edited = materializr::amountLengthField("polySize", sizeLabel, &size);` |
 | CONVERTED | src/app/Application_Dialogs.cpp | `edited = materializr::lengthField(sizeLabel, &size).changed;` |
 | CONVERTED | src/app/Application_Dialogs.cpp | `edited \|= materializr::lengthStepperRow("##step", &size, /*allowNegative=*/true,` |

@@ -5599,19 +5599,35 @@ void Application::renderSvgToolPanel() {
         ImGui::TextDisabled(materializr::tr("%d path(s) ready."),
                             static_cast<int>(svg.loops.size()));
 
-        float w = m_sketchTool->getSvgWidth();
-        ImGui::SetNextItemWidth(220.0f);
-        if (materializr::lengthSlider(materializr::trFormat("Width (%s)", materializr::unitSuffix()).c_str(), &w, 1.0f, 300.0f))
-            m_sketchTool->setSvgWidth(w);
+        // Width: typed, with the -10 .. +10 row under it like the other tools'
+        // sizes (#250); the old slider only moved in coarse steps.
+        {
+            const std::string wLabel = materializr::trFormat("Width (%s)", materializr::unitSuffix());
+            float w = m_sketchTool->getSvgWidth();
+            bool edited = false;
+            if (imTouchLayout())
+                edited = materializr::amountLengthField("svgWidth", wLabel.c_str(), &w,
+                                                        /*allowSign=*/false, 0.1f, 10000.0f);
+            else
+                edited = materializr::lengthField(wLabel.c_str(), &w).changed;
+            ImGui::PushID("svgWidthStep");
+            edited |= materializr::lengthStepperRow("##step", &w, /*allowNegative=*/true,
+                                                    0.1f, 10000.0f, 0.0f, /*showZero=*/false);
+            ImGui::PopID();
+            if (edited && w >= 0.1f) m_sketchTool->setSvgWidth(w);
+        }
 
+        // Angle: any whole degree can be typed (#250); the buttons still turn a quarter.
         int ang = m_sketchTool->getTextAngle();
+        ImGui::SetNextItemWidth(materializr::uiSz(140, 0).x);
+        if (ImGui::InputInt(materializr::tr("Angle (deg)"), &ang, 0, 0))
+            m_sketchTool->setTextAngle(ang);
+        ang = m_sketchTool->getTextAngle();
         if (ImGui::Button(materializr::tr("Rotate left")))
             m_sketchTool->setTextAngle(ang + 90);
         ImGui::SameLine();
         if (ImGui::Button(materializr::tr("Rotate right")))
             m_sketchTool->setTextAngle(ang - 90);
-        ImGui::SameLine();
-        ImGui::TextDisabled(materializr::tr("%d deg"), m_sketchTool->getTextAngle());
 
         // Preview box: artwork extents centred on the cursor anchor.
         {
