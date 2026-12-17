@@ -7,7 +7,7 @@ classifier is heuristic; rows it cannot decide are pinned in the script's OVERRI
 
 ## Controls by dimension
 
-- CONVERTED: 166
+- CONVERTED: 167
 - absolute-mm: 2
 - angle: 42
 - count: 1
@@ -149,6 +149,7 @@ classifier is heuristic; rows it cannot decide are pinned in the script's OVERRI
 | CONVERTED | src/app/FaceOpControllers.cpp | `if (materializr::lengthStepperRow("shellStep", &m_thickness,` |
 | angle | src/app/FaceOpControllers.cpp | `if (materializr::stepperRow("taperStep", &m_angle,` |
 | angle | src/app/FaceOpControllers.cpp | `touchui::amountField("taperAmt", nullptr, &m_angle, "deg", 1,` |
+| CONVERTED | src/app/FaceOpControllers.cpp | `const materializr::LengthEdit e = materializr::lengthField("##projDepth", &t);` |
 | CONVERTED | src/app/FaceOpControllers.cpp | `if (materializr::lengthStepperRow("projDepthStep", &m_depth,` |
 | CONVERTED | src/app/FaceOpControllers.cpp | `materializr::amountLengthField("projAmt", nullptr, &m_depth, /*allowSign=*/false, 0.1f, 10.0f))` |
 | percent | src/app/FaceOpControllers.cpp | `bool edited = materializr::inputNumber(id, &t, 0.0f, 0.0f, "%.0f",` |

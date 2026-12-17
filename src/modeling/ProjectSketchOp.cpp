@@ -395,7 +395,25 @@ bool ProjectSketchOp::execute(Document& doc) {
         GProp_GProps fg;
         BRepGProp::SurfaceProperties(m_targetFace, fg);
         gp_Vec toFace(org, fg.CentreOfMass());
-        if (toFace.Dot(gp_Vec(dir)) < 0.0) dir.Reverse();
+        const double towardFace = toFace.Dot(gp_Vec(dir));
+        if (std::abs(towardFace) > 1e-4) {
+            if (towardFace < 0.0) dir.Reverse();
+        } else {
+            // The sketch lies in the face's own plane - drawn on that face (#252) -
+            // so "toward the face" says nothing and the sign of a rounding error
+            // picked the way: an engrave could dig out into the air and cut
+            // nothing. Go into the body instead, against the face's outward
+            // normal (BRepGProp_Face carries the face's orientation in the solid).
+            try {
+                BRepGProp_Face pf(m_targetFace);
+                double u1, u2, v1, v2;
+                pf.Bounds(u1, u2, v1, v2);
+                gp_Pnt c;
+                gp_Vec n;
+                pf.Normal((u1 + u2) * 0.5, (v1 + v2) * 0.5, c, n);
+                if (n.Magnitude() > 1e-9 && n.Dot(gp_Vec(dir)) > 0.0) dir.Reverse();
+            } catch (...) {}
+        }
 
         // If the target is a CYLINDER, wrap the sketch around it (label-style)
         // rather than ray-projecting: ray projection can't reach past the

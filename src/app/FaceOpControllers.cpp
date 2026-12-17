@@ -728,7 +728,23 @@ void ProjectSketchController::panelBody(const IopContext& ctx,
         ImGui::TextDisabled("%s", materializr::tr("Cut or raise along the radius of the cylinder, not straight in."));
     }
 
-    ImGui::TextDisabled("%s", materializr::trFormat("Depth: %s", materializr::fmtLength(m_depth)).c_str());
+    if (ctx.cornerCommitUi) {
+        ImGui::TextDisabled("%s", materializr::trFormat("Depth: %s", materializr::fmtLength(m_depth)).c_str());
+    } else {
+        // Typed (#251), held to the stepper's range: applied while it is in range,
+        // pulled into it on leaving the field.
+        ImGui::TextUnformatted(materializr::trFormat("Depth (%s)", materializr::unitSuffix()).c_str());
+        ImGui::SameLine();
+        float t = m_depth;
+        ImGui::SetNextItemWidth(materializr::uiW(90.0f));
+        const materializr::LengthEdit e = materializr::lengthField("##projDepth", &t);
+        const float lo = 0.1f, hi = 10.0f;
+        if (e.changed && t >= lo && t <= hi && t != m_depth) { m_depth = t; changed = true; }
+        if (ImGui::IsItemDeactivatedAfterEdit()) {
+            const float c = std::min(hi, std::max(lo, t));
+            if (c != m_depth) { m_depth = c; changed = true; }
+        }
+    }
     if (materializr::lengthStepperRow("projDepthStep", &m_depth,
                                 /*allowNegative=*/true, 0.1f, 10.0f)) {
         changed = true;
