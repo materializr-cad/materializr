@@ -307,6 +307,17 @@ src/modeling/Sketch.cpp: // ~0.2 mm chords: on a 1 mm radius that is a 0.005 mm 
 src/modeling/Sketch.h: // from one contour (Subtract on a 10 mm circle) should follow its copies, but
 src/modeling/Sketch.h: // (chord error well under 0.01 mm at ordinary sizes).
 src/modeling/SketchConstraints.h: // dimension label rather than clicking it. Pixels rather than sketch mm because
+src/modeling/SketchConstraints.h: float arcR = 0.0f;                   // wedge radius: min(lenA,lenB)/4 clamped to [2, 20] mm;
+src/modeling/SketchConstraints.h: constexpr float kWeldedEps = 0.05f;   // mm: loose-coincident tier
+src/modeling/SketchConstraints.h: // at any sane zoom (arc length = |diff| * arcR; at the 2 mm floor a
+src/modeling/SketchConstraints.h: // 0.3 deg sweep spans ~0.01 mm), so the auto-switched angle dim read as
+src/modeling/SketchConstraints.h: // kMinTinyArcLen mm of arc, but never more than 4x the stock radius -
+src/modeling/SketchConstraints.h: constexpr float kMinTinyArcLen = 2.0f;   // mm of visible arc we aim for
+src/modeling/SketchConstraints.h: // on long legs draws |diff| * arcR mm of curve - at the stock 20 mm clamp
+src/modeling/SketchConstraints.h: // a 176.9 deg corner spans ~62 mm and bulges across the whole profile,
+src/modeling/SketchConstraints.h: // >300 mm radius to trip this cap, which the stock clamp never reaches.
+src/modeling/SketchConstraints.h: // (~4.8 mm) and the 2 mm floor is never violated.
+src/modeling/SketchConstraints.h: constexpr float kMaxWedgeArcLen = 15.0f;   // mm of drawn curve we allow
 src/modeling/SketchOffset.cpp: // only leave a false cusp (#222: arches of ~0.8 mm radius
 src/modeling/SketchOffset.cpp: // offset by 0.2 mm). Take the one point on the bisector,
 src/modeling/SketchOffset.cpp: // comfortably more than 1e-3 mm - so an analytic epsilon condemns perfectly
@@ -361,7 +372,10 @@ src/modeling/SketchTool.cpp: // Same shape as tolStep()'s screen term. The 0.3 m
 src/modeling/SketchTool.cpp: // there is one it is capped in pixels too: left at 0.3 mm it was hundreds of
 src/modeling/SketchTool.cpp: // It used to be a hand-rolled scan at 1e-4 mm, which is exact equality
 src/modeling/SketchTool.cpp: // sketch to extrude" after switching feet -> mm, then as "I can't close
+src/modeling/SketchTool.cpp: // 1 mm, ~0.25 um at 500 mm) - far below real geometry.
+src/modeling/SketchTool.h: // pos = where on the entity the user clicked (sketch mm), stamped by
 src/modeling/SketchTool.h: // current geometry value: mm for distances, RADIUS in mm for Radius (UI
+src/modeling/SketchTool.h: // the user clicked on the FIRST-picked line (the carrier), sketch mm,
 src/modeling/SketchTool.h: double size = 0.0;            //   in mm, in the sense above
 src/modeling/SketchTool.h: //            circleDiameter()), Arc chord. mm.
 src/modeling/SketchTool.h: //   hasApex  Arc: the sweep in degrees or the radius in mm, per ArcDimMode.
@@ -392,6 +406,7 @@ src/modeling/SketchTool.h: // 0.3-0.5 mm (which at a 0.001 mm view is hundreds o
 src/modeling/SketchTool.h: // with the zoom - so at the deepest zoom a 0.5 mm radius covered the whole
 src/modeling/SketchTool.h: // on the drawing (a 90-degree corner versus a 6 mm fillet run). The cursor's
 src/modeling/SketchTool.h: // display->mm on the way in, so under inches a typed 180 deg arrived as
+src/modeling/SketchTool.h: // extent (SketchSolver.cpp), so past a few hundred mm a constrained pair
 src/modeling/SketchTool.h: // or diameter (2-point mode) to whole grid units, so a 1 mm grid can't
 src/modeling/SketchTool.h: // produce a 10.05 mm circle. No-op when grid snap is off.
 src/modeling/SketchTool.h: float m_textHeight = 8.0f;  // capital height, mm

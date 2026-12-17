@@ -255,9 +255,13 @@ inline bool cappedStepperInput(const char* label, double* v, double step, double
     // off the item, so IsItemEdited() is never true here and a typed value was
     // dropped. InputScalar reads EditedInternal, which MarkItemEdited sets
     // regardless of that flag.
+    // An emptied field (Backspace or Delete over the auto-selected text) is not
+    // a typed 0, as InputScalar has it: the value stays. Read as 0 it locked a
+    // shape tool's size at 0, so every click was refused (#255).
     if (g.LastItemData.StatusFlags & ImGuiItemStatusFlags_EditedInternal) {
-        const double parsed = std::strtod(buf, nullptr);
-        if (parsed != *v) { *v = parsed; changed = true; }
+        char* end = nullptr;
+        const double parsed = std::strtod(buf, &end);
+        if (end != buf && parsed != *v) { *v = parsed; changed = true; }
     }
     if (active) *active = ImGui::IsItemActive();
     g.LastItemData.ItemFlags &= ~ImGuiItemFlags_NoMarkEdited;

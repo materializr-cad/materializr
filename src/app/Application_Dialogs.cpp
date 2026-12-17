@@ -1704,10 +1704,14 @@ void Application::renderSketchPatternPopup() {
     }
     ImGui::Separator();
 
-    if (m_sketchPatternFocusInput) {
+    // The first text field takes the focus (#237): the count, not the Left/Right
+    // toggles above it. With no direction picked yet there is none, so the
+    // request waits for the field to appear.
+    auto focusFirstField = [&]() {
+        if (!m_sketchPatternFocusInput) return;
         ImGui::SetKeyboardFocusHere();
         m_sketchPatternFocusInput = false;
-    }
+    };
     bool changed = false;
 
     const bool linear = m_sketchPatternKind == PatternKind::Linear;
@@ -1742,6 +1746,7 @@ void Application::renderSketchPatternPopup() {
                      const char* touchId, char* buf, size_t bufSize, float& value) {
         ImGui::Text("%s", materializr::tr(countLabel)); ImGui::SameLine();
         ImGui::SetNextItemWidth(80);
+        focusFirstField();
         materializr::inputNumberText(countId, countBuf, countBufSize,
                          ImGuiInputTextFlags_CharsDecimal);
         int newCount = std::min(maxCount, std::max(2, std::atoi(countBuf)));
@@ -1792,6 +1797,7 @@ void Application::renderSketchPatternPopup() {
     if (!linear) {
         ImGui::Text("%s", materializr::tr("Copies")); ImGui::SameLine();
         ImGui::SetNextItemWidth(80);
+        focusFirstField();
         materializr::inputNumberText("##spcount", m_sketchPatternCountBuf,
                          sizeof(m_sketchPatternCountBuf),
                          ImGuiInputTextFlags_CharsDecimal);
@@ -5593,19 +5599,35 @@ void Application::renderSvgToolPanel() {
         ImGui::TextDisabled(materializr::tr("%d path(s) ready."),
                             static_cast<int>(svg.loops.size()));
 
-        float w = m_sketchTool->getSvgWidth();
-        ImGui::SetNextItemWidth(220.0f);
-        if (materializr::lengthSlider(materializr::trFormat("Width (%s)", materializr::unitSuffix()).c_str(), &w, 1.0f, 300.0f))
-            m_sketchTool->setSvgWidth(w);
+        // Width: typed, with the -10 .. +10 row under it like the other tools'
+        // sizes (#250); the old slider only moved in coarse steps.
+        {
+            const std::string wLabel = materializr::trFormat("Width (%s)", materializr::unitSuffix());
+            float w = m_sketchTool->getSvgWidth();
+            bool edited = false;
+            if (imTouchLayout())
+                edited = materializr::amountLengthField("svgWidth", wLabel.c_str(), &w,
+                                                        /*allowSign=*/false, 0.1f, 10000.0f);
+            else
+                edited = materializr::lengthField(wLabel.c_str(), &w).changed;
+            ImGui::PushID("svgWidthStep");
+            edited |= materializr::lengthStepperRow("##step", &w, /*allowNegative=*/true,
+                                                    0.1f, 10000.0f, 0.0f, /*showZero=*/false);
+            ImGui::PopID();
+            if (edited && w >= 0.1f) m_sketchTool->setSvgWidth(w);
+        }
 
+        // Angle: any whole degree can be typed (#250); the buttons still turn a quarter.
         int ang = m_sketchTool->getTextAngle();
+        ImGui::SetNextItemWidth(materializr::uiSz(140, 0).x);
+        if (ImGui::InputInt(materializr::tr("Angle (deg)"), &ang, 0, 0))
+            m_sketchTool->setTextAngle(ang);
+        ang = m_sketchTool->getTextAngle();
         if (ImGui::Button(materializr::tr("Rotate left")))
             m_sketchTool->setTextAngle(ang + 90);
         ImGui::SameLine();
         if (ImGui::Button(materializr::tr("Rotate right")))
             m_sketchTool->setTextAngle(ang - 90);
-        ImGui::SameLine();
-        ImGui::TextDisabled(materializr::tr("%d deg"), m_sketchTool->getTextAngle());
 
         // Preview box: artwork extents centred on the cursor anchor.
         {
@@ -6228,6 +6250,9 @@ void Application::renderPrimitivePopup() {
                  ImGuiWindowFlags_NoSavedSettings |
                  ImGuiWindowFlags_AlwaysAutoResize);
     materializr::toolDialogRemember(uiScale());
+    // The first size field takes the focus when the popup opens (#237); not on
+    // touch, where a focused field raises the on-screen keyboard.
+    bool focusFirst = ImGui::IsWindowAppearing() && !materializr::touchMode();
 
     ImGui::TextColored(materializr::accentText(), "%s", materializr::tr("Dimensions"));
     // im-touch: number-pad amount fields (the native keyboard froze iOS);
@@ -6236,6 +6261,7 @@ void Application::renderPrimitivePopup() {
     // the other tools - the field's own -/+ only step one unit at a time.
     // Sizes get no 0 button (zero is not a useful size); origins keep it.
     auto dimField = [&](const char* label, double* v, bool isOrigin = false) {
+        if (focusFirst) { ImGui::SetKeyboardFocusHere(); focusFirst = false; }
         if (imTouchLayout())
             materializr::amountLengthField(label, label, v);
         else

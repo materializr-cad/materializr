@@ -7,7 +7,7 @@ classifier is heuristic; rows it cannot decide are pinned in the script's OVERRI
 
 ## Controls by dimension
 
-- CONVERTED: 164
+- CONVERTED: 167
 - absolute-mm: 2
 - angle: 42
 - count: 1
@@ -85,7 +85,9 @@ classifier is heuristic; rows it cannot decide are pinned in the script's OVERRI
 | CONVERTED | src/app/Application_Dialogs.cpp | `if (materializr::lengthSlider(materializr::trFormat("Height (%s)", materializr::unitSuffix()).c_str(), &h, 1.0` |
 | CONVERTED | src/app/Application_Dialogs.cpp | `if (materializr::lengthSlider(materializr::trFormat("Chord (%s)", materializr::unitSuffix()).c_str(), &chord, ` |
 | seconds | src/app/Application_Dialogs.cpp | `if (ImGui::SliderInt(materializr::tr("Points per surface"), &budget, 8, 200) &&` |
-| CONVERTED | src/app/Application_Dialogs.cpp | `if (materializr::lengthSlider(materializr::trFormat("Width (%s)", materializr::unitSuffix()).c_str(), &w, 1.0f` |
+| CONVERTED | src/app/Application_Dialogs.cpp | `edited = materializr::amountLengthField("svgWidth", wLabel.c_str(), &w,` |
+| CONVERTED | src/app/Application_Dialogs.cpp | `edited = materializr::lengthField(wLabel.c_str(), &w).changed;` |
+| CONVERTED | src/app/Application_Dialogs.cpp | `edited \|= materializr::lengthStepperRow("##step", &w, /*allowNegative=*/true,` |
 | CONVERTED | src/app/Application_Dialogs.cpp | `edited = materializr::amountLengthField("polySize", sizeLabel, &size);` |
 | CONVERTED | src/app/Application_Dialogs.cpp | `edited = materializr::lengthField(sizeLabel, &size).changed;` |
 | CONVERTED | src/app/Application_Dialogs.cpp | `edited \|= materializr::lengthStepperRow("##step", &size, /*allowNegative=*/true,` |
@@ -147,6 +149,7 @@ classifier is heuristic; rows it cannot decide are pinned in the script's OVERRI
 | CONVERTED | src/app/FaceOpControllers.cpp | `if (materializr::lengthStepperRow("shellStep", &m_thickness,` |
 | angle | src/app/FaceOpControllers.cpp | `if (materializr::stepperRow("taperStep", &m_angle,` |
 | angle | src/app/FaceOpControllers.cpp | `touchui::amountField("taperAmt", nullptr, &m_angle, "deg", 1,` |
+| CONVERTED | src/app/FaceOpControllers.cpp | `const materializr::LengthEdit e = materializr::lengthField("##projDepth", &t);` |
 | CONVERTED | src/app/FaceOpControllers.cpp | `if (materializr::lengthStepperRow("projDepthStep", &m_depth,` |
 | CONVERTED | src/app/FaceOpControllers.cpp | `materializr::amountLengthField("projAmt", nullptr, &m_depth, /*allowSign=*/false, 0.1f, 10.0f))` |
 | percent | src/app/FaceOpControllers.cpp | `bool edited = materializr::inputNumber(id, &t, 0.0f, 0.0f, "%.0f",` |
@@ -280,7 +283,7 @@ classifier is heuristic; rows it cannot decide are pinned in the script's OVERRI
 
 - CONVERTED: 1
 - allowed-by-hand: 93
-- comment: 332
+- comment: 347
 - diagnostic: 13
 - identifier/other: 14
 
@@ -595,6 +598,17 @@ classifier is heuristic; rows it cannot decide are pinned in the script's OVERRI
 | comment | src/modeling/Sketch.h | `// from one contour (Subtract on a 10 mm circle) should follow its copies, but` |
 | comment | src/modeling/Sketch.h | `// (chord error well under 0.01 mm at ordinary sizes).` |
 | comment | src/modeling/SketchConstraints.h | `// dimension label rather than clicking it. Pixels rather than sketch mm because` |
+| comment | src/modeling/SketchConstraints.h | `float arcR = 0.0f;                   // wedge radius: min(lenA,lenB)/4 clamped to [2, 20] mm;` |
+| comment | src/modeling/SketchConstraints.h | `constexpr float kWeldedEps = 0.05f;   // mm: loose-coincident tier` |
+| comment | src/modeling/SketchConstraints.h | `// at any sane zoom (arc length = \|diff\| * arcR; at the 2 mm floor a` |
+| comment | src/modeling/SketchConstraints.h | `// 0.3 deg sweep spans ~0.01 mm), so the auto-switched angle dim read as` |
+| comment | src/modeling/SketchConstraints.h | `// kMinTinyArcLen mm of arc, but never more than 4x the stock radius -` |
+| comment | src/modeling/SketchConstraints.h | `constexpr float kMinTinyArcLen = 2.0f;   // mm of visible arc we aim for` |
+| comment | src/modeling/SketchConstraints.h | `// on long legs draws \|diff\| * arcR mm of curve - at the stock 20 mm clamp` |
+| comment | src/modeling/SketchConstraints.h | `// a 176.9 deg corner spans ~62 mm and bulges across the whole profile,` |
+| comment | src/modeling/SketchConstraints.h | `// >300 mm radius to trip this cap, which the stock clamp never reaches.` |
+| comment | src/modeling/SketchConstraints.h | `// (~4.8 mm) and the 2 mm floor is never violated.` |
+| comment | src/modeling/SketchConstraints.h | `constexpr float kMaxWedgeArcLen = 15.0f;   // mm of drawn curve we allow` |
 | comment | src/modeling/SketchOffset.cpp | `// only leave a false cusp (#222: arches of ~0.8 mm radius` |
 | comment | src/modeling/SketchOffset.cpp | `// offset by 0.2 mm). Take the one point on the bisector,` |
 | comment | src/modeling/SketchOffset.cpp | `// comfortably more than 1e-3 mm - so an analytic epsilon condemns perfectly` |
@@ -649,7 +663,10 @@ classifier is heuristic; rows it cannot decide are pinned in the script's OVERRI
 | comment | src/modeling/SketchTool.cpp | `// there is one it is capped in pixels too: left at 0.3 mm it was hundreds of` |
 | comment | src/modeling/SketchTool.cpp | `// It used to be a hand-rolled scan at 1e-4 mm, which is exact equality` |
 | comment | src/modeling/SketchTool.cpp | `// sketch to extrude" after switching feet -> mm, then as "I can't close` |
+| comment | src/modeling/SketchTool.cpp | `// 1 mm, ~0.25 um at 500 mm) - far below real geometry.` |
+| comment | src/modeling/SketchTool.h | `// pos = where on the entity the user clicked (sketch mm), stamped by` |
 | comment | src/modeling/SketchTool.h | `// current geometry value: mm for distances, RADIUS in mm for Radius (UI` |
+| comment | src/modeling/SketchTool.h | `// the user clicked on the FIRST-picked line (the carrier), sketch mm,` |
 | comment | src/modeling/SketchTool.h | `double size = 0.0;            //   in mm, in the sense above` |
 | comment | src/modeling/SketchTool.h | `//            circleDiameter()), Arc chord. mm.` |
 | comment | src/modeling/SketchTool.h | `//   hasApex  Arc: the sweep in degrees or the radius in mm, per ArcDimMode.` |
@@ -680,6 +697,7 @@ classifier is heuristic; rows it cannot decide are pinned in the script's OVERRI
 | comment | src/modeling/SketchTool.h | `// with the zoom - so at the deepest zoom a 0.5 mm radius covered the whole` |
 | comment | src/modeling/SketchTool.h | `// on the drawing (a 90-degree corner versus a 6 mm fillet run). The cursor's` |
 | comment | src/modeling/SketchTool.h | `// display->mm on the way in, so under inches a typed 180 deg arrived as` |
+| comment | src/modeling/SketchTool.h | `// extent (SketchSolver.cpp), so past a few hundred mm a constrained pair` |
 | comment | src/modeling/SketchTool.h | `// or diameter (2-point mode) to whole grid units, so a 1 mm grid can't` |
 | comment | src/modeling/SketchTool.h | `// produce a 10.05 mm circle. No-op when grid snap is off.` |
 | comment | src/modeling/SketchTool.h | `float m_textHeight = 8.0f;  // capital height, mm` |

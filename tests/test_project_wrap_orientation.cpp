@@ -14,6 +14,7 @@
 
 #include <BRepCheck_Analyzer.hxx>
 #include <BRepGProp.hxx>
+#include <BRepPrimAPI_MakeBox.hxx>
 #include <BRepPrimAPI_MakeCylinder.hxx>
 #include <GProp_GProps.hxx>
 #include <TopExp_Explorer.hxx>
@@ -287,4 +288,50 @@ TEST(ProjectRadial, AMarkWiderThanTheSilhouetteWrapsRoundWithSquareEdges) {
                                                                 : (1.0 + 1.0 / 20.0);
         EXPECT_NEAR(r.delta, 35.0 * 6.0 * k, 35.0 * 6.0 * k * 0.01);
     }
+}
+
+// #252: a sketch drawn ON the face it is projected onto (its plane is the face's
+// plane) engraved nothing - "toward the face" was a dot product of exactly 0, and
+// its sign sent the cut out into the air. It must go into the body by the depth
+// asked for, whichever way the sketch's normal points.
+namespace {
+double volumeChange(const gp_Dir& sketchNormal, ProjectSketchOp::Mode mode) {
+    Document doc;
+    const int body = doc.addBody(BRepPrimAPI_MakeBox(10.0, 10.0, 10.0).Shape(), "Box");
+    auto sk = std::make_shared<Sketch>();
+    // On the top face (z = 10), origin at a corner of it, as a sketch on a face is.
+    sk->setPlane(gp_Pln(gp_Ax3(gp_Pnt(0, 0, 10), sketchNormal, gp_Dir(1, 0, 0))));
+    const glm::vec2 c = sketchNormal.Z() > 0 ? glm::vec2(5, 5) : glm::vec2(5, -5);
+    sk->addCircle(sk->addPoint(c), 3.0);
+    const int sid = doc.addSketch(sk, "Sketch 1");
+
+    TopoDS_Face top;
+    for (TopExp_Explorer e(doc.getBody(body), TopAbs_FACE); e.More(); e.Next()) {
+        GProp_GProps g;
+        BRepGProp::SurfaceProperties(e.Current(), g);
+        if (std::fabs(g.CentreOfMass().Z() - 10.0) < 1e-6) top = TopoDS::Face(e.Current());
+    }
+    if (top.IsNull()) return 1e9;
+    GProp_GProps g0; BRepGProp::VolumeProperties(doc.getBody(body), g0);
+    ProjectSketchOp op;
+    op.setBody(body);
+    op.setTargetFace(top);
+    op.setSketchId(sid);
+    op.setDepth(5.0);
+    op.setMode(mode);
+    if (!op.execute(doc)) return 1e9;
+    GProp_GProps g1; BRepGProp::VolumeProperties(doc.getBody(body), g1);
+    return g1.Mass() - g0.Mass();
+}
+} // namespace
+
+TEST(ProjectOnItsOwnFace, EngraveCutsInByTheDepth) {
+    const double want = M_PI * 9.0 * 5.0;
+    EXPECT_NEAR(volumeChange(gp_Dir(0, 0, 1), ProjectSketchOp::Mode::Engrave), -want, 0.5);
+    EXPECT_NEAR(volumeChange(gp_Dir(0, 0, -1), ProjectSketchOp::Mode::Engrave), -want, 0.5);
+}
+
+TEST(ProjectOnItsOwnFace, EmbossRaisesByTheDepth) {
+    const double want = M_PI * 9.0 * 5.0;
+    EXPECT_NEAR(volumeChange(gp_Dir(0, 0, 1), ProjectSketchOp::Mode::Emboss), want, 0.5);
 }
