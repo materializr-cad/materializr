@@ -283,6 +283,8 @@ src/modeling/PatchOp.h: double tol3d       = 1e-4;   // G0: max gap to the bound
 src/modeling/PatchOp.h: double g0Error() const { return m_g0Error; }  // mm
 src/modeling/PlaneReferences.cpp: constexpr double kPlaneTol = 1e-3;     // mm: "lies on the plane"
 src/modeling/PrimitiveOp.h: // Box: XYZ extents in mm.
+src/modeling/ProjectSketchOp.cpp: // move the whole old face was stamped (#252: the box's top 5 mm cut away).
+src/modeling/ProjectSketchOp.cpp: // engrave cut a 0.05 mm sliver and an emboss sank into the solid. A
 src/modeling/PushPullOp.cpp: // BRepAlgoAPI_Cut of coincident faces yields ~1e-3 mm³ of noise). Such
 src/modeling/PushPullOp.cpp: // leave ~1e-3 mm³ slivers, and the plug/hole pair can
 src/modeling/PushPullOp.cpp: // Region anchor: "<x>:<y>" in sketch-plane mm.

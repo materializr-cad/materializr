@@ -14,6 +14,8 @@
 #include <BRepBuilderAPI_MakeEdge.hxx>
 #include <BRepBuilderAPI_Transform.hxx>
 #include <BRepAdaptor_Curve.hxx>
+#include <BRepAdaptor_Surface.hxx>
+#include <GeomAbs_SurfaceType.hxx>
 #include <BRepTools_WireExplorer.hxx>
 #include <BRepLib.hxx>
 #include <GCPnts_QuasiUniformDeflection.hxx>
@@ -69,6 +71,19 @@ double faceArea(const TopoDS_Shape& s) {
     GProp_GProps g;
     BRepGProp::SurfaceProperties(s, g);
     return g.Mass();
+}
+
+// The face's outward normal at the middle of its parameter range (BRepGProp_Face
+// carries the face's orientation in the solid). False if it can't be had.
+bool outwardNormal(const TopoDS_Face& f, gp_Vec& n) {
+    try {
+        BRepGProp_Face p(f);
+        double u1, u2, v1, v2;
+        p.Bounds(u1, u2, v1, v2);
+        gp_Pnt c;
+        p.Normal((u1 + u2) * 0.5, (v1 + v2) * 0.5, c, n);
+        return n.Magnitude() > 1e-9;
+    } catch (...) { return false; }
 }
 
 // Project one sketch wire onto the target face; of the closed candidates
@@ -363,56 +378,70 @@ bool ProjectSketchOp::execute(Document& doc) {
                     // Orientation sanity guard (see MoveFaceOp): a resolution
                     // that flips the face normal is a mis-resolve - keep the
                     // stale handle's behaviour rather than stamp a wrong wall.
-                    auto normalOf = [](const TopoDS_Face& fc, gp_Vec& n) -> bool {
-                        try {
-                            BRepGProp_Face p(fc);
-                            double u1, u2, v1, v2; p.Bounds(u1, u2, v1, v2);
-                            gp_Pnt c; p.Normal((u1+u2)*0.5, (v1+v2)*0.5, c, n);
-                            return n.Magnitude() > 1e-9;
-                        } catch (...) { return false; }
-                    };
                     gp_Vec nOld, nNew;
-                    if (normalOf(m_targetFace, nOld) &&
-                        normalOf(TopoDS::Face(f), nNew) &&
+                    if (outwardNormal(m_targetFace, nOld) &&
+                        outwardNormal(TopoDS::Face(f), nNew) &&
                         nOld.Normalized().Dot(nNew.Normalized()) > 0.7)
                         m_targetFace = TopoDS::Face(f);
                 }
             }
         }
 
-        auto regions = sketch->buildRegions();
+        // With nothing picked ("All regions"), the regions are the shapes drawn in
+        // the sketch. A sketch drawn on a face also lists that face, less the
+        // shapes on it, as a region of its own so the area around them can be
+        // picked - projecting that too stamped the whole face. And the sketch keeps
+        // its host face where it was when the sketch is moved off it, so after a
+        // move the whole old face was stamped (#252: the box's top 5 mm cut away).
+        // Extrude works from the drawn shapes alone for the same reason.
+        std::vector<materializr::Sketch::Region> regions;
+        if (m_regionFilter.empty() && !sketch->getSourceFace().IsNull()) {
+            materializr::Sketch drawnOnly(*sketch);
+            drawnOnly.setSourceFace(TopoDS_Face());
+            regions = drawnOnly.buildRegions();
+        } else {
+            regions = sketch->buildRegions();
+        }
         if (regions.empty()) {
             std::fprintf(stderr,
                          "[ProjectSketch] sketch has no closed regions\n");
             return false;
         }
 
-        // Projection direction: sketch-plane normal, oriented toward the
-        // target face.
+        // Projection direction: along the sketch-plane normal, signed so that an
+        // engrave goes into the body and an emboss out of the face.
         const gp_Pln& pln = sketch->getPlane();
         gp_Pnt org = pln.Location();
         gp_Dir dir = pln.Axis().Direction();
-        GProp_GProps fg;
-        BRepGProp::SurfaceProperties(m_targetFace, fg);
-        gp_Vec toFace(org, fg.CentreOfMass());
-        const double towardFace = toFace.Dot(gp_Vec(dir));
-        if (std::abs(towardFace) > 1e-4) {
-            if (towardFace < 0.0) dir.Reverse();
+        gp_Vec faceNormal;
+        const bool haveNormal = outwardNormal(m_targetFace, faceNormal);
+        bool flat = false;
+        try {
+            flat = BRepAdaptor_Surface(m_targetFace).GetType() == GeomAbs_Plane;
+        } catch (...) {}
+        if (flat && haveNormal &&
+            std::abs(faceNormal.Normalized().Dot(gp_Vec(dir))) > 1e-6) {
+            // A flat face: into the body is against its outward normal, wherever
+            // the sketch sits. "Toward the face from the sketch" only agrees when
+            // the sketch is in front of it: from behind (the base plane under a
+            // box, projected onto its top) it pointed out of the body, so an
+            // engrave cut a 0.05 mm sliver and an emboss sank into the solid. A
+            // plane takes the same projection along either sign of its normal.
+            if (faceNormal.Dot(gp_Vec(dir)) > 0.0) dir.Reverse();
         } else {
-            // The sketch lies in the face's own plane - drawn on that face (#252) -
-            // so "toward the face" says nothing and the sign of a rounding error
-            // picked the way: an engrave could dig out into the air and cut
-            // nothing. Go into the body instead, against the face's outward
-            // normal (BRepGProp_Face carries the face's orientation in the solid).
-            try {
-                BRepGProp_Face pf(m_targetFace);
-                double u1, u2, v1, v2;
-                pf.Bounds(u1, u2, v1, v2);
-                gp_Pnt c;
-                gp_Vec n;
-                pf.Normal((u1 + u2) * 0.5, (v1 + v2) * 0.5, c, n);
-                if (n.Magnitude() > 1e-9 && n.Dot(gp_Vec(dir)) > 0.0) dir.Reverse();
-            } catch (...) {}
+            // Curved faces: toward the face's centre of mass from the sketch.
+            GProp_GProps fg;
+            BRepGProp::SurfaceProperties(m_targetFace, fg);
+            gp_Vec toFace(org, fg.CentreOfMass());
+            const double towardFace = toFace.Dot(gp_Vec(dir));
+            if (std::abs(towardFace) > 1e-4) {
+                if (towardFace < 0.0) dir.Reverse();
+            } else if (haveNormal && faceNormal.Dot(gp_Vec(dir)) > 0.0) {
+                // The sketch's plane runs through the face's centre (#252):
+                // "toward the face" says nothing and a rounding error picked
+                // the way. Go into the body, against the outward normal.
+                dir.Reverse();
+            }
         }
 
         // If the target is a CYLINDER, wrap the sketch around it (label-style)
