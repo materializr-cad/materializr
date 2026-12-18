@@ -295,16 +295,14 @@ TEST(ProjectRadial, AMarkWiderThanTheSilhouetteWrapsRoundWithSquareEdges) {
 // its sign sent the cut out into the air. It must go into the body by the depth
 // asked for, whichever way the sketch's normal points.
 namespace {
-double volumeChange(const gp_Dir& sketchNormal, ProjectSketchOp::Mode mode) {
+// A 10 mm box; a circle of radius 3 over the middle of its top face (z = 10), in a
+// sketch whose plane is at height sketchZ; project it onto the top face by 5 mm.
+// hostFace: the sketch was drawn on the top face, so it carries that face as its
+// host (Sketch on Face does this) - and keeps it when the sketch is moved off.
+double volumeChange(const gp_Dir& sketchNormal, ProjectSketchOp::Mode mode,
+                    double sketchZ = 10.0, bool hostFace = false) {
     Document doc;
     const int body = doc.addBody(BRepPrimAPI_MakeBox(10.0, 10.0, 10.0).Shape(), "Box");
-    auto sk = std::make_shared<Sketch>();
-    // On the top face (z = 10), origin at a corner of it, as a sketch on a face is.
-    sk->setPlane(gp_Pln(gp_Ax3(gp_Pnt(0, 0, 10), sketchNormal, gp_Dir(1, 0, 0))));
-    const glm::vec2 c = sketchNormal.Z() > 0 ? glm::vec2(5, 5) : glm::vec2(5, -5);
-    sk->addCircle(sk->addPoint(c), 3.0);
-    const int sid = doc.addSketch(sk, "Sketch 1");
-
     TopoDS_Face top;
     for (TopExp_Explorer e(doc.getBody(body), TopAbs_FACE); e.More(); e.Next()) {
         GProp_GProps g;
@@ -312,6 +310,15 @@ double volumeChange(const gp_Dir& sketchNormal, ProjectSketchOp::Mode mode) {
         if (std::fabs(g.CentreOfMass().Z() - 10.0) < 1e-6) top = TopoDS::Face(e.Current());
     }
     if (top.IsNull()) return 1e9;
+
+    auto sk = std::make_shared<Sketch>();
+    // Origin over a corner of the top face, as a sketch on a face is.
+    sk->setPlane(gp_Pln(gp_Ax3(gp_Pnt(0, 0, sketchZ), sketchNormal, gp_Dir(1, 0, 0))));
+    if (hostFace) sk->setSourceFace(top);
+    const glm::vec2 c = sketchNormal.Z() > 0 ? glm::vec2(5, 5) : glm::vec2(5, -5);
+    sk->addCircle(sk->addPoint(c), 3.0);
+    const int sid = doc.addSketch(sk, "Sketch 1");
+
     GProp_GProps g0; BRepGProp::VolumeProperties(doc.getBody(body), g0);
     ProjectSketchOp op;
     op.setBody(body);
@@ -334,4 +341,42 @@ TEST(ProjectOnItsOwnFace, EngraveCutsInByTheDepth) {
 TEST(ProjectOnItsOwnFace, EmbossRaisesByTheDepth) {
     const double want = M_PI * 9.0 * 5.0;
     EXPECT_NEAR(volumeChange(gp_Dir(0, 0, 1), ProjectSketchOp::Mode::Emboss), want, 0.5);
+}
+
+// A sketch BEHIND the face - on the box's base plane, or below the box - projected
+// onto the top face. The cut ran along the sketch's normal "toward the face",
+// which from behind points out of the body: it started 0.05 mm inside the face and
+// went into the air, so an engrave took a 1.4 mm^3 sliver and an emboss sank into
+// the solid and added nothing. Engrave goes into the body, emboss out of the face,
+// wherever the sketch sits.
+TEST(ProjectFromBehindTheFace, EngraveCutsInByTheDepth) {
+    const double want = M_PI * 9.0 * 5.0;
+    EXPECT_NEAR(volumeChange(gp_Dir(0, 0, 1), ProjectSketchOp::Mode::Engrave, 0.0), -want, 0.5);
+    EXPECT_NEAR(volumeChange(gp_Dir(0, 0, 1), ProjectSketchOp::Mode::Engrave, 5.0), -want, 0.5);
+    EXPECT_NEAR(volumeChange(gp_Dir(0, 0, -1), ProjectSketchOp::Mode::Engrave, -4.0), -want, 0.5);
+}
+
+TEST(ProjectFromBehindTheFace, EmbossRaisesByTheDepth) {
+    const double want = M_PI * 9.0 * 5.0;
+    EXPECT_NEAR(volumeChange(gp_Dir(0, 0, 1), ProjectSketchOp::Mode::Emboss, 0.0), want, 0.5);
+    EXPECT_NEAR(volumeChange(gp_Dir(0, 0, -1), ProjectSketchOp::Mode::Emboss, -4.0), want, 0.5);
+}
+
+// The sketch in front of the face is the case that always worked; it must stay so.
+TEST(ProjectFromInFrontOfTheFace, EngraveAndEmbossByTheDepth) {
+    const double want = M_PI * 9.0 * 5.0;
+    EXPECT_NEAR(volumeChange(gp_Dir(0, 0, 1), ProjectSketchOp::Mode::Engrave, 13.0), -want, 0.5);
+    EXPECT_NEAR(volumeChange(gp_Dir(0, 0, -1), ProjectSketchOp::Mode::Engrave, 13.0), -want, 0.5);
+    EXPECT_NEAR(volumeChange(gp_Dir(0, 0, 1), ProjectSketchOp::Mode::Emboss, 13.0), want, 0.5);
+}
+
+// #252, second project: a circle sketched on the top face, projected, then the sketch
+// moved 3 mm up. The sketch still carried the top face as its host, where it was,
+// and "all regions" took that whole face as a region too: the box lost its whole
+// top 5 mm, leaving 500 of 1000 mm^3. Only the drawn shapes are projected.
+TEST(ProjectSketchWithAHostFace, OnlyTheDrawnShapesAreProjected) {
+    const double want = M_PI * 9.0 * 5.0;
+    EXPECT_NEAR(volumeChange(gp_Dir(0, 0, 1), ProjectSketchOp::Mode::Engrave, 10.0, true), -want, 0.5);
+    EXPECT_NEAR(volumeChange(gp_Dir(0, 0, 1), ProjectSketchOp::Mode::Engrave, 13.0, true), -want, 0.5);
+    EXPECT_NEAR(volumeChange(gp_Dir(0, 0, 1), ProjectSketchOp::Mode::Emboss, 13.0, true), want, 0.5);
 }
