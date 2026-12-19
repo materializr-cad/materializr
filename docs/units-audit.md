@@ -151,7 +151,7 @@ classifier is heuristic; rows it cannot decide are pinned in the script's OVERRI
 | angle | src/app/FaceOpControllers.cpp | `touchui::amountField("taperAmt", nullptr, &m_angle, "deg", 1,` |
 | CONVERTED | src/app/FaceOpControllers.cpp | `const materializr::LengthEdit e = materializr::lengthField("##projDepth", &t);` |
 | CONVERTED | src/app/FaceOpControllers.cpp | `if (materializr::lengthStepperRow("projDepthStep", &m_depth,` |
-| CONVERTED | src/app/FaceOpControllers.cpp | `materializr::amountLengthField("projAmt", nullptr, &m_depth, /*allowSign=*/false, 0.1f, 10.0f))` |
+| CONVERTED | src/app/FaceOpControllers.cpp | `materializr::amountLengthField("projAmt", nullptr, &m_depth, /*allowSign=*/false, kMinProjectDepthMm, 10.0f))` |
 | percent | src/app/FaceOpControllers.cpp | `bool edited = materializr::inputNumber(id, &t, 0.0f, 0.0f, "%.0f",` |
 | percent | src/app/FaceOpControllers.cpp | `if (materializr::stepperRow("scaleStep", &m_pctU,` |
 | percent | src/app/FaceOpControllers.cpp | `touchui::amountField("scaleAmt", nullptr, &m_pctU, "%", 0,` |
@@ -283,7 +283,7 @@ classifier is heuristic; rows it cannot decide are pinned in the script's OVERRI
 
 - CONVERTED: 1
 - allowed-by-hand: 93
-- comment: 349
+- comment: 350
 - diagnostic: 13
 - identifier/other: 14
 
@@ -481,6 +481,7 @@ classifier is heuristic; rows it cannot decide are pinned in the script's OVERRI
 | comment | src/app/FaceOpControllers.cpp | `// still stops them at the 0.1 mm floor - a wall is never negative).` |
 | comment | src/app/FaceOpControllers.cpp | `// Snap to 0.1 mm - wall thicknesses are almost always in tenths, and a` |
 | comment | src/app/FaceOpControllers.cpp | `// free-floating 3.47 mm slider value is just noise.` |
+| comment | src/app/FaceOpControllers.cpp | `// it on leaving the field. The floor is 0.01 mm, as History's edit allows.` |
 | comment | src/app/FaceOpControllers.cpp | `// in DISPLAY units. "%.2f" wrote mm into it and also fixed the` |
 | comment | src/app/FaceOpControllers.cpp | `// precision at two decimals, quantising metres to 10 mm. Its` |
 | comment | src/app/FaceOpControllers.cpp | `// of the hole rather than swamping a 3 mm bore.` |

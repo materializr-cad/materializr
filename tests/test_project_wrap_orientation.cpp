@@ -296,11 +296,11 @@ TEST(ProjectRadial, AMarkWiderThanTheSilhouetteWrapsRoundWithSquareEdges) {
 // asked for, whichever way the sketch's normal points.
 namespace {
 // A 10 mm box; a circle of radius 3 over the middle of its top face (z = 10), in a
-// sketch whose plane is at height sketchZ; project it onto the top face by 5 mm.
+// sketch whose plane is at height sketchZ; project it onto the top face by `depth`.
 // hostFace: the sketch was drawn on the top face, so it carries that face as its
 // host (Sketch on Face does this) - and keeps it when the sketch is moved off.
 double volumeChange(const gp_Dir& sketchNormal, ProjectSketchOp::Mode mode,
-                    double sketchZ = 10.0, bool hostFace = false) {
+                    double sketchZ = 10.0, bool hostFace = false, double depth = 5.0) {
     Document doc;
     const int body = doc.addBody(BRepPrimAPI_MakeBox(10.0, 10.0, 10.0).Shape(), "Box");
     TopoDS_Face top;
@@ -324,7 +324,7 @@ double volumeChange(const gp_Dir& sketchNormal, ProjectSketchOp::Mode mode,
     op.setBody(body);
     op.setTargetFace(top);
     op.setSketchId(sid);
-    op.setDepth(5.0);
+    op.setDepth(depth);
     op.setMode(mode);
     if (!op.execute(doc)) return 1e9;
     GProp_GProps g1; BRepGProp::VolumeProperties(doc.getBody(body), g1);
@@ -379,4 +379,16 @@ TEST(ProjectSketchWithAHostFace, OnlyTheDrawnShapesAreProjected) {
     EXPECT_NEAR(volumeChange(gp_Dir(0, 0, 1), ProjectSketchOp::Mode::Engrave, 10.0, true), -want, 0.5);
     EXPECT_NEAR(volumeChange(gp_Dir(0, 0, 1), ProjectSketchOp::Mode::Engrave, 13.0, true), -want, 0.5);
     EXPECT_NEAR(volumeChange(gp_Dir(0, 0, 1), ProjectSketchOp::Mode::Emboss, 13.0, true), want, 0.5);
+}
+
+// #251: the panel lets 0.01 mm be typed. Its depth is a float, and 0.01f widened to
+// double is 0.0099999998 - just under the operation's own 0.01 floor, which then
+// refused the smallest depth the panel offers. Engrave and emboss at 0.01 mm.
+TEST(ProjectSmallestDepth, APointZeroOneMillimetreDepthFromTheFloatPanelIsApplied) {
+    const double depth = static_cast<double>(0.01f);
+    const double want = M_PI * 9.0 * depth;
+    EXPECT_NEAR(volumeChange(gp_Dir(0, 0, 1), ProjectSketchOp::Mode::Engrave, 10.0, false, depth),
+                -want, want * 0.05);
+    EXPECT_NEAR(volumeChange(gp_Dir(0, 0, 1), ProjectSketchOp::Mode::Emboss, 10.0, false, depth),
+                want, want * 0.05);
 }

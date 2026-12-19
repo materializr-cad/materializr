@@ -335,7 +335,7 @@ void ProjectSketchOp::setMode(Mode m) { m_mode = m; }
 
 bool ProjectSketchOp::execute(Document& doc) {
     if (m_bodyId < 0 || m_sketchId < 0 || m_targetFace.IsNull() ||
-        m_depth < 0.01) {
+        m_depth < static_cast<double>(kMinProjectDepthMm)) {
         return false;
     }
     // The cascade's pinned FINAL sketch when one is set: a history replay rolls
