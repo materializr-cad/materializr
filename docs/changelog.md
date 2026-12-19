@@ -5,6 +5,73 @@ All notable changes to Materializr are documented here. Format loosely follows
 
 ## [Unreleased]
 
+## [1.8.1-beta.2] - 2026-12-19
+
+Beta (Settings > Include pre-release builds). Changes since 1.8.1-beta.1, from the tester
+reports of 12-07 to 12-18.
+
+**The Y axis now points the other way.** The axes are right-handed with Z up, the frame
+STL and STEP export already used: a part moved +10 in Y now arrives at +10 in the exported
+file, where it used to arrive at -10. A Top sketch's +Y is the app's +Y. Existing projects
+rebuild the same shapes, but their Y values (readouts, step descriptions) show with the
+opposite sign (#242).
+
+### Added
+
+- **The Corner tool works on curves:** it rounds or bevels where a line meets an arc, or
+  where two arcs meet (#256).
+- **Typed values:** Projection has a Depth field (0.01 to 10 mm), and SVG import takes a
+  typed width and a typed angle (#250, #251).
+- **Tool dialogs can be resized** from their edges and corners, or the bottom-right corner
+  on touch. Each dialog remembers its size per layout, and a double-click goes back to
+  fitting the content (#234).
+- **Imports frame what was imported:** the camera glides to the new bodies (#231).
+- **W and E** pick up the move and rotate gizmo for a selected sketch, plane or axis, like
+  the toolbar buttons (#238).
+- **Touch:** a flick over a panel keeps it scrolling for a moment after the finger lifts
+  (#235), and Multi-Select stays available in the Reference tool (#236).
+
+### Changed
+
+- **Axis colours:** X is red, Y green and Z blue in the gizmo, the ViewCube, the floor
+  grid and the panels (#242).
+- **Sketch dimensions between two elements commit on the second click,** with the label
+  placed where you clicked. Clicking the same element again confirms a one-element
+  dimension instead of showing "Same entity", a gap between two lines starts at the first
+  click, and near-parallel lines get an angle dimension (#254).
+- **A tool's first field takes the keyboard when it opens,** so you can type straight
+  away: Line, Circle, Rectangle, Arc, Polygon, Text, Corner, Construction Plane, the
+  primitives, and Linear and Circular Pattern. Not on touch, where it would raise the
+  keyboard (#237).
+- **Tool dialogs stay on screen,** also when a number pad unfolds in them (#242).
+
+### Fixed
+
+- **Projection** (#252):
+  - a sketch drawn on the face it is projected onto engraved only a sliver; it now cuts
+    the full depth;
+  - a sketch behind the face (on the base plane, or moved into the body) cut the wrong
+    way; on a flat face the cut now always goes into the body;
+  - a sketch drawn on a face and then moved also stamped the whole face it was drawn on;
+    only the drawn shapes are projected now.
+- **A line could not be drawn** after clearing a length field ("Size must be greater
+  than 0.") (#255).
+- **Offset** (#222): the applied curve stays within about 0.08 mm of the preview; offsetting
+  a circle gives a circle, not a single point; deleting the original polygon no longer deletes its
+  offset; Sharp corners against a spline are mitred; contours that run into a spline
+  close.
+- **Tool dialogs no longer grow very large** (a 1.8.1-beta.1 bug). Sizes saved by
+  beta.1's resize grip are not carried over (#234).
+- **Y and Z were swapped** in the Move Sketch panel, the Construction Axis origin, Mirror's
+  Y axis and Z axis buttons, Duplicate's offset and the Scale panel's % mode (#242).
+- **A duplicated sketch's regions can be picked and extruded;** a click always went to the
+  original. Extrudes already made this way stay on the original sketch (#246).
+- **Section view:** clicks only land on what is still drawn, not on the cut-away part
+  (#249).
+- **Sketch picking:** splines are easier to click in Select, and the sketch and the 3D view
+  agree on what was hit (#133, #245). Angle dimension leaders start at the arc, and the
+  arc sits at the corner the lines make (#243, #244, #254).
+
 ## [1.8.1-beta.1] - 2026-12-06
 
 Beta (Settings > Include pre-release builds). Changes since 1.8.0, from the tester lists
