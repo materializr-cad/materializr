@@ -193,6 +193,7 @@ src/app/ExtrudeController.cpp: std::fprintf(stdout, "Subtracted %.1f mm from bod
 src/app/FaceOpControllers.cpp: // still stops them at the 0.1 mm floor - a wall is never negative).
 src/app/FaceOpControllers.cpp: // Snap to 0.1 mm - wall thicknesses are almost always in tenths, and a
 src/app/FaceOpControllers.cpp: // free-floating 3.47 mm slider value is just noise.
+src/app/FaceOpControllers.cpp: // it on leaving the field. The floor is 0.01 mm, as History's edit allows.
 src/app/FaceOpControllers.cpp: // in DISPLAY units. "%.2f" wrote mm into it and also fixed the
 src/app/FaceOpControllers.cpp: // precision at two decimals, quantising metres to 10 mm. Its
 src/app/FaceOpControllers.cpp: // of the hole rather than swamping a 3 mm bore.

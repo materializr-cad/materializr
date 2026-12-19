@@ -16,6 +16,11 @@
 // whose cap follows the curvature exactly. Depth is measured along the
 // projection direction (a stamp pressed straight in), not along the local
 // surface normal.
+// The smallest depth Projection takes (#251), shared by the panel and execute().
+// It is a float because the panel's depth is: 0.01f widened to double is
+// 0.0099999998, so execute() compares against this same float, not a 0.01 double.
+constexpr float kMinProjectDepthMm = 0.01f;
+
 class ProjectSketchOp : public Operation {
 public:
     enum class Mode { Engrave = 0, Emboss = 1 };

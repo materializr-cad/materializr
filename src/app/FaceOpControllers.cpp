@@ -542,7 +542,7 @@ int ProjectSketchController::onBegin(const IopContext& ctx) {
 
 std::unique_ptr<Operation> ProjectSketchController::buildOp(
     const IopContext& ctx) {
-    if (m_face.IsNull() || m_sketchIds.empty() || m_depth < 0.01f)
+    if (m_face.IsNull() || m_sketchIds.empty() || m_depth < kMinProjectDepthMm)
         return nullptr;
     auto op = std::make_unique<ProjectSketchOp>();
     op->setBody(bodyId());
@@ -731,14 +731,14 @@ void ProjectSketchController::panelBody(const IopContext& ctx,
     if (ctx.cornerCommitUi) {
         ImGui::TextDisabled("%s", materializr::trFormat("Depth: %s", materializr::fmtLength(m_depth)).c_str());
     } else {
-        // Typed (#251), held to the stepper's range: applied while it is in range,
-        // pulled into it on leaving the field.
+        // Typed (#251), held to the range: applied while it is in range, pulled into
+        // it on leaving the field. The floor is 0.01 mm, as History's edit allows.
         ImGui::TextUnformatted(materializr::trFormat("Depth (%s)", materializr::unitSuffix()).c_str());
         ImGui::SameLine();
         float t = m_depth;
         ImGui::SetNextItemWidth(materializr::uiW(90.0f));
         const materializr::LengthEdit e = materializr::lengthField("##projDepth", &t);
-        const float lo = 0.1f, hi = 10.0f;
+        const float lo = kMinProjectDepthMm, hi = 10.0f;
         if (e.changed && t >= lo && t <= hi && t != m_depth) { m_depth = t; changed = true; }
         if (ImGui::IsItemDeactivatedAfterEdit()) {
             const float c = std::min(hi, std::max(lo, t));
@@ -746,11 +746,11 @@ void ProjectSketchController::panelBody(const IopContext& ctx,
         }
     }
     if (materializr::lengthStepperRow("projDepthStep", &m_depth,
-                                /*allowNegative=*/true, 0.1f, 10.0f)) {
+                                /*allowNegative=*/true, kMinProjectDepthMm, 10.0f)) {
         changed = true;
     }
     if (ctx.cornerCommitUi &&
-        materializr::amountLengthField("projAmt", nullptr, &m_depth, /*allowSign=*/false, 0.1f, 10.0f))
+        materializr::amountLengthField("projAmt", nullptr, &m_depth, /*allowSign=*/false, kMinProjectDepthMm, 10.0f))
         changed = true;
 
     if (!previewOk()) {
