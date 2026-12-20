@@ -28,7 +28,7 @@
 #include <gtest/gtest.h>
 
 namespace materializr {
-int SvgImport::place(Sketch*, const SvgPaths&, glm::vec2, float, float) { return 0; }
+int SvgImport::place(Sketch*, const SvgPaths&, glm::vec2, float, float, float, bool, bool) { return 0; }
 int TextSketch::generate(Sketch*, const std::string&, const std::string&,
                          glm::vec2, float, float) { return 0; }
 }

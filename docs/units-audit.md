@@ -7,7 +7,7 @@ classifier is heuristic; rows it cannot decide are pinned in the script's OVERRI
 
 ## Controls by dimension
 
-- CONVERTED: 167
+- CONVERTED: 170
 - absolute-mm: 2
 - angle: 42
 - count: 1
@@ -88,6 +88,9 @@ classifier is heuristic; rows it cannot decide are pinned in the script's OVERRI
 | CONVERTED | src/app/Application_Dialogs.cpp | `edited = materializr::amountLengthField("svgWidth", wLabel.c_str(), &w,` |
 | CONVERTED | src/app/Application_Dialogs.cpp | `edited = materializr::lengthField(wLabel.c_str(), &w).changed;` |
 | CONVERTED | src/app/Application_Dialogs.cpp | `edited \|= materializr::lengthStepperRow("##step", &w, /*allowNegative=*/true,` |
+| CONVERTED | src/app/Application_Dialogs.cpp | `edited = materializr::amountLengthField("svgHeight", hLabel.c_str(), &h,` |
+| CONVERTED | src/app/Application_Dialogs.cpp | `edited = materializr::lengthField(hLabel.c_str(), &h).changed;` |
+| CONVERTED | src/app/Application_Dialogs.cpp | `edited \|= materializr::lengthStepperRow("##step", &h, /*allowNegative=*/true,` |
 | CONVERTED | src/app/Application_Dialogs.cpp | `edited = materializr::amountLengthField("polySize", sizeLabel, &size);` |
 | CONVERTED | src/app/Application_Dialogs.cpp | `edited = materializr::lengthField(sizeLabel, &size).changed;` |
 | CONVERTED | src/app/Application_Dialogs.cpp | `edited \|= materializr::lengthStepperRow("##step", &size, /*allowNegative=*/true,` |
@@ -283,7 +286,7 @@ classifier is heuristic; rows it cannot decide are pinned in the script's OVERRI
 
 - CONVERTED: 1
 - allowed-by-hand: 93
-- comment: 350
+- comment: 351
 - diagnostic: 13
 - identifier/other: 14
 
@@ -705,12 +708,13 @@ classifier is heuristic; rows it cannot decide are pinned in the script's OVERRI
 | comment | src/modeling/SketchTool.h | `// produce a 10.05 mm circle. No-op when grid snap is off.` |
 | comment | src/modeling/SketchTool.h | `float m_textHeight = 8.0f;  // capital height, mm` |
 | comment | src/modeling/SketchTool.h | `float m_airfoilChord = 100.0f;  // mm, a typical model-wing root chord` |
-| comment | src/modeling/SketchTool.h | `float m_svgWidth = 50.0f; // target artwork width, mm` |
+| comment | src/modeling/SketchTool.h | `float m_svgWidth = 50.0f;  // target artwork width, mm` |
+| comment | src/modeling/SketchTool.h | `float m_svgHeight = 50.0f; // target artwork height, mm (#250)` |
 | comment | src/modeling/SketchTool.h | `float m_gridStep = 1.0f; // default 1 mm grid (zoom-scaled; snapping)` |
 | comment | src/modeling/SubShapeIndex.cpp | `constexpr double kDistTol = 1e-3;   // mm` |
 | comment | src/modeling/SubShapeIndex.cpp | `// same-curve-type candidate within 2 mm ONLY when it wins unambiguously` |
 | allowed-by-hand | src/modeling/SvgImport.cpp | `NSVGimage* img = nsvgParse(text.data(), "mm", 96.0f);` |
-| diagnostic | src/modeling/SvgImport.cpp | `std::fprintf(stderr, "[SVG] placed %d loops at %.1f mm wide\n", placed,` |
+| diagnostic | src/modeling/SvgImport.cpp | `std::fprintf(stderr, "[SVG] placed %d loops at %.1f x %.1f mm\n", placed,` |
 | comment | src/modeling/TextSketchOp.cpp | `// units to mm for the requested capital height.` |
 | comment | src/modeling/TextSketchOp.cpp | `// 0.2%% of the em - ~0.02 mm chord error on 10 mm letters.` |
 | comment | src/modeling/TextSketchOp.h | `// Text extents relative to the baseline-left anchor, UNROTATED, in mm:` |

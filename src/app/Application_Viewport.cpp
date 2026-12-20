@@ -7823,7 +7823,13 @@ void Application::renderViewport() {
                         m_multiSelectToggle = !m_multiSelectToggle;
                     bool hov = ImGui::IsItemHovered();
                     if (pops) ImGui::PopStyleColor(pops);
-                    if (hov) ImGui::SetTooltip("%s", materializr::tr("Add taps to the current selection\n(the touch equivalent of holding Ctrl)"));
+                    if (hov) {
+                        const bool refMode = m_inSketchMode && m_sketchTool &&
+                            m_sketchTool->getMode() == SketchToolMode::Reference;
+                        ImGui::SetTooltip("%s", refMode
+                            ? materializr::tr("Multi-select (Reference): tap an edge to copy the whole connected contour\n(the touch equivalent of holding Ctrl)")
+                            : materializr::tr("Add taps to the current selection\n(the touch equivalent of holding Ctrl)"));
+                    }
                 }
 
                 // Delete the selected sketch elements - the touch twin of the

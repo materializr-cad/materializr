@@ -886,17 +886,24 @@ void SketchRenderer::drawSvgGhost(const Sketch* sketch, const SketchTool* tool,
     if (svg.empty()) return;
     glm::vec2 size = svg.size();
     float rawW = (size.x > 1e-6f) ? size.x : size.y;
+    float rawH = (size.y > 1e-6f) ? size.y : size.x;
     if (rawW <= 1e-6f) return;
 
     const glm::vec2 pos = tool->getCurrentPos();
-    const float scale = tool->getSvgWidth() / rawW;
+    const float scaleX = tool->getSvgWidth() / rawW;
+    const float scaleY = (!tool->isSvgLockAspect() && rawH > 1e-6f)
+                             ? (tool->getSvgHeight() / rawH)
+                             : scaleX;
+    const bool mirrorX = tool->isSvgMirrorX();
+    const bool mirrorY = tool->isSvgMirrorY();
     const glm::vec2 center = 0.5f * (svg.bbMin + svg.bbMax);
     const float a =
         glm::radians(static_cast<float>(tool->getTextAngle()));
     const float ca = std::cos(a), sa = std::sin(a);
     auto map = [&](glm::vec2 p) {
-        glm::vec2 l = (p - center) * scale;
-        l.y = -l.y;
+        glm::vec2 l((p.x - center.x) * scaleX, -(p.y - center.y) * scaleY);
+        if (mirrorX) l.x = -l.x;
+        if (mirrorY) l.y = -l.y;
         return pos + glm::vec2(l.x * ca - l.y * sa, l.x * sa + l.y * ca);
     };
 

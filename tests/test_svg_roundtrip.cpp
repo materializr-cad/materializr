@@ -147,3 +147,61 @@ TEST(SvgRoundTrip, SplineSurvives) {
         << "a smooth open run must come back as a spline, not chord soup";
     EXPECT_LE(out.getLines().size(), 2u);
 }
+
+TEST(SvgRoundTrip, IndependentXYScaleAndMirror) {
+    // Asymmetric L-shape in raw SVG coords (Y-down: y=0 top, y=10 bottom).
+    // Vertical bar on the left (x in [0,2], y in [0,10]), horizontal foot along
+    // the bottom (x in [0,20], y in [8,10]). Bounding box: 20 x 10.
+    SvgPaths svg;
+    svg.bbMin = {0.0f, 0.0f};
+    svg.bbMax = {20.0f, 10.0f};
+    svg.loops.push_back({{0, 0}, {2, 0}, {2, 8}, {20, 8}, {20, 10}, {0, 10}});
+    svg.closed.push_back(true);
+
+    auto boundsAndCentroid = [](const Sketch& s) {
+        glm::vec2 mn(1e9f), mx(-1e9f), sum(0.0f);
+        int n = 0;
+        for (const auto& p : s.getPoints()) {
+            mn = glm::min(mn, p.pos);
+            mx = glm::max(mx, p.pos);
+            sum += p.pos;
+            ++n;
+        }
+        return std::make_tuple(mn, mx, n > 0 ? sum / static_cast<float>(n) : glm::vec2(0.0f));
+    };
+
+    // Separate X / Y scaling: stretch 20x10 into 40x30 (non-uniform).
+    Sketch scaled;
+    ASSERT_GT(SvgImport::place(&scaled, svg, {0, 0}, 40.0f, 0.0f, 30.0f), 0);
+    auto [mnS, mxS, cS] = boundsAndCentroid(scaled);
+    EXPECT_NEAR(mxS.x - mnS.x, 40.0f, 0.05f);
+    EXPECT_NEAR(mxS.y - mnS.y, 30.0f, 0.05f);
+
+    // Baseline unmirrored (20 x 10): vertical bar on -X, foot on -Y -> centroid (-, -).
+    Sketch base;
+    ASSERT_GT(SvgImport::place(&base, svg, {0, 0}, 20.0f, 0.0f, -1.0f, false, false), 0);
+    auto [mn0, mx0, c0] = boundsAndCentroid(base);
+    EXPECT_LT(c0.x, -1.0f);
+    EXPECT_LT(c0.y, -0.5f);
+
+    // Mirror X flips X centroid sign, keeps Y centroid sign.
+    Sketch mirX;
+    ASSERT_GT(SvgImport::place(&mirX, svg, {0, 0}, 20.0f, 0.0f, -1.0f, true, false), 0);
+    auto [mnX, mxX, cX] = boundsAndCentroid(mirX);
+    EXPECT_NEAR(cX.x, -c0.x, 0.05f);
+    EXPECT_NEAR(cX.y, c0.y, 0.05f);
+
+    // Mirror Y flips Y centroid sign, keeps X centroid sign.
+    Sketch mirY;
+    ASSERT_GT(SvgImport::place(&mirY, svg, {0, 0}, 20.0f, 0.0f, -1.0f, false, true), 0);
+    auto [mnY, mxY, cY] = boundsAndCentroid(mirY);
+    EXPECT_NEAR(cY.x, c0.x, 0.05f);
+    EXPECT_NEAR(cY.y, -c0.y, 0.05f);
+
+    // Mirror X then rotate 90 deg CCW: (x, y) -> (-y, x) on the X-mirrored shape.
+    Sketch mirRot;
+    ASSERT_GT(SvgImport::place(&mirRot, svg, {0, 0}, 20.0f, 90.0f, -1.0f, true, false), 0);
+    auto [mnR, mxR, cR] = boundsAndCentroid(mirRot);
+    EXPECT_NEAR(cR.x, -cX.y, 0.05f);
+    EXPECT_NEAR(cR.y, cX.x, 0.05f);
+}

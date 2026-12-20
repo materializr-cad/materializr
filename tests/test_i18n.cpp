@@ -20,6 +20,7 @@
 #include "i18n_catalogue.h"
 #include "i18n_zh_catalogue.h"
 #include "i18n_zh_tw_catalogue.h"
+#include "i18n_ru_catalogue.h"
 
 #include <gtest/gtest.h>
 #include <cstring>
@@ -305,6 +306,24 @@ TEST(I18n, TraditionalChineseIsItsOwnLanguage) {
     EXPECT_STREQ(tr("Save"), "\xe5\x84\xb2\xe5\xad\x98");   // 儲存 (Simplified: 保存)
     setLanguage(Lang::Chinese);
     EXPECT_STREQ(tr("Save"), "\xe4\xbf\x9d\xe5\xad\x98");   // 保存
+}
+
+TEST(I18n, RussianCoversTheSimplifiedKeys) {
+    std::set<std::string> simplified, russian;
+    for (int i = 0; i < materializr::kZhCount; ++i)
+        simplified.insert(materializr::kZhCatalogue[i].en);
+    for (int i = 0; i < materializr::kRuCount; ++i)
+        russian.insert(materializr::kRuCatalogue[i].en);
+    EXPECT_EQ(russian, simplified);
+}
+
+TEST(I18n, RussianTranslatesCoreStrings) {
+    Restore r;
+    setLanguage(Lang::Russian);
+    EXPECT_STREQ(tr("Save"), "Сохранить");
+    EXPECT_STREQ(tr("Sketch"), "Эскиз");
+    EXPECT_STREQ(tr("Lock aspect ratio"), "Сохранять пропорции");
+    EXPECT_STREQ(tr("Appearance###Appearance"), "Внешний вид###Appearance");
 }
 
 TEST(I18n, AllLanguagesCoverTheSameKeys) {

@@ -2586,6 +2586,7 @@ static int detectSystemLanguage() {
     if (code == "fr") return static_cast<int>(materializr::Lang::French);
     if (code == "de") return static_cast<int>(materializr::Lang::German);
     if (code == "it") return static_cast<int>(materializr::Lang::Italian);
+    if (code == "ru") return static_cast<int>(materializr::Lang::Russian);
     return -1;
 }
 

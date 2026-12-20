@@ -57,6 +57,9 @@ inline bool stepperRow(const char* id, float* value, bool allowNegative,
     bool changed = false;
     bool first = true;
     ImGui::PushID(id);
+    // Keep stepper buttons out of the Tab cycle so Tab jumps straight to the
+    // next input field (#237); mouse click and touch tap are unaffected.
+    ImGui::PushItemFlag(ImGuiItemFlags_NoTabStop, true);
     const float h = std::max(ImGui::GetFrameHeight(), 34.0f);
 
     auto button = [&](const char* label) -> bool {
@@ -94,6 +97,7 @@ inline bool stepperRow(const char* id, float* value, bool allowNegative,
         step(buf, kMags[i]);
     }
 
+    ImGui::PopItemFlag();
     ImGui::PopID();
     return changed;
 }
