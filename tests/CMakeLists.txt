@@ -636,6 +636,11 @@ add_executable(test_pushpull_normal test_pushpull_normal.cpp)
 target_link_libraries(test_pushpull_normal PRIVATE materializr_core gtest gtest_main)
 add_test(NAME test_pushpull_normal COMMAND test_pushpull_normal)
 
+# test_pushpull_whole_sketch - one push moves every contour of a sketch the same way (#253)
+add_executable(test_pushpull_whole_sketch test_pushpull_whole_sketch.cpp)
+target_link_libraries(test_pushpull_whole_sketch PRIVATE materializr_core gtest gtest_main)
+add_test(NAME test_pushpull_whole_sketch COMMAND test_pushpull_whole_sketch)
+
 # test_pushpull_through - a cut consuming the whole body must be refused
 add_executable(test_pushpull_through test_pushpull_through.cpp)
 target_link_libraries(test_pushpull_through PRIVATE materializr_core gtest gtest_main)

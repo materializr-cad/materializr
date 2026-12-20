@@ -702,7 +702,19 @@ bool PushPullOp::execute(Document& doc) {
     const bool batchCut = m_distance < 0.0 && attachedTargets > 1;
     std::map<int, std::vector<TopoDS_Shape>> pendingCuts; // host body -> prisms
 
-    for (const auto& tgt : m_targets) {
+    // One sketch, one direction (#253). Each target's direction is worked out
+    // on its own below, against the host body AS IT IS by then - after the
+    // earlier targets have changed it - and a region over the host is turned
+    // to point out of it. A whole XY sketch, an inner square under a block and
+    // a ring round it: the square was turned down, out of the block, and once
+    // it had landed the ring read the grown body as ambiguous and kept the
+    // sketch normal, up. One push sent the contours two ways. The arrow shows
+    // the first target's direction, so every later target from the same sketch
+    // takes that one (flipped to it when parallel and opposite).
+    std::map<int, gp_Vec> sketchDirection; // sketch id -> direction of its first target
+
+    for (size_t ti = 0; ti < m_targets.size(); ++ti) {
+        const Target& tgt = m_targets[ti];
         if (cancelled()) break;
         // Consume the step even when skipping, or the bar sits at 0 through
         // the next (possibly heavy) target and then jumps.
@@ -776,6 +788,17 @@ bool PushPullOp::execute(Document& doc) {
                     faceNormal = gp_Vec(pn);
                 }
             } catch (...) {}
+        }
+
+        const int srcSketch = ti < m_sketchSourceIds.size() ? m_sketchSourceIds[ti] : -1;
+        if (srcSketch >= 0) {
+            auto it = sketchDirection.find(srcSketch);
+            if (it == sketchDirection.end()) {
+                sketchDirection.emplace(srcSketch, faceNormal);
+            } else if (faceNormal.Magnitude() > 1e-10 && it->second.Magnitude() > 1e-10) {
+                const double c = faceNormal.Normalized().Dot(it->second.Normalized());
+                if (c < -0.9999) faceNormal.Reverse();
+            }
         }
 
         // Sign of distance determines prism direction & boolean mode
