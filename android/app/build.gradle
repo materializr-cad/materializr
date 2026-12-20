@@ -52,8 +52,8 @@ android {
                                                          : 'arm64-v8a'
         def allAbi    = project.hasProperty('allAbi')
         def abiList   = allAbi ? ['arm64-v8a', 'x86_64'] : [targetAbi]
-        versionCode 58
-        def vName = '1.8.1-beta.1'
+        versionCode 59
+        def vName = '1.8.1-beta.2'
         versionName vName
 
         externalNativeBuild {
