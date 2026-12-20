@@ -282,7 +282,8 @@ void History::propagateSketchValueEdits(int editedStep, Document& doc) {
     edited->clearEditedCircleRadii();
 }
 
-bool History::editStep(int index, Document& doc, bool transactional) {
+bool History::editStep(int index, Document& doc, bool transactional,
+                       const std::set<int>* skipSteps) {
     // Save-and-restore, not set-and-clear: the moment one guarded path reaches
     // another, an inner destructor clearing the flag outright would drop the
     // remaining replayed ops onto the interactive refusal and silently lose
@@ -383,7 +384,7 @@ bool History::editStep(int index, Document& doc, bool transactional) {
     };
     for (int i = index; i <= limit; ++i) {
         Operation* op = m_operations[i].get();
-        if (op->isEnabled()) {
+        if (op->isEnabled() && !(skipSteps && skipSteps->count(i))) {
             const bool ok = op->execute(doc);
             if (aborted()) return false;
             if (!ok) {

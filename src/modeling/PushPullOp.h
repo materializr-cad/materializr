@@ -116,6 +116,8 @@ public:
     std::string serializeParams() const override;
     bool deserializeParams(const std::string& blob) override;
     bool rehydrateFromReload(const ReloadState& state, Document& doc) override;
+    void snapshotEditState() override;
+    void restoreEditState() override;
 
     // A preview result computed off-thread on copies of the bodies (see
     // app/PushPullPreview.h). The next execute() applies it as-is instead of
@@ -212,4 +214,21 @@ private:
                         const TopoDS_Shape& rawResult,
                         const Handle(BRepTools_History)& unifyHist,
                         const TopoDS_Shape& result);
+
+    // Transactional edit-state rollback (see Operation::snapshotEditState):
+    // without this, a failed editStep that rolls back Document bodies leaves
+    // m_createdBodyIds / m_previousBodies cleared from the undo pass, so a
+    // subsequent undo() leaves orphan bodies and wipes m_reuseBodyIds (#257).
+    struct EditSnap {
+        std::vector<Target> targets;
+        std::vector<std::pair<int, TopoDS_Shape>> previousBodies;
+        std::vector<int> createdBodyIds;
+        std::vector<int> reuseBodyIds;
+        size_t reuseIdx = 0;
+        std::unordered_map<int, materializr::topo::FaceIdMap> prevFaceIds;
+        std::unordered_map<int, std::vector<int>> mintedIds;
+        std::vector<materializr::topo::Ref> targetRefs;
+        bool valid = false;
+    };
+    EditSnap m_editSnap;
 };
