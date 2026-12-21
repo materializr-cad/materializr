@@ -328,7 +328,7 @@ std::vector<Toolbar::RailTool> Toolbar::railTools() const {
         add(MZ_ICON_COPY,    "Reference", ToolAction::SketchReference, m_activeSketchMode == 17,
             "Copy geometry that lies on this plane into the sketch: tap a body "
             "edge, a cross-section line or another sketch's line or circle. "
-            "Hold Ctrl to take the whole connected run.");
+            "Hold Ctrl (or turn on Multi-Select) to take the whole connected run.");
         add(MZ_ICON_FILL,    "Fill",    ToolAction::SketchFill,   m_activeSketchMode == 16,
             "Fill closed regions for SVG and DXF export (laser engraving): tap a "
             "region to fill it, tap again to clear. Cosmetic only - it never "
@@ -948,7 +948,7 @@ ToolAction Toolbar::renderSketchTools() {
     if (skBtn("Corner", 18, ToolAction::SketchCorner))     action = ToolAction::SketchCorner;
     tip(materializr::tr("Round (fillet) or bevel (chamfer) a corner where two lines meet: set the size in the panel, then click each corner."));
     if (skBtn("Reference", 17, ToolAction::SketchReference))    action = ToolAction::SketchReference;
-    tip(materializr::tr("Copy geometry that lies on this plane into the sketch: click a body edge, a cross-section line, or another sketch's line or circle. Ctrl+click takes the whole connected run of lines."));
+    tip(materializr::tr("Copy geometry that lies on this plane into the sketch: click a body edge, a cross-section line, or another sketch's line or circle. Ctrl+click (or Multi-Select in touch mode) takes the whole connected run of lines."));
     if (skBtn("Fill", 16, ToolAction::SketchFill))     action = ToolAction::SketchFill;
     tip(materializr::tr("Fill closed regions for SVG and DXF export (laser engraving): click a region to fill it, click again to clear. Cosmetic only - it never affects Extrude, Push/Pull or anything else you model."));
     if (skBtn("Dimension", 12, ToolAction::SketchDimension))    action = ToolAction::SketchDimension;

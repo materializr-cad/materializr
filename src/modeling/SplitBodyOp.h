@@ -32,10 +32,20 @@ public:
     bool rehydrateFromReload(const ReloadState& state, Document& doc) override;
     OperationDiff captureDiff() const override;
     std::vector<int> plannedBodyIds() const override { return {m_bodyId}; }
+    void snapshotEditState() override;
+    void restoreEditState() override;
 
 private:
     int m_bodyId = -1;
     gp_Pln m_splitPlane;
     TopoDS_Shape m_previousShape;
     int m_secondBodyId = -1;
+
+    // Transactional edit-state rollback (see Operation::snapshotEditState, #257).
+    struct EditSnap {
+        TopoDS_Shape previousShape;
+        int secondBodyId = -1;
+        bool valid = false;
+    };
+    EditSnap m_editSnap;
 };

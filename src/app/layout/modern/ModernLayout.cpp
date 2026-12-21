@@ -315,7 +315,11 @@ void Application::renderModernLayout() {
             if (touchui::pillButton("multi", MZ_ICON_SELECT, materializr::tr("Multi"),
                                     m_multiSelectToggle))
                 m_multiSelectToggle = !m_multiSelectToggle;
-            tip(materializr::tr("Multi-select: add taps to the current selection\n(the touch equivalent of holding Ctrl)"));
+            const bool refMode = m_inSketchMode && m_sketchTool &&
+                m_sketchTool->getMode() == SketchToolMode::Reference;
+            tip(refMode
+                ? materializr::tr("Multi-select (Reference): tap an edge to copy the whole connected contour\n(the touch equivalent of holding Ctrl)")
+                : materializr::tr("Multi-select: add taps to the current selection\n(the touch equivalent of holding Ctrl)"));
             ImGui::SameLine(0.0f, sp);
             ImGui::SetCursorPosY(cy);
         }

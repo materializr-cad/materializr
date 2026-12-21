@@ -114,6 +114,19 @@ bool SplitBodyOp::undo(Document& doc) {
     }
 }
 
+void SplitBodyOp::snapshotEditState() {
+    m_editSnap.previousShape = m_previousShape;
+    m_editSnap.secondBodyId  = m_secondBodyId;
+    m_editSnap.valid         = true;
+}
+
+void SplitBodyOp::restoreEditState() {
+    if (!m_editSnap.valid) return;
+    m_previousShape  = m_editSnap.previousShape;
+    m_secondBodyId   = m_editSnap.secondBodyId;
+    m_editSnap.valid = false;
+}
+
 std::string SplitBodyOp::description() const {
     return "Split Body " + std::to_string(m_bodyId) + " by plane";
 }

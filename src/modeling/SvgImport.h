@@ -28,11 +28,15 @@ public:
     static bool load(const std::string& path, SvgPaths& out);
 
     // Insert into the sketch at `pos` (anchor = bounding-box centre),
-    // scaled so the artwork's width is `widthMm`, rotated `angleDeg` CCW.
+    // scaled so the artwork's width is `widthMm` (and height is `heightMm`
+    // when > 0, else scaled proportionally), optionally mirrored along X/Y
+    // in local artwork space, then rotated `angleDeg` CCW.
     // Geometry is tagged fromText so it stays out of vertex markers and
     // snap/inference, same as Text-tool glyphs. Returns loops added.
     static int place(Sketch* sketch, const SvgPaths& svg, glm::vec2 pos,
-                     float widthMm, float angleDeg);
+                     float widthMm, float angleDeg,
+                     float heightMm = -1.0f,
+                     bool mirrorX = false, bool mirrorY = false);
 };
 
 } // namespace materializr

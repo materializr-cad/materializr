@@ -414,12 +414,13 @@ src/modeling/SketchTool.h: // or diameter (2-point mode) to whole grid units, so
 src/modeling/SketchTool.h: // produce a 10.05 mm circle. No-op when grid snap is off.
 src/modeling/SketchTool.h: float m_textHeight = 8.0f;  // capital height, mm
 src/modeling/SketchTool.h: float m_airfoilChord = 100.0f;  // mm, a typical model-wing root chord
-src/modeling/SketchTool.h: float m_svgWidth = 50.0f; // target artwork width, mm
+src/modeling/SketchTool.h: float m_svgWidth = 50.0f;  // target artwork width, mm
+src/modeling/SketchTool.h: float m_svgHeight = 50.0f; // target artwork height, mm (#250)
 src/modeling/SketchTool.h: float m_gridStep = 1.0f; // default 1 mm grid (zoom-scaled; snapping)
 src/modeling/SubShapeIndex.cpp: constexpr double kDistTol = 1e-3;   // mm
 src/modeling/SubShapeIndex.cpp: // same-curve-type candidate within 2 mm ONLY when it wins unambiguously
 src/modeling/SvgImport.cpp: NSVGimage* img = nsvgParse(text.data(), "mm", 96.0f);
-src/modeling/SvgImport.cpp: std::fprintf(stderr, "[SVG] placed %d loops at %.1f mm wide\n", placed,
+src/modeling/SvgImport.cpp: std::fprintf(stderr, "[SVG] placed %d loops at %.1f x %.1f mm\n", placed,
 src/modeling/TextSketchOp.cpp: // units to mm for the requested capital height.
 src/modeling/TextSketchOp.cpp: // 0.2%% of the em - ~0.02 mm chord error on 10 mm letters.
 src/modeling/TextSketchOp.h: // Text extents relative to the baseline-left anchor, UNROTATED, in mm:

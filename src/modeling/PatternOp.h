@@ -47,6 +47,8 @@ public:
     std::string serializeParams() const override;
     bool deserializeParams(const std::string& blob) override;
     bool rehydrateFromReload(const ReloadState& state, Document& doc) override;
+    void snapshotEditState() override;
+    void restoreEditState() override;
 
 private:
     int m_bodyId = -1;
@@ -74,4 +76,13 @@ private:
     // colour / visibility / name.
     std::vector<int> m_reuseBodyIds;
     size_t m_reuseIdx = 0;
+
+    // Transactional edit-state rollback (see Operation::snapshotEditState, #257).
+    struct EditSnap {
+        std::vector<int> createdBodyIds;
+        std::vector<int> reuseBodyIds;
+        size_t reuseIdx = 0;
+        bool valid = false;
+    };
+    EditSnap m_editSnap;
 };

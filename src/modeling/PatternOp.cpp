@@ -153,14 +153,32 @@ bool PatternOp::undo(Document& doc) {
             doc.removeBody(createdId);
         }
         // Save the ids for the next redo so addOrPutBody picks up the
-        // tombstoned folder / colour / visibility / name per copy.
-        m_reuseBodyIds = std::move(m_createdBodyIds);
-        m_createdBodyIds.clear();
+        // tombstoned folder / colour / visibility / name per copy. Guard
+        // against overwriting a populated pool if undo() runs with none.
+        if (!m_createdBodyIds.empty()) {
+            m_reuseBodyIds = std::move(m_createdBodyIds);
+            m_createdBodyIds.clear();
+        }
         m_reuseIdx = 0;
         return true;
     } catch (...) {
         return false;
     }
+}
+
+void PatternOp::snapshotEditState() {
+    m_editSnap.createdBodyIds = m_createdBodyIds;
+    m_editSnap.reuseBodyIds   = m_reuseBodyIds;
+    m_editSnap.reuseIdx       = m_reuseIdx;
+    m_editSnap.valid          = true;
+}
+
+void PatternOp::restoreEditState() {
+    if (!m_editSnap.valid) return;
+    m_createdBodyIds = std::move(m_editSnap.createdBodyIds);
+    m_reuseBodyIds   = std::move(m_editSnap.reuseBodyIds);
+    m_reuseIdx       = m_editSnap.reuseIdx;
+    m_editSnap.valid = false;
 }
 
 std::string PatternOp::description() const {

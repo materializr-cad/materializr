@@ -1539,10 +1539,14 @@ bool Application::cascadeFromSketchEditImpl(int sketchId, double budgetMs, bool 
     }
     // A step that can't follow the change (its geometry no longer exists on
     // the re-derived body) used to revert the WHOLE edit behind a message
-    // that guessed at the culprit. Instead: disable the failing step, retry,
-    // and tell the user exactly which feature to re-apply (#53). Bounded -
-    // if several steps fail we stop rather than gut the history.
+    // that guessed at the culprit. Instead: skip the failing step during the
+    // transactional replay retry and commit its disabled flag only once a
+    // retry succeeds (#53, #257). Never call setStepEnabled() live inside the
+    // retry loop: that runs non-transactional replays over the document and
+    // leaks duplicate bodies if a later retry fails or aborts over budget.
+    // Bounded - if several steps fail we stop rather than gut the history.
     std::vector<int> disabledSteps;
+    std::set<int> skipSteps;
     while (!ok && !resync && m_history->lastEditFailStep() >= 0 &&
            disabledSteps.size() < 8) {
         const int bad = m_history->lastEditFailStep();
@@ -1556,23 +1560,36 @@ bool Application::cascadeFromSketchEditImpl(int sketchId, double budgetMs, bool 
             op->setReviving(false);
             op->setEnabled(false);
         } else {
+            if (!skipSteps.insert(bad).second) break;
             std::fprintf(stderr, "[Cascade] disabling step %d (%s) and retrying\n",
                          bad, op->name().c_str());
-            m_history->setStepEnabled(bad, false, *m_document);
-            op->setCascadeSuspended(true);
             disabledSteps.push_back(bad);
         }
-        ok = m_history->editStep(earliest, *m_document, /*transactional=*/true);
+        ok = m_history->editStep(earliest, *m_document, /*transactional=*/true, &skipSteps);
     }
     endBudget();
-    // Before the restore below: the steps still reviving were never applied,
-    // so they must be off again before anything is re-enabled and replayed.
+    if (!ok && m_history->lastEditAborted()) {
+        m_document->clearCascadeSketchOverrides();
+        materializr::settleRevived(*m_history, reviving, false);
+        std::fprintf(stderr, "[Cascade] sketchId=%d replay from step %d: over the %.0f ms "
+                     "budget during retry - deferred to sketch Finish\n", sketchId, earliest, budgetMs);
+        return false;
+    }
+    // Before committing skipped steps below: steps still reviving were never
+    // applied, so they must be off again when the replay failed.
     const int revivedCount = materializr::settleRevived(*m_history, reviving, ok);
-    if (!ok && !disabledSteps.empty()) {
-        // Still failing - restore what we disabled and fall back to a clean
-        // full revert (never leave the history silently gutted).
-        for (int i : disabledSteps)
-            m_history->setStepEnabled(i, true, *m_document);
+    if (ok) {
+        // The winning replay already undid these steps in rollback and skipped
+        // them on forward replay - now commit their disabled + suspended flags.
+        for (int i : disabledSteps) {
+            if (Operation* op = const_cast<Operation*>(m_history->getStep(i))) {
+                op->setEnabled(false);
+                op->setCascadeSuspended(true);
+            }
+        }
+    } else {
+        // Still failing - editStep already rolled back cleanly to the exact
+        // pre-cascade document and op state; nothing was disabled.
         disabledSteps.clear();
     }
     m_document->clearCascadeSketchOverrides();

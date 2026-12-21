@@ -1775,6 +1775,12 @@ inline const TrEntry kEsCatalogue[] = {
     { "(measures only)", "(solo mide)" },
     { "SKETCH MODE - Finish Sketch applies, Exit Sketch discards", "MODO BOCETO - Finalizar boceto aplica, Salir del boceto descarta" },
     { "SKETCH MODE - Press Escape to finish", "MODO BOCETO - Pulsa Escape para finalizar" },
+    { "Lock aspect ratio", "Bloquear relaci\xc3""\xb3""n de aspecto" },
+    { "Mirror X", "Espejar X" },
+    { "Mirror Y", "Espejar Y" },
+    { "Copy geometry that lies on this plane into the sketch: tap a body edge, a cross-section line or another sketch's line or circle. Hold Ctrl (or turn on Multi-Select) to take the whole connected run.", "Copia geometr\xc3""\xad""a de este plano al boceto: toca una arista de un cuerpo, una l\xc3""\xad""nea de secci\xc3""\xb3""n o una l\xc3""\xad""nea o c\xc3""\xad""rculo de otro boceto. Mant\xc3""\xa9""n Ctrl (o activa Selecci\xc3""\xb3""n m\xc3""\xba""ltiple) para tomar todo el recorrido conectado." },
+    { "Copy geometry that lies on this plane into the sketch: click a body edge, a cross-section line, or another sketch's line or circle. Ctrl+click (or Multi-Select in touch mode) takes the whole connected run of lines.", "Copia geometr\xc3""\xad""a de este plano al boceto: haz clic en una arista de un cuerpo, una l\xc3""\xad""nea de secci\xc3""\xb3""n o una l\xc3""\xad""nea o c\xc3""\xad""rculo de otro boceto. Ctrl+clic (o Selecci\xc3""\xb3""n m\xc3""\xba""ltiple en modo t\xc3""\xa1""ctil) toma todo el recorrido conectado." },
+    { "Multi-select (Reference): tap an edge to copy the whole connected contour\n(the touch equivalent of holding Ctrl)", "Selecci\xc3""\xb3""n m\xc3""\xba""ltiple (Referencia): toca una arista para copiar todo el contorno conectado\n(equivalente t\xc3""\xa1""ctil de mantener Ctrl)" },
 };
 inline constexpr int kEsCount =
     static_cast<int>(sizeof(kEsCatalogue) / sizeof(kEsCatalogue[0]));
@@ -3545,6 +3551,12 @@ inline const TrEntry kPtCatalogue[] = {
     { "(measures only)", "(apenas mede)" },
     { "SKETCH MODE - Finish Sketch applies, Exit Sketch discards", "MODO ESBO\xc3""\x87""O - Concluir esbo\xc3""\xa7""o aplica, Sair do esbo\xc3""\xa7""o descarta" },
     { "SKETCH MODE - Press Escape to finish", "MODO ESBO\xc3""\x87""O - Pressione Escape para concluir" },
+    { "Lock aspect ratio", "Bloquear propor\xc3""\xa7""\xc3""\xa3""o" },
+    { "Mirror X", "Espelhar X" },
+    { "Mirror Y", "Espelhar Y" },
+    { "Copy geometry that lies on this plane into the sketch: tap a body edge, a cross-section line or another sketch's line or circle. Hold Ctrl (or turn on Multi-Select) to take the whole connected run.", "Copia geometria deste plano para o esbo\xc3""\xa7""o: toque numa aresta de um corpo, linha de se\xc3""\xa7""\xc3""\xa3""o ou linha/c\xc3""\xad""rculo de outro esbo\xc3""\xa7""o. Segure Ctrl (ou ative Sele\xc3""\xa7""\xc3""\xa3""o m\xc3""\xba""ltipla) para copiar todo o contorno conectado." },
+    { "Copy geometry that lies on this plane into the sketch: click a body edge, a cross-section line, or another sketch's line or circle. Ctrl+click (or Multi-Select in touch mode) takes the whole connected run of lines.", "Copia geometria deste plano para o esbo\xc3""\xa7""o: clique numa aresta de um corpo, linha de se\xc3""\xa7""\xc3""\xa3""o ou linha/c\xc3""\xad""rculo de outro esbo\xc3""\xa7""o. Ctrl+clique (ou Sele\xc3""\xa7""\xc3""\xa3""o m\xc3""\xba""ltipla no modo t\xc3""\xa1""til) copia todo o contorno conectado." },
+    { "Multi-select (Reference): tap an edge to copy the whole connected contour\n(the touch equivalent of holding Ctrl)", "Sele\xc3""\xa7""\xc3""\xa3""o m\xc3""\xba""ltipla (Refer\xc3""\xaa""ncia): toque numa aresta para copiar todo o contorno conectado\n(equivalente t\xc3""\xa1""til de segurar Ctrl)" },
 };
 inline constexpr int kPtCount =
     static_cast<int>(sizeof(kPtCatalogue) / sizeof(kPtCatalogue[0]));
@@ -5315,6 +5327,12 @@ inline const TrEntry kFrCatalogue[] = {
     { "(measures only)", "(mesure seulement)" },
     { "SKETCH MODE - Finish Sketch applies, Exit Sketch discards", "MODE ESQUISSE - Terminer l'esquisse applique, Quitter l'esquisse annule" },
     { "SKETCH MODE - Press Escape to finish", "MODE ESQUISSE - Appuyez sur \xc3""\x89""chap pour terminer" },
+    { "Lock aspect ratio", "Verrouiller les proportions" },
+    { "Mirror X", "Miroir X" },
+    { "Mirror Y", "Miroir Y" },
+    { "Copy geometry that lies on this plane into the sketch: tap a body edge, a cross-section line or another sketch's line or circle. Hold Ctrl (or turn on Multi-Select) to take the whole connected run.", "Copie dans l'esquisse une g\xc3""\xa9""om\xc3""\xa9""trie situ\xc3""\xa9""e sur ce plan : touchez une ar\xc3""\xaa""te, une ligne de coupe ou une ligne/cercle d'une autre esquisse. Maintenez Ctrl (ou activez S\xc3""\xa9""lection multiple) pour prendre tout le contour connect\xc3""\xa9""." },
+    { "Copy geometry that lies on this plane into the sketch: click a body edge, a cross-section line, or another sketch's line or circle. Ctrl+click (or Multi-Select in touch mode) takes the whole connected run of lines.", "Copie dans l'esquisse une g\xc3""\xa9""om\xc3""\xa9""trie situ\xc3""\xa9""e sur ce plan : cliquez sur une ar\xc3""\xaa""te, une ligne de coupe ou une ligne/cercle d'une autre esquisse. Ctrl+clic (ou S\xc3""\xa9""lection multiple en mode tactile) prend tout le contour connect\xc3""\xa9""." },
+    { "Multi-select (Reference): tap an edge to copy the whole connected contour\n(the touch equivalent of holding Ctrl)", "S\xc3""\xa9""lection multiple (R\xc3""\xa9""f\xc3""\xa9""rence) : touchez une ar\xc3""\xaa""te pour copier tout le contour connect\xc3""\xa9""\n(\xc3""\xa9""quivalent tactile de maintenir Ctrl)" },
 };
 inline constexpr int kFrCount =
     static_cast<int>(sizeof(kFrCatalogue) / sizeof(kFrCatalogue[0]));
@@ -7085,6 +7103,12 @@ inline const TrEntry kDeCatalogue[] = {
     { "(measures only)", "(nur Messung)" },
     { "SKETCH MODE - Finish Sketch applies, Exit Sketch discards", "SKIZZENMODUS - Skizze beenden \xc3""\xbc""bernimmt, Skizze verlassen verwirft" },
     { "SKETCH MODE - Press Escape to finish", "SKIZZENMODUS - Escape dr\xc3""\xbc""cken zum Beenden" },
+    { "Lock aspect ratio", "Seitenverh\xc3""\xa4""ltnis sperren" },
+    { "Mirror X", "X spiegeln" },
+    { "Mirror Y", "Y spiegeln" },
+    { "Copy geometry that lies on this plane into the sketch: tap a body edge, a cross-section line or another sketch's line or circle. Hold Ctrl (or turn on Multi-Select) to take the whole connected run.", "Geometrie auf dieser Ebene in die Skizze kopieren: Tippe auf eine K\xc3""\xb6""rperkante, Schnittlinie oder Linie/Kreis einer anderen Skizze. Strg halten (oder Mehrfachauswahl aktivieren) f\xc3""\xbc""r den gesamten verbundenen Zug." },
+    { "Copy geometry that lies on this plane into the sketch: click a body edge, a cross-section line, or another sketch's line or circle. Ctrl+click (or Multi-Select in touch mode) takes the whole connected run of lines.", "Geometrie auf dieser Ebene in die Skizze kopieren: Klicke auf eine K\xc3""\xb6""rperkante, Schnittlinie oder Linie/Kreis einer anderen Skizze. Strg+Klick (oder Mehrfachauswahl im Touch-Modus) \xc3""\xbc""bernimmt den gesamten verbundenen Zug." },
+    { "Multi-select (Reference): tap an edge to copy the whole connected contour\n(the touch equivalent of holding Ctrl)", "Mehrfachauswahl (Referenz): Tippe auf eine Kante, um die ganze verbundene Kontur zu kopieren\n(Touch-Entsprechung zu Strg halten)" },
 };
 inline constexpr int kDeCount =
     static_cast<int>(sizeof(kDeCatalogue) / sizeof(kDeCatalogue[0]));
@@ -8855,6 +8879,12 @@ inline const TrEntry kItCatalogue[] = {
     { "(measures only)", "(solo misura)" },
     { "SKETCH MODE - Finish Sketch applies, Exit Sketch discards", "MODALIT\xc3""\x80"" SCHIZZO - Termina schizzo applica, Esci dallo schizzo scarta" },
     { "SKETCH MODE - Press Escape to finish", "MODALIT\xc3""\x80"" SCHIZZO - Premi Esc per terminare" },
+    { "Lock aspect ratio", "Blocca proporzioni" },
+    { "Mirror X", "Specchia X" },
+    { "Mirror Y", "Specchia Y" },
+    { "Copy geometry that lies on this plane into the sketch: tap a body edge, a cross-section line or another sketch's line or circle. Hold Ctrl (or turn on Multi-Select) to take the whole connected run.", "Copia nello schizzo geometria su questo piano: tocca uno spigolo di un corpo, una linea di sezione o una linea/cerchio di un altro schizzo. Tieni Ctrl (o attiva Selezione multipla) per prendere l'intero percorso connesso." },
+    { "Copy geometry that lies on this plane into the sketch: click a body edge, a cross-section line, or another sketch's line or circle. Ctrl+click (or Multi-Select in touch mode) takes the whole connected run of lines.", "Copia nello schizzo geometria su questo piano: clicca su uno spigolo di un corpo, una linea di sezione o una linea/cerchio di un altro schizzo. Ctrl+clic (o Selezione multipla in modalit\xc3""\xa0"" touch) prende l'intero percorso connesso." },
+    { "Multi-select (Reference): tap an edge to copy the whole connected contour\n(the touch equivalent of holding Ctrl)", "Selezione multipla (Riferimento): tocca uno spigolo per copiare l'intero contorno connesso\n(equivalente touch di tenere Ctrl)" },
 };
 inline constexpr int kItCount =
     static_cast<int>(sizeof(kItCatalogue) / sizeof(kItCatalogue[0]));

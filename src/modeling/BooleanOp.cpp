@@ -407,6 +407,27 @@ bool BooleanOp::undo(Document& doc) {
     }
 }
 
+void BooleanOp::snapshotEditState() {
+    m_editSnap.previousTargetShape = m_previousTargetShape;
+    m_editSnap.previousToolShape   = m_previousToolShape;
+    m_editSnap.prevTargetFaceIds   = m_prevTargetFaceIds;
+    m_editSnap.prevToolFaceIds     = m_prevToolFaceIds;
+    m_editSnap.mintedIds           = m_mintedIds;
+    m_editSnap.removedToolId       = m_removedToolId;
+    m_editSnap.valid               = true;
+}
+
+void BooleanOp::restoreEditState() {
+    if (!m_editSnap.valid) return;
+    m_previousTargetShape = m_editSnap.previousTargetShape;
+    m_previousToolShape   = m_editSnap.previousToolShape;
+    m_prevTargetFaceIds   = std::move(m_editSnap.prevTargetFaceIds);
+    m_prevToolFaceIds     = std::move(m_editSnap.prevToolFaceIds);
+    m_mintedIds           = std::move(m_editSnap.mintedIds);
+    m_removedToolId       = m_editSnap.removedToolId;
+    m_editSnap.valid      = false;
+}
+
 std::string BooleanOp::description() const {
     std::string modeStr;
     switch (m_mode) {

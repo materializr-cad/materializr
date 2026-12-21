@@ -32,9 +32,9 @@ namespace materializr {
 // tools/zh-TW.json. English is always 0 and is the fallback for every missing
 // string. New languages are appended at the end so the integers saved in
 // Settings for the existing ones never shift underneath a user who picked one:
-// Chinese (Simplified) is 6, TraditionalChinese 7.
+// Chinese (Simplified) is 6, TraditionalChinese 7, Russian 8.
 enum class Lang { English = 0, Spanish, Portuguese, French, German, Italian,
-                  Chinese, TraditionalChinese, COUNT };
+                  Chinese, TraditionalChinese, Russian, COUNT };
 
 // Active language. Switching is LIVE: ImGui rebuilds every string from scratch
 // every frame, and ImGui 1.92 rasterises glyphs on demand, so a language change

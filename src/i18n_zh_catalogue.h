@@ -1756,6 +1756,12 @@ inline const TrEntry kZhCatalogue[] = {
     { "X = 0 plane", "X = 0 平面" },
     { "Y = 0 plane", "Y = 0 平面" },
     { "Z = 0 plane", "Z = 0 平面" },
+    { "Lock aspect ratio", "锁定宽高比" },
+    { "Mirror X", "水平镜像 (X)" },
+    { "Mirror Y", "垂直镜像 (Y)" },
+    { "Copy geometry that lies on this plane into the sketch: tap a body edge, a cross-section line or another sketch's line or circle. Hold Ctrl (or turn on Multi-Select) to take the whole connected run.", "将此平面上的几何复制到草图中：点击实体边、截面线或其他草图的直线/圆。按住 Ctrl（或开启多选）可复制整条相连轮廓。" },
+    { "Copy geometry that lies on this plane into the sketch: click a body edge, a cross-section line, or another sketch's line or circle. Ctrl+click (or Multi-Select in touch mode) takes the whole connected run of lines.", "将此平面上的几何复制到草图中：点击实体边、截面线或其他草图的直线/圆。Ctrl+点击（或在触控模式下开启多选）可复制整条相连轮廓。" },
+    { "Multi-select (Reference): tap an edge to copy the whole connected contour\n(the touch equivalent of holding Ctrl)", "多选（参考）：点击边即可复制整条相连轮廓\n（触控端相当于按住 Ctrl）" },
 };
 inline constexpr int kZhCount =
     static_cast<int>(sizeof(kZhCatalogue) / sizeof(kZhCatalogue[0]));

@@ -818,33 +818,39 @@ bool SvgImport::load(const std::string& path, SvgPaths& out) {
 }
 
 int SvgImport::place(Sketch* sketch, const SvgPaths& svg, glm::vec2 pos,
-                     float widthMm, float angleDeg) {
+                     float widthMm, float angleDeg,
+                     float heightMm, bool mirrorX, bool mirrorY) {
     if (!sketch || svg.empty() || widthMm <= 0.01f) return 0;
     glm::vec2 size = svg.size();
     float rawW = (size.x > 1e-6f) ? size.x : size.y;
+    float rawH = (size.y > 1e-6f) ? size.y : size.x;
     if (rawW <= 1e-6f) return 0;
-    const float scale = widthMm / rawW;
+    const float scaleX = widthMm / rawW;
+    const float scaleY = (heightMm > 0.01f && rawH > 1e-6f) ? (heightMm / rawH) : scaleX;
     const glm::vec2 center = 0.5f * (svg.bbMin + svg.bbMax);
     const float a = glm::radians(angleDeg);
     const float ca = std::cos(a), sa = std::sin(a);
     auto map = [&](glm::vec2 p) {
-        glm::vec2 l = (p - center) * scale;
-        l.y = -l.y; // SVG is Y-down; sketches are Y-up
+        // SVG is Y-down; sketches are Y-up. Mirroring happens in local
+        // artwork space before rotating by angleDeg (#250).
+        glm::vec2 l((p.x - center.x) * scaleX, -(p.y - center.y) * scaleY);
+        if (mirrorX) l.x = -l.x;
+        if (mirrorY) l.y = -l.y;
         return pos + glm::vec2(l.x * ca - l.y * sa, l.x * sa + l.y * ca);
     };
 
     int placed = 0;
     for (size_t li = 0; li < svg.loops.size(); ++li) {
         const auto& loop = svg.loops[li];
-        // Map to sketch space first (arc/circle recovery is invariant under the
-        // similarity+Y-flip map, and running it here gets arc orientation right).
+        // Map to sketch space first (arc/circle recovery runs in sketch space
+        // so arc orientation stays right even under mirror or non-uniform scale).
         std::vector<glm::vec2> P;
         P.reserve(loop.size());
         for (const auto& p : loop) P.push_back(map(p));
         if (recoverSketchLoop(sketch, P, svg.closed[li])) placed++;
     }
-    std::fprintf(stderr, "[SVG] placed %d loops at %.1f mm wide\n", placed,
-                 widthMm);
+    std::fprintf(stderr, "[SVG] placed %d loops at %.1f x %.1f mm\n", placed,
+                 widthMm, (heightMm > 0.01f) ? heightMm : rawH * scaleX);
     return placed;
 }
 

@@ -2,6 +2,7 @@
 #include "i18n_catalogue.h"
 #include "i18n_zh_catalogue.h"
 #include "i18n_zh_tw_catalogue.h"
+#include "i18n_ru_catalogue.h"
 
 #include <algorithm>
 #include <mutex>
@@ -50,6 +51,8 @@ const Cat kCats[] = {
     { kZhCatalogue,   kZhCount,   "简体中文",     "Chinese (Simplified)"  },
     // Traditional Chinese (Taiwan usage), contributed in #208.
     { kZhTwCatalogue, kZhTwCount, "繁體中文",     "Chinese (Traditional)" },
+    // Russian, added for #247 (rendered with bundled JetBrains Mono Cyrillic).
+    { kRuCatalogue,   kRuCount,   "Русский",      "Russian" },
 };
 static_assert(sizeof(kCats) / sizeof(kCats[0]) ==
                   static_cast<std::size_t>(Lang::COUNT),

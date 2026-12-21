@@ -6,7 +6,7 @@
 #include "modeling/SvgImport.h"
 #include "modeling/TextSketchOp.h"
 namespace materializr {
-int SvgImport::place(Sketch*, const SvgPaths&, glm::vec2, float, float) { return 0; }
+int SvgImport::place(Sketch*, const SvgPaths&, glm::vec2, float, float, float, bool, bool) { return 0; }
 int TextSketch::generate(Sketch*, const std::string&, const std::string&, glm::vec2, float, float) { return 0; }
 }
 using materializr::Sketch; using materializr::SketchSolver; using materializr::SketchTool; using materializr::SketchToolMode;

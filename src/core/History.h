@@ -1,6 +1,7 @@
 #pragma once
 #include <vector>
 #include <memory>
+#include <set>
 #include "Operation.h"
 #include "../modeling/MateSolver.h"
 #include "Document.h"
@@ -118,7 +119,12 @@ public:
     // edit either fully applies or leaves the model exactly as it was - never a
     // half-built state. Pass true from one-shot Apply-Changes paths; leave false
     // for per-frame previews (the snapshot copy isn't free).
-    bool editStep(int index, Document& doc, bool transactional = false);
+    // `skipSteps`: optional set of currently-enabled step indices to undo
+    // during rollback as usual, then skip during forward replay. Lets the
+    // sketch-edit cascade retry around failing downstream steps without
+    // mutating the live document via setStepEnabled() mid-cascade (#257).
+    bool editStep(int index, Document& doc, bool transactional = false,
+                  const std::set<int>* skipSteps = nullptr);
 
     // After an inline sketch-dimension edit at `editedStep` (e.g. a circle's
     // diameter typed in its history-step properties), carry the new value into

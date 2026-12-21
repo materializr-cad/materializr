@@ -991,9 +991,12 @@ bool PushPullOp::undo(Document& doc) {
         }
         // Move the just-removed ids into the reuse pool so the next execute
         // (redo) reinserts each free-floating result under the same id and
-        // recovers the tombstoned metadata.
-        m_reuseBodyIds = std::move(m_createdBodyIds);
-        m_createdBodyIds.clear();
+        // recovers the tombstoned metadata. Guard against overwriting a
+        // populated pool if undo() is ever invoked without created bodies.
+        if (!m_createdBodyIds.empty()) {
+            m_reuseBodyIds = std::move(m_createdBodyIds);
+            m_createdBodyIds.clear();
+        }
         m_reuseIdx = 0;
         // Restore mutated bodies - and their pre-op face lineage, so a partial
         // replay that rolls back to here still has ancestry for the ops it
@@ -1009,6 +1012,31 @@ bool PushPullOp::undo(Document& doc) {
     } catch (...) {
         return false;
     }
+}
+
+void PushPullOp::snapshotEditState() {
+    m_editSnap.targets        = m_targets;
+    m_editSnap.previousBodies = m_previousBodies;
+    m_editSnap.createdBodyIds = m_createdBodyIds;
+    m_editSnap.reuseBodyIds   = m_reuseBodyIds;
+    m_editSnap.reuseIdx       = m_reuseIdx;
+    m_editSnap.prevFaceIds    = m_prevFaceIds;
+    m_editSnap.mintedIds      = m_mintedIds;
+    m_editSnap.targetRefs     = m_targetRefs;
+    m_editSnap.valid          = true;
+}
+
+void PushPullOp::restoreEditState() {
+    if (!m_editSnap.valid) return;
+    m_targets        = std::move(m_editSnap.targets);
+    m_previousBodies = std::move(m_editSnap.previousBodies);
+    m_createdBodyIds = std::move(m_editSnap.createdBodyIds);
+    m_reuseBodyIds   = std::move(m_editSnap.reuseBodyIds);
+    m_reuseIdx       = m_editSnap.reuseIdx;
+    m_prevFaceIds    = std::move(m_editSnap.prevFaceIds);
+    m_mintedIds      = std::move(m_editSnap.mintedIds);
+    m_targetRefs     = std::move(m_editSnap.targetRefs);
+    m_editSnap.valid = false;
 }
 
 std::string PushPullOp::description() const {

@@ -45,6 +45,8 @@ public:
     std::string serializeParams() const override;
     bool deserializeParams(const std::string& blob) override;
     bool rehydrateFromReload(const ReloadState& state, Document& doc) override;
+    void snapshotEditState() override;
+    void restoreEditState() override;
 
 private:
     int m_targetBodyId = -1;
@@ -75,4 +77,16 @@ public:
     }
 private:
     int m_removedToolId = -1;
+
+    // Transactional edit-state rollback (see Operation::snapshotEditState, #257).
+    struct EditSnap {
+        TopoDS_Shape previousTargetShape;
+        TopoDS_Shape previousToolShape;
+        materializr::topo::FaceIdMap prevTargetFaceIds;
+        materializr::topo::FaceIdMap prevToolFaceIds;
+        std::vector<int> mintedIds;
+        int removedToolId = -1;
+        bool valid = false;
+    };
+    EditSnap m_editSnap;
 };

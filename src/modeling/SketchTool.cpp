@@ -4780,8 +4780,10 @@ void SketchTool::handleSvgTool(glm::vec2 pos) {
     // bounding-box centre.
     size_t p0 = m_sketch->getPoints().size();
     size_t l0 = m_sketch->getLines().size();
+    const float hMm = m_svgLockAspect ? -1.0f : m_svgHeight;
     if (SvgImport::place(m_sketch, m_svgPaths, pos, m_svgWidth,
-                         static_cast<float>(m_textAngle)) > 0) {
+                         static_cast<float>(m_textAngle),
+                         hMm, m_svgMirrorX, m_svgMirrorY) > 0) {
         recordStamp(p0, l0);
     }
 }

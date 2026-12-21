@@ -328,10 +328,33 @@ public:
 
     // SVG placement (shares the Text tool's placement frame: same angle,
     // same cursor preview box, same fromText suppression on the result).
-    void setSvgPaths(SvgPaths svg) { m_svgPaths = std::move(svg); }
+    void setSvgPaths(SvgPaths svg) {
+        m_svgPaths = std::move(svg);
+        m_svgLockAspect = true;
+        m_svgMirrorX = false;
+        m_svgMirrorY = false;
+        syncSvgHeightFromWidth();
+    }
     const SvgPaths& getSvgPaths() const { return m_svgPaths; }
     float getSvgWidth() const { return m_svgWidth; }
-    void setSvgWidth(float w) { m_svgWidth = (w < 0.1f) ? 0.1f : w; }
+    void setSvgWidth(float w) {
+        m_svgWidth = (w < 0.1f) ? 0.1f : w;
+        if (m_svgLockAspect) syncSvgHeightFromWidth();
+    }
+    float getSvgHeight() const { return m_svgHeight; }
+    void setSvgHeight(float h) {
+        m_svgHeight = (h < 0.1f) ? 0.1f : h;
+        if (m_svgLockAspect) syncSvgWidthFromHeight();
+    }
+    bool isSvgLockAspect() const { return m_svgLockAspect; }
+    void setSvgLockAspect(bool lock) {
+        m_svgLockAspect = lock;
+        if (m_svgLockAspect) syncSvgHeightFromWidth();
+    }
+    bool isSvgMirrorX() const { return m_svgMirrorX; }
+    void setSvgMirrorX(bool m) { m_svgMirrorX = m; }
+    bool isSvgMirrorY() const { return m_svgMirrorY; }
+    void setSvgMirrorY(bool m) { m_svgMirrorY = m; }
     // Backspace while the Text/SVG tool is active yanks the whole last
     // stamp - a misplaced 550-line logo is not undoable element-by-element.
     bool hasLastStamp() const { return !m_stampStack.empty(); }
@@ -971,7 +994,33 @@ private:
     AirfoilProfile m_airfoil;
     float m_airfoilChord = 100.0f;  // mm, a typical model-wing root chord
     AirfoilAnchor m_airfoilAnchor = AirfoilAnchor::LeadingEdge;
-    float m_svgWidth = 50.0f; // target artwork width, mm
+    float m_svgWidth = 50.0f;  // target artwork width, mm
+    float m_svgHeight = 50.0f; // target artwork height, mm (#250)
+    bool  m_svgLockAspect = true;
+    bool  m_svgMirrorX = false;
+    bool  m_svgMirrorY = false;
+    void syncSvgHeightFromWidth() {
+        glm::vec2 sz = m_svgPaths.size();
+        float rawW = (sz.x > 1e-6f) ? sz.x : sz.y;
+        float rawH = (sz.y > 1e-6f) ? sz.y : sz.x;
+        if (rawW > 1e-6f && rawH > 1e-6f) {
+            float h = m_svgWidth * (rawH / rawW);
+            m_svgHeight = (h < 0.1f) ? 0.1f : h;
+        } else {
+            m_svgHeight = m_svgWidth;
+        }
+    }
+    void syncSvgWidthFromHeight() {
+        glm::vec2 sz = m_svgPaths.size();
+        float rawW = (sz.x > 1e-6f) ? sz.x : sz.y;
+        float rawH = (sz.y > 1e-6f) ? sz.y : sz.x;
+        if (rawW > 1e-6f && rawH > 1e-6f) {
+            float w = m_svgHeight * (rawW / rawH);
+            m_svgWidth = (w < 0.1f) ? 0.1f : w;
+        } else {
+            m_svgWidth = m_svgHeight;
+        }
+    }
 
     // One entry per Text/SVG stamp (newest last), each holding that stamp's
     // element ids (lines first, then points, so removal order never orphans

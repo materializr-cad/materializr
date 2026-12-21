@@ -1182,6 +1182,7 @@ void Application::renderRotatePanel() {
         anyNonZero |= std::abs(pending[i]) > 1e-3f;
     }
     const bool busy = m_gizmoDragging || !m_typedRotateQueue.empty() || m_rotatePending;
+    ImGui::PushItemFlag(ImGuiItemFlags_NoTabStop, true);
     ImGui::BeginDisabled(!anyNonZero || busy);
     if (ImGui::Button(materializr::tr("Apply"), materializr::uiSz(70, 0))) {
         const int userToWorld[3] = {0, 2, 1};
@@ -1222,6 +1223,7 @@ void Application::renderRotatePanel() {
         endSession();
         m_gizmo->setMode(GizmoMode::Translate);
     }
+    ImGui::PopItemFlag();
     ImGui::End();
 }
 
@@ -1308,6 +1310,7 @@ void Application::renderMoveFields(bool embedded) {
         anyNonZero |= std::abs(pending[i]) > 1e-4f;
     }
     const bool busy = m_gizmoDragging || !m_typedMoveQueue.empty() || m_movePending;
+    ImGui::PushItemFlag(ImGuiItemFlags_NoTabStop, true);
     ImGui::BeginDisabled(!anyNonZero || busy);
     if (ImGui::Button(materializr::tr("Apply"), materializr::uiSz(70, 0))) {
         m_movePendingBefore = m_history->currentStep();
@@ -1344,6 +1347,7 @@ void Application::renderMoveFields(bool embedded) {
             m_selection->setNavigationOnly(true);   // hide the gizmo, keep the selection
         }
     }
+    ImGui::PopItemFlag();
     ImGui::PopID();
 }
 
@@ -1411,6 +1415,7 @@ void Application::renderScalePanel() {
 
     // Unit toggle. mm disabled when multi-body so we don't mislead - there's
     // no single "current dimension" to type a target against.
+    ImGui::PushItemFlag(ImGuiItemFlags_NoTabStop, true);
     ImGui::BeginDisabled(!singleBody);
     if (ImGui::RadioButton("%", !mm))  m_scaleUnitMode = ScaleUnitMode::Percent;
     ImGui::SameLine();
@@ -1419,6 +1424,7 @@ void Application::renderScalePanel() {
 
     ImGui::SameLine(0.0f, 20.0f);
     ImGui::Checkbox(materializr::tr("Uniform"), &m_scaleUniform);
+    ImGui::PopItemFlag();
 
     ImGui::Spacing();
 
@@ -1486,6 +1492,7 @@ void Application::renderScalePanel() {
     }
 
     ImGui::Spacing();
+    ImGui::PushItemFlag(ImGuiItemFlags_NoTabStop, true);
     if (ImGui::Button(materializr::tr("Apply"), materializr::uiSz(86, 0))) {
         if (m_selection->hasSelectedBodies()) {
             int bodyId = m_selection->getSelection()[0].bodyId;
@@ -1586,6 +1593,7 @@ void Application::renderScalePanel() {
         m_gizmo->setMode(GizmoMode::Translate);
         m_selection->setNavigationOnly(true);
     }
+    ImGui::PopItemFlag();
     ImGui::End();
 }
 
@@ -1723,10 +1731,12 @@ void Application::renderSketchPatternPopup() {
         }
     };
     if (linear) {
+        ImGui::PushItemFlag(ImGuiItemFlags_NoTabStop, true);
         dirToggle("Left", m_sketchPatternDirL); ImGui::SameLine();
         dirToggle("Right", m_sketchPatternDirR);
         dirToggle("Up", m_sketchPatternDirU); ImGui::SameLine();
         dirToggle("Down", m_sketchPatternDirD);
+        ImGui::PopItemFlag();
         ImGui::Separator();
     }
     // Circular has its own Copies + Sweep block below; neither reach applies.
@@ -1815,6 +1825,7 @@ void Application::renderSketchPatternPopup() {
             std::abs(newAng - m_sketchPatternAngle) > 1e-3f) {
             m_sketchPatternAngle = newAng; changed = true;
         }
+        ImGui::PushItemFlag(ImGuiItemFlags_NoTabStop, true);
         if (ImGui::SliderFloat("##spangslider", &m_sketchPatternAngle,
                                5.0f, 360.0f, "%.1f°")) {
             std::snprintf(m_sketchPatternAngleBuf,
@@ -1822,6 +1833,7 @@ void Application::renderSketchPatternPopup() {
                           "%.1f", m_sketchPatternAngle);
             changed = true;
         }
+        ImGui::PopItemFlag();
         if (imTouchLayout() &&
             touchui::amountField("spAngAmt", nullptr,
                                  &m_sketchPatternAngle, "deg", 1,
@@ -1836,6 +1848,7 @@ void Application::renderSketchPatternPopup() {
         ImGui::TextColored(materializr::accentText(), "%s", materializr::tr("Origin"));
         ImGui::Text(materializr::tr("(%.2f, %.2f) sketch coords"),
                     m_sketchPatternOriginX, m_sketchPatternOriginY);
+        ImGui::PushItemFlag(ImGuiItemFlags_NoTabStop, true);
         if (m_sketchPatternPickingOrigin) {
             ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.2f, 1.0f), "%s", materializr::tr("Click a point in the sketch… (Esc to cancel)"));
             if (ImGui::Button(materializr::tr("Cancel picking"), ImVec2(-1, materializr::uiW(0)))) {
@@ -1847,12 +1860,15 @@ void Application::renderSketchPatternPopup() {
             }
             ImGui::TextDisabled("%s", materializr::tr("Click in the sketch - snaps to the grid."));
         }
+        ImGui::PopItemFlag();
     }
 
     ImGui::Separator();
+    ImGui::PushItemFlag(ImGuiItemFlags_NoTabStop, true);
     bool apply  = ImGui::Button(materializr::tr("Apply"),  materializr::uiSz(120, 0));
     ImGui::SameLine();
     bool cancel = ImGui::Button(materializr::tr("Cancel"), materializr::uiSz(120, 0));
+    ImGui::PopItemFlag();
     bool esc    = ImGui::IsKeyPressed(ImGuiKey_Escape, false);
 
     if (changed) updateSketchPattern();
@@ -1881,6 +1897,7 @@ void Application::renderPatternPanel() {
     materializr::toolDialogRemember(uiScale());
 
     bool axisChanged = false;
+    ImGui::PushItemFlag(ImGuiItemFlags_NoTabStop, true);
     if (m_patternKind == PatternKind::Linear) {
         // ---- Direction radio buttons (X / Y / Z) ----
         ImGui::TextColored(materializr::accentText(), "%s", materializr::tr("Direction"));
@@ -1928,6 +1945,7 @@ void Application::renderPatternPanel() {
             ImGui::EndCombo();
         }
     }
+    ImGui::PopItemFlag();
     ImGui::Separator();
 
     // ---- Count ----
@@ -1987,11 +2005,13 @@ void Application::renderPatternPanel() {
             std::abs(parsed - m_patternAngle) > 1e-3f) {
             m_patternAngle = parsed; distChanged = true;
         }
+        ImGui::PushItemFlag(ImGuiItemFlags_NoTabStop, true);
         if (ImGui::SliderFloat("##patangleslider", &m_patternAngle, 5.0f, 360.0f, "%.1f°")) {
             std::snprintf(m_patternAngleBuf, sizeof(m_patternAngleBuf),
                           "%.1f", m_patternAngle);
             distChanged = true;
         }
+        ImGui::PopItemFlag();
         if (imTouchLayout() &&
             touchui::amountField("patAngAmt", nullptr, &m_patternAngle,
                                  "deg", 1, /*allowSign=*/false, 5.0f, 360.0f)) {
@@ -2012,6 +2032,7 @@ void Application::renderPatternPanel() {
             ImGui::TextDisabled("%s", materializr::tr("From the selected construction axis."));
         } else {
             ImGui::Text("(%.2f, %.2f, %.2f)", m_patternOriginX, materializr::userYFromWorldZ(m_patternOriginZ), m_patternOriginY);
+            ImGui::PushItemFlag(ImGuiItemFlags_NoTabStop, true);
             if (m_patternPickingOrigin) {
                 ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.2f, 1.0f), "%s", materializr::tr("Pick a point in the viewport… (Esc to cancel)"));
                 if (ImGui::Button(materializr::tr("Cancel picking"), ImVec2(-1, materializr::uiW(0)))) {
@@ -2023,6 +2044,7 @@ void Application::renderPatternPanel() {
                 }
                 ImGui::TextDisabled("%s", materializr::tr("Click a point in the viewport - snaps to the grid."));
             }
+            ImGui::PopItemFlag();
         }
     }
 
@@ -2030,9 +2052,11 @@ void Application::renderPatternPanel() {
     bool applyClicked = false, cancelClicked = false;
     if (!imTouchActionCorner()) {
         ImGui::Separator();
+        ImGui::PushItemFlag(ImGuiItemFlags_NoTabStop, true);
         applyClicked  = ImGui::Button(materializr::tr("Apply"), materializr::uiSz(120, 0));
         ImGui::SameLine();
         cancelClicked = ImGui::Button(materializr::tr("Cancel"), materializr::uiSz(120, 0));
+        ImGui::PopItemFlag();
     }
     bool escPressed = ImGui::IsKeyPressed(ImGuiKey_Escape, false);
 
@@ -5617,25 +5641,67 @@ void Application::renderSvgToolPanel() {
             if (edited && w >= 0.1f) m_sketchTool->setSvgWidth(w);
         }
 
+        // Height + Lock aspect ratio (#250): unlock to scale X and Y independently.
+        {
+            bool lockAspect = m_sketchTool->isSvgLockAspect();
+            ImGui::PushItemFlag(ImGuiItemFlags_NoTabStop, true);
+            if (ImGui::Checkbox(materializr::tr("Lock aspect ratio"), &lockAspect))
+                m_sketchTool->setSvgLockAspect(lockAspect);
+            ImGui::PopItemFlag();
+
+            const std::string hLabel = materializr::trFormat("Height (%s)", materializr::unitSuffix());
+            float h = m_sketchTool->getSvgHeight();
+            bool edited = false;
+            if (imTouchLayout())
+                edited = materializr::amountLengthField("svgHeight", hLabel.c_str(), &h,
+                                                        /*allowSign=*/false, 0.1f, 10000.0f);
+            else
+                edited = materializr::lengthField(hLabel.c_str(), &h).changed;
+            ImGui::PushID("svgHeightStep");
+            edited |= materializr::lengthStepperRow("##step", &h, /*allowNegative=*/true,
+                                                    0.1f, 10000.0f, 0.0f, /*showZero=*/false);
+            ImGui::PopID();
+            if (edited && h >= 0.1f) m_sketchTool->setSvgHeight(h);
+        }
+
+        // Mirror X / Y in local artwork space before rotation (#250).
+        {
+            bool mx = m_sketchTool->isSvgMirrorX();
+            bool my = m_sketchTool->isSvgMirrorY();
+            ImGui::PushItemFlag(ImGuiItemFlags_NoTabStop, true);
+            if (ImGui::Checkbox(materializr::tr("Mirror X"), &mx))
+                m_sketchTool->setSvgMirrorX(mx);
+            ImGui::SameLine();
+            if (ImGui::Checkbox(materializr::tr("Mirror Y"), &my))
+                m_sketchTool->setSvgMirrorY(my);
+            ImGui::PopItemFlag();
+        }
+
         // Angle: any whole degree can be typed (#250); the buttons still turn a quarter.
         int ang = m_sketchTool->getTextAngle();
         ImGui::SetNextItemWidth(materializr::uiSz(140, 0).x);
         if (ImGui::InputInt(materializr::tr("Angle (deg)"), &ang, 0, 0))
             m_sketchTool->setTextAngle(ang);
         ang = m_sketchTool->getTextAngle();
+        ImGui::PushItemFlag(ImGuiItemFlags_NoTabStop, true);
         if (ImGui::Button(materializr::tr("Rotate left")))
             m_sketchTool->setTextAngle(ang + 90);
         ImGui::SameLine();
         if (ImGui::Button(materializr::tr("Rotate right")))
             m_sketchTool->setTextAngle(ang - 90);
+        ImGui::PopItemFlag();
 
         // Preview box: artwork extents centred on the cursor anchor.
         {
             glm::vec2 size = svg.size();
             float rawW = (size.x > 1e-6f) ? size.x : size.y;
+            float rawH = (size.y > 1e-6f) ? size.y : size.x;
             if (rawW > 1e-6f) {
-                float scale = m_sketchTool->getSvgWidth() / rawW;
-                glm::vec2 half = 0.5f * size * scale;
+                float w = m_sketchTool->getSvgWidth();
+                float h = m_sketchTool->isSvgLockAspect()
+                              ? (w * (rawH / rawW))
+                              : m_sketchTool->getSvgHeight();
+                glm::vec2 half(0.5f * w, 0.5f * h);
                 m_sketchTool->setTextPreviewBox(-half, half);
             }
         }
@@ -5651,6 +5717,7 @@ void Application::renderSvgToolPanel() {
         }
 
         ImGui::Separator();
+        ImGui::PushItemFlag(ImGuiItemFlags_NoTabStop, true);
         // SVG-scoped undo: pops just the most recent placement's elements (each
         // press walks back one). recordSketchMutation makes it one history step,
         // so it plays nicely with normal undo/redo too.
@@ -5663,6 +5730,7 @@ void Application::renderSvgToolPanel() {
         if (ImGui::Button(materializr::tr("Finish")))
             m_sketchTool->setMode(SketchToolMode::Select);
         ImGui::SetItemTooltip("%s", materializr::tr("Done placing - return to the Select tool (same as the window's X)."));
+        ImGui::PopItemFlag();
     }
     ImGui::End();
     if (!open) m_sketchTool->setMode(SketchToolMode::Select);
@@ -6284,9 +6352,11 @@ void Application::renderPrimitivePopup() {
     if (k >= 1) {
         int dm = m_primitiveUseDiameter ? 1 : 0;
         // "##" ids: the field below carries the same words as its label.
+        ImGui::PushItemFlag(ImGuiItemFlags_NoTabStop, true);
         if (ImGui::RadioButton((std::string(materializr::tr("Radius")) + "##primMode").c_str(), &dm, 0)) {}
         ImGui::SameLine();
         if (ImGui::RadioButton((std::string(materializr::tr("Diameter")) + "##primMode").c_str(), &dm, 1)) {}
+        ImGui::PopItemFlag();
         m_primitiveUseDiameter = dm == 1;
     }
     switch (k) {
