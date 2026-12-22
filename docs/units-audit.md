@@ -286,7 +286,7 @@ classifier is heuristic; rows it cannot decide are pinned in the script's OVERRI
 
 - CONVERTED: 1
 - allowed-by-hand: 93
-- comment: 351
+- comment: 354
 - diagnostic: 13
 - identifier/other: 14
 
@@ -595,6 +595,9 @@ classifier is heuristic; rows it cannot decide are pinned in the script's OVERRI
 | comment | src/modeling/Sketch.cpp | `// these a later dimension (e.g. a 2 mm gap to another edge) lets the naive` |
 | comment | src/modeling/Sketch.cpp | `// point pair a handful of mm apart (anywhere someone clicks close` |
 | comment | src/modeling/Sketch.cpp | `// so a gently curving stretch of a real part's outline can go many mm` |
+| comment | src/modeling/Sketch.cpp | `// rounding error (1e-6 mm) away - enough for a wire builder to say the` |
+| comment | src/modeling/Sketch.cpp | `// GeomAPI_PointsToBSpline is asked for 1e-3 mm, but it does not promise it: on a` |
+| comment | src/modeling/Sketch.cpp | `// Both makers can end a hair (1e-6 mm) off the point asked for. The next edge` |
 | comment | src/modeling/Sketch.cpp | `// Tolerance (mm) the region build treats two edges as coincident at. Sketch` |
 | comment | src/modeling/Sketch.cpp | `// few 1e-6 mm to 1e-4 mm off it - not exactly on it, which is the one case` |
 | comment | src/modeling/Sketch.cpp | `// 194 sliver regions (< 0.01 mm^2) beside the 5 real ones, and made a Push/Pull` |
@@ -620,7 +623,7 @@ classifier is heuristic; rows it cannot decide are pinned in the script's OVERRI
 | comment | src/modeling/SketchOffset.cpp | `// comfortably more than 1e-3 mm - so an analytic epsilon condemns perfectly` |
 | comment | src/modeling/SketchOffset.cpp | `// it - so distance alone keeps them (#182: a triangle offset by 42 mm gave` |
 | comment | src/modeling/SketchOffset.cpp | `// ran out of points on 0.8 mm-radius arches and left the curve 0.1 mm off).` |
-| comment | src/modeling/SketchOffset.cpp | `// accept the (sub-0.1 mm) deviation that comes with it.` |
+| comment | src/modeling/SketchOffset.cpp | `// source's density and accept the (sub-0.1 mm) deviation that comes with it.` |
 | comment | src/modeling/SketchSolver.cpp | `// be hit to about one float ulp of the coordinates involved. At 22 mm from` |
 | comment | src/modeling/SketchSolver.cpp | `// the origin that is ~2e-6 mm - already past the 1e-6 default, so a` |
 | comment | src/modeling/SketchTool.cpp | `// circle centred on a grid node (a 3 mm circle on a 1 mm grid) landed half` |

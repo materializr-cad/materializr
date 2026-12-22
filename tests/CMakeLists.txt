@@ -776,6 +776,11 @@ target_link_libraries(test_sketch_offset PRIVATE materializr_core gtest gtest_ma
     TKV3d TKService)
 add_test(NAME test_sketch_offset COMMAND test_sketch_offset)
 
+# test_spline_offset_222 - offset splines stay closed and extrude (#222)
+add_executable(test_spline_offset_222 test_spline_offset_222.cpp)
+target_link_libraries(test_spline_offset_222 PRIVATE materializr_core gtest gtest_main)
+add_test(NAME test_spline_offset_222 COMMAND test_spline_offset_222)
+
 # test_sketch_regions - multi-loop interior selection (wire-orientation fix)
 add_executable(test_sketch_regions test_sketch_regions.cpp)
 target_link_libraries(test_sketch_regions PRIVATE materializr_core gtest gtest_main)
