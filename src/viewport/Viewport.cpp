@@ -1,6 +1,7 @@
 #include "gl_common.h"
 
 #include "Viewport.h"
+#include "GpuLimits.h"
 
 #include <imgui.h>
 
@@ -65,6 +66,7 @@ void Viewport::setSamples(int samples)
         GLint maxSamples = 0;
         glGetIntegerv(GL_MAX_SAMPLES, &maxSamples);
         if (samples > maxSamples) samples = maxSamples;
+        samples = usableSamples(samples, reinterpret_cast<const char*>(glGetString(GL_RENDERER)));
     }
     if (samples == m_samples) return;
 

@@ -776,6 +776,11 @@ target_link_libraries(test_sketch_offset PRIVATE materializr_core gtest gtest_ma
     TKV3d TKService)
 add_test(NAME test_sketch_offset COMMAND test_sketch_offset)
 
+# test_gpu_limits - multisampling stops at 2x on Intel Arc (#123)
+add_executable(test_gpu_limits test_gpu_limits.cpp)
+target_link_libraries(test_gpu_limits PRIVATE materializr_core gtest gtest_main)
+add_test(NAME test_gpu_limits COMMAND test_gpu_limits)
+
 # test_spline_offset_222 - offset splines stay closed and extrude (#222)
 add_executable(test_spline_offset_222 test_spline_offset_222.cpp)
 target_link_libraries(test_spline_offset_222 PRIVATE materializr_core gtest gtest_main)
