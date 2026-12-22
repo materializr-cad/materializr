@@ -10,6 +10,7 @@
 #include <BRepAlgoAPI_Cut.hxx>
 #include <BRepCheck_Analyzer.hxx>
 #include <ShapeFix_Face.hxx>
+#include <ShapeFix_Wire.hxx>
 #include <BRep_Builder.hxx>
 #include <TopoDS_Compound.hxx>
 #include <TopTools_ListOfShape.hxx>
@@ -25,6 +26,8 @@
 #include <GC_MakeCircle.hxx>
 #include <GC_MakeArcOfCircle.hxx>
 #include <GeomAPI_PointsToBSpline.hxx>
+#include <GeomAPI_Interpolate.hxx>
+#include <TColgp_HArray1OfPnt.hxx>
 #include <TColgp_Array1OfPnt.hxx>
 #include <Geom_BSplineCurve.hxx>
 #include <ElCLib.hxx>
@@ -844,8 +847,12 @@ std::vector<glm::vec2> Sketch::interpolate2D(const std::vector<glm::vec2>& ctrl,
         if (spanStartIdx) spanStartIdx->push_back(static_cast<int>(out.size()));
         for (int i = 0; i < segs; ++i) {
             float t = static_cast<float>(i) / segs;
-            out.push_back(catmullRomPoint(at(s - 1), at(s), at(s + 1),
-                                          at(s + 2), t));
+            // The curve passes through the point, but computing it there comes out a
+            // rounding error (1e-6 mm) away - enough for a wire builder to say the
+            // next spline, which starts on the point itself, does not touch (#222).
+            out.push_back(i == 0 ? at(s)
+                                 : catmullRomPoint(at(s - 1), at(s), at(s + 1),
+                                                   at(s + 2), t));
         }
     }
     if (spanStartIdx) spanStartIdx->push_back(static_cast<int>(out.size()));
@@ -866,6 +873,104 @@ static void thinSamplesForFit(std::vector<glm::vec2>& samp, size_t cap = 600) {
     for (size_t i = 0; i < samp.size(); i += stride) out.push_back(samp[i]);
     if (glm::length(out.back() - samp.back()) > 1e-9f) out.push_back(samp.back());
     samp.swap(out);
+}
+
+// The farthest any point of `pts` lies from the polyline `line`. Both run the same
+// way, so each point is looked for near the last hit first; `enough` is the
+// distance that counts as "on it" and ends the search for that point.
+static double strayFromPolyline(const std::vector<gp_Pnt>& pts,
+                                const std::vector<gp_Pnt>& line, double enough) {
+    const size_t segs = line.size() - 1;
+    double worst = 0.0;
+    size_t hint = 0;
+    for (const gp_Pnt& q : pts) {
+        double best = std::numeric_limits<double>::max();
+        size_t bestAt = hint;
+        for (size_t step = 0; step < segs && best > enough; ++step) {
+            const size_t i = (hint + step) % segs;
+            const gp_Vec ab(line[i], line[i + 1]);
+            const double len2 = ab.SquareMagnitude();
+            const double t = len2 > 1e-18
+                ? std::min(1.0, std::max(0.0, gp_Vec(line[i], q).Dot(ab) / len2)) : 0.0;
+            const double d = q.Distance(line[i].Translated(ab * t));
+            if (d < best) { best = d; bestAt = i; }
+        }
+        hint = bestAt;
+        worst = std::max(worst, best);
+    }
+    return worst;
+}
+
+// How far `curve` strays from the samples it was made from. Measured both ways: a
+// curve can also race across a shortcut between two sample steps, and then only
+// the samples it left out show it.
+static double strayFromSamples(const Handle(Geom_BSplineCurve)& curve,
+                               const std::vector<gp_Pnt>& ref, double enough) {
+    const int n = static_cast<int>(std::min<size_t>(4000, std::max<size_t>(64, 3 * ref.size())));
+    const double u0 = curve->FirstParameter(), u1 = curve->LastParameter();
+    std::vector<gp_Pnt> along;
+    along.reserve(static_cast<size_t>(n) + 1);
+    for (int k = 0; k <= n; ++k) along.push_back(curve->Value(u0 + (u1 - u0) * k / n));
+    return std::max(strayFromPolyline(along, ref, enough),
+                    strayFromPolyline(ref, along, enough));
+}
+
+// The B-spline edge curve for a sampled sketch spline.
+//
+// GeomAPI_PointsToBSpline is asked for 1e-3 mm, but it does not promise it: on a
+// long spline (an offset one, with many tight bends) it can run out of room and
+// hand back a curve that swings millimetres - in the worst case hundreds of them -
+// away from the points, while still reporting success. The face built on such a
+// curve crosses itself, and Extrude on it closed the program (#222). So the result
+// is measured against the samples, and when it has strayed the points are
+// interpolated instead, which stays on them. A good fit is used as before: it has
+// far fewer poles, which the booleans downstream are glad of.
+static Handle(Geom_BSplineCurve) curveThroughSamples(const std::vector<gp_Pnt>& full,
+                                                     const std::vector<gp_Pnt>& thinned) {
+    if (thinned.size() < 2 || full.size() < 2) return nullptr;
+    constexpr double kStray = 0.02;
+    // Both makers can end a hair (1e-6 mm) off the point asked for. The next edge
+    // starts exactly there, and a wire builder leaves out an edge that does not
+    // touch the last one, so put the end poles where they belong.
+    auto pinned = [&](const Handle(Geom_BSplineCurve)& c) {
+        if (!c.IsNull()) {
+            c->SetPole(1, thinned.front());
+            c->SetPole(c->NbPoles(), thinned.back());
+        }
+        return c;
+    };
+    Handle(Geom_BSplineCurve) fitted;
+    double fittedStray = std::numeric_limits<double>::max();
+    try {
+        TColgp_Array1OfPnt arr(1, static_cast<int>(thinned.size()));
+        for (size_t k = 0; k < thinned.size(); ++k)
+            arr.SetValue(static_cast<int>(k) + 1, thinned[k]);
+        const int degMin = std::min(3, static_cast<int>(thinned.size()) - 1);
+        GeomAPI_PointsToBSpline fit(arr, degMin, 8, GeomAbs_C2, 1.0e-3);
+        if (fit.IsDone()) {
+            fitted = fit.Curve();
+            fittedStray = strayFromSamples(fitted, full, kStray);
+        }
+    } catch (...) { fitted.Nullify(); }
+    if (!fitted.IsNull() && fittedStray <= kStray) return pinned(fitted);
+
+    try {
+        std::vector<gp_Pnt> pts;          // the interpolator refuses repeated points
+        for (const gp_Pnt& q : thinned)
+            if (pts.empty() || q.Distance(pts.back()) > 1e-5) pts.push_back(q);
+        if (pts.size() < 2) return pinned(fitted);
+        pts.back() = thinned.back();      // the end is shared with the next edge
+        Handle(TColgp_HArray1OfPnt) arr = new TColgp_HArray1OfPnt(1, static_cast<int>(pts.size()));
+        for (size_t k = 0; k < pts.size(); ++k) arr->SetValue(static_cast<int>(k) + 1, pts[k]);
+        GeomAPI_Interpolate ip(arr, Standard_False, 1e-7);
+        ip.Perform();
+        // Heavily thinned traces stray a little either way; only a clear gain is
+        // worth the extra poles.
+        if (ip.IsDone() && (fitted.IsNull() ||
+                            strayFromSamples(ip.Curve(), full, kStray) < 0.5 * fittedStray))
+            return pinned(ip.Curve());
+    } catch (...) {}
+    return pinned(fitted);
 }
 
 std::vector<glm::vec2> Sketch::sampleSpline2D(const SketchSpline& sp,
@@ -898,6 +1003,18 @@ std::vector<glm::vec2> Sketch::sampleSpline2D(const SketchSpline& sp,
         if (closedSp) ctrlIds->push_back(usedIds.front());
     }
     return out;
+}
+
+Handle(Geom_BSplineCurve) Sketch::splineCurve(std::vector<glm::vec2> samp) const {
+    auto world = [&](const std::vector<glm::vec2>& in) {
+        std::vector<gp_Pnt> out;
+        out.reserve(in.size());
+        for (const glm::vec2& q : in) out.push_back(sketchToWorld(q));
+        return out;
+    };
+    const std::vector<gp_Pnt> full = world(samp);
+    thinSamplesForFit(samp);
+    return curveThroughSamples(full, world(samp));
 }
 
 const std::vector<SketchPolygon>& Sketch::getPolygons() const {
@@ -2008,15 +2125,9 @@ TopoDS_Wire Sketch::buildOpenWire(bool exact) const {
                 } else {
                     std::vector<glm::vec2> samp = e->pts;
                     if (rev) std::reverse(samp.begin(), samp.end());
-                    thinSamplesForFit(samp);
-                    if (samp.size() < 2) return {};
-                    TColgp_Array1OfPnt arr(1, static_cast<int>(samp.size()));
-                    for (size_t k = 0; k < samp.size(); ++k)
-                        arr.SetValue(static_cast<int>(k) + 1, sketchToWorld(samp[k]));
-                    GeomAPI_PointsToBSpline fit(arr, std::min(3, static_cast<int>(samp.size()) - 1), 8,
-                                                GeomAbs_C2, 1.0e-3);
-                    if (!fit.IsDone()) return {};
-                    BRepBuilderAPI_MakeEdge mk(fit.Curve());
+                    const Handle(Geom_BSplineCurve) curve = splineCurve(samp);
+                    if (curve.IsNull()) return {};
+                    BRepBuilderAPI_MakeEdge mk(curve);
                     if (!mk.IsDone()) return {};
                     wm.Add(mk.Edge());
                 }
@@ -2380,19 +2491,16 @@ std::vector<TopoDS_Wire> Sketch::buildWires() const {
                             sp.controlPointIds.front() == sp.controlPointIds.back();
             if (fromPt == es.endPtId && !closedSp)
                 std::reverse(samp.begin(), samp.end());
-            thinSamplesForFit(samp);
             try {
-                TColgp_Array1OfPnt arr(1, static_cast<int>(samp.size()));
-                for (size_t k = 0; k < samp.size(); ++k)
-                    arr.SetValue(static_cast<int>(k) + 1, sketchToWorld(samp[k]));
-                int degMin = std::min(3, static_cast<int>(samp.size()) - 1);
-                if (degMin < 1) return false;
-                GeomAPI_PointsToBSpline fit(arr, degMin, 8, GeomAbs_C2, 1.0e-3);
-                if (!fit.IsDone()) return false;
-                BRepBuilderAPI_MakeEdge mk(fit.Curve());
+                const Handle(Geom_BSplineCurve) curve = splineCurve(samp);
+                if (curve.IsNull()) return false;
+                BRepBuilderAPI_MakeEdge mk(curve);
                 if (!mk.IsDone()) return false;
                 wm.Add(mk.Edge());
-                return true;
+                // An edge that does not touch the wire is left out of it, and the next
+                // one that does clears the error: the outline came back with a side
+                // missing and was used all the same (#222).
+                return wm.Error() != BRepBuilderAPI_DisconnectedWire;
             } catch (...) { return false; }
         }
 
@@ -2678,8 +2786,14 @@ void densifyWire2D(const TopoDS_Wire& wire, const gp_Pln& plane,
         // miscount. Honouring the orientation keeps the polygon simple so
         // interior clicks land. (Same scramble noted in getSourceFaceCentroid.)
         const bool rev = (ex.Orientation() == TopAbs_REVERSED);
-        for (int i = 0; i < samplesPerEdge; ++i) {
-            double frac = double(i) / samplesPerEdge;
+        // One edge can be a whole outline (a long spline); a fixed count cuts its
+        // corners, and a click there lands on the wrong side of it (#222).
+        int count = samplesPerEdge;
+        const BRepAdaptor_Curve shape(edge);
+        if (shape.GetType() == GeomAbs_BSplineCurve)
+            count = std::clamp(2 * shape.NbPoles(), samplesPerEdge, 1024);
+        for (int i = 0; i < count; ++i) {
+            double frac = double(i) / count;
             double t = rev ? l - (l - f) * frac : f + (l - f) * frac;
             gp_Pnt p;
             curve->D0(t, p);
@@ -2998,11 +3112,22 @@ TopoDS_Shape Sketch::buildProfileShape() const {
         for (int attempt = 0; attempt < 2; ++attempt) {
             BRepBuilderAPI_MakeFace mf(m_plane, w);
             if (!mf.IsDone()) return TopoDS_Face();
-            ShapeFix_Face fix(mf.Face());
-            fix.FixOrientationMode() = 1;
-            fix.FixWireMode() = 1;
-            fix.Perform();
-            TopoDS_Face cand = fix.Face();
+            // The fixer can throw on an outline that crosses itself. This runs
+            // straight from a menu click with nothing above it to catch, so that
+            // closed the program (#222). No face is the honest answer, and the
+            // caller already tells the user there is nothing to extrude.
+            TopoDS_Face cand;
+            try {
+                ShapeFix_Face fix(mf.Face());
+                fix.FixOrientationMode() = 1;
+                fix.FixWireMode() = 1;
+                // An edge that crosses ITSELF is not repairable here: trying took
+                // 20 s on a figure of eight and threw on others.
+                fix.FixWireTool()->FixSelfIntersectingEdgeMode() = 0;
+                fix.Perform();
+                cand = fix.Face();
+            } catch (...) { return TopoDS_Face(); }
+            if (cand.IsNull()) return TopoDS_Face();
             GProp_GProps g;
             BRepGProp::SurfaceProperties(cand, g);
             if (g.Mass() > 0.0 && BRepCheck_Analyzer(cand).IsValid())
@@ -3248,14 +3373,10 @@ std::vector<Sketch::Region> Sketch::buildRegionsUncached(
                 glm::vec2 tang = samp[hiK] - samp[lo];
                 if (!isDivider(samp[mi], glm::vec2(-tang.y, tang.x))) continue;
             }
-            thinSamplesForFit(samp);
             try {
-                TColgp_Array1OfPnt arr(1, static_cast<int>(samp.size()));
-                for (size_t k = 0; k < samp.size(); ++k)
-                    arr.SetValue(static_cast<int>(k) + 1, sketchToWorld(samp[k]));
-                GeomAPI_PointsToBSpline fit(arr, 3, 8, GeomAbs_C2, 1.0e-3);
-                if (!fit.IsDone()) continue;
-                BRepBuilderAPI_MakeEdge mk(fit.Curve());
+                const Handle(Geom_BSplineCurve) curve = splineCurve(samp);
+                if (curve.IsNull()) continue;
+                BRepBuilderAPI_MakeEdge mk(curve);
                 if (mk.IsDone()) toolEdges.Append(mk.Edge());
             } catch (...) {}
         }

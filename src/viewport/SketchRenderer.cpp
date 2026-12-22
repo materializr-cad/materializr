@@ -11,6 +11,7 @@
 #include <gp_Ax3.hxx>
 #include <gp_Pnt.hxx>
 #include <BRep_Tool.hxx>
+#include <BRepAdaptor_Curve.hxx>
 #include <BRepTools.hxx>
 #include <Geom_Curve.hxx>
 #include <BRepTools_WireExplorer.hxx>
@@ -1403,7 +1404,12 @@ void SketchRenderer::renderRegionBoundary(const Sketch* sketch, int regionIndex,
             double f, l;
             Handle(Geom_Curve) curve = BRep_Tool::Curve(edge, f, l);
             if (curve.IsNull()) continue;
-            const int samples = 64;
+            // One edge can be a whole outline (a long spline): 64 chords on that cut
+            // its corners, and the glow ran beside the line it marks (#222).
+            int samples = 64;
+            const BRepAdaptor_Curve shape(edge);
+            if (shape.GetType() == GeomAbs_BSplineCurve)
+                samples = std::clamp(4 * shape.NbPoles(), 64, 2048);
             gp_Pnt prev;
             for (int i = 0; i <= samples; ++i) {
                 double t = f + (l - f) * (double(i) / samples);

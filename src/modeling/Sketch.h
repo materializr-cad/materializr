@@ -12,6 +12,7 @@
 #include <TopoDS_Face.hxx>
 #include <gp_Pln.hxx>
 #include <gp_Pnt.hxx>
+#include <Geom_BSplineCurve.hxx>
 
 // Forward-declared on purpose. Message_ProgressRange.hxx reaches Standard_Mutex.hxx
 // and from there <windows.h>, whose far/near macros break any translation unit
@@ -177,6 +178,9 @@ public:
                                           int segsPerSpan = 12,
                                           std::vector<int>* ctrlSampleIdx = nullptr,
                                           std::vector<int>* ctrlIds = nullptr) const;
+    // The B-spline an edge is built on for a sampled spline (sketch-plane samples
+    // in, world curve out). Stays on the samples; null when there is no curve.
+    Handle(Geom_BSplineCurve) splineCurve(std::vector<glm::vec2> samples) const;
     // Interpolate a smooth curve through raw 2D positions (no sketch points
     // needed) - used for the live in-progress spline preview. Falls back to
     // the input polyline on failure.

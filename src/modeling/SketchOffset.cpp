@@ -375,7 +375,9 @@ OffsetChain walkOffsetChain(const Sketch& sk, glm::vec2 pos, float threshold,
         // - but they stop at the SAME point, having gone right round. That is
         // still one closed contour, and the corner must be joined like any
         // other, not left open when the offset moves outward.
-        if (!chain.closed && steps.size() >= 2 && headPt == tailPt)
+        // A closed spline is such a loop on its own (it starts and ends on one point).
+        if (!chain.closed && headPt == tailPt &&
+            (steps.size() >= 2 || elems[startIdx].kind == ElemKind::Spline))
             chain.closed = true;
     }
 
@@ -692,10 +694,19 @@ OffsetResult offsetChain(const OffsetChain& ch, float d, OffsetCorners corners) 
             s.pts.clear();
             s.pts.reserve(q.size());
             constexpr float kSmoothTurn = 0.05f;   // rad: gentler than this is smooth
-            for (size_t i = 0; i < q.size(); ++i) {
-                const bool hasIn = i > 0 && glm::length(q[i] - q[i - 1]) > 1e-9f;
+            // A closed spline runs smoothly through its start point, so that sample has
+            // a neighbour on both sides like any other. Treated as a loose end, its two
+            // offsets came out along two different normals and never met: the offset of
+            // a closed spline was always open there (#222). `prev` is the sample before
+            // i; the last sample repeats the first and is copied from it below.
+            const bool loop = ch.closed && ch.segs.size() == 1 && q.size() > 3 &&
+                              glm::length(q.front() - q.back()) < 1e-6f;
+            const size_t count = loop ? q.size() - 1 : q.size();
+            for (size_t i = 0; i < count; ++i) {
+                const glm::vec2 prev = i > 0 ? q[i - 1] : (loop ? q[q.size() - 2] : q[0]);
+                const bool hasIn = glm::length(q[i] - prev) > 1e-9f;
                 const bool hasOut = i + 1 < q.size() && glm::length(q[i + 1] - q[i]) > 1e-9f;
-                glm::vec2 tin = hasIn ? glm::normalize(q[i] - q[i - 1]) : glm::vec2(0.0f);
+                glm::vec2 tin = hasIn ? glm::normalize(q[i] - prev) : glm::vec2(0.0f);
                 glm::vec2 tout = hasOut ? glm::normalize(q[i + 1] - q[i]) : glm::vec2(0.0f);
                 if (hasIn && hasOut) {
                     const float cr = tin.x * tout.y - tin.y * tout.x;
@@ -723,7 +734,7 @@ OffsetResult offsetChain(const OffsetChain& ch, float d, OffsetCorners corners) 
                             // radius is <= |d| is a cusp unavoidable (the offset really
                             // does cross itself) - then keep both ends and let
                             // pruneOffset cut the loop out.
-                            const float la = glm::length(q[i] - q[i - 1]);
+                            const float la = glm::length(q[i] - prev);
                             const float lb = glm::length(q[i + 1] - q[i]);
                             const float radius = 0.5f * (la + lb) / turn;
                             if (radius > std::abs(d) && turn < 1.2f) {
@@ -745,6 +756,7 @@ OffsetResult offsetChain(const OffsetChain& ch, float d, OffsetCorners corners) 
                 if (tl < 1e-9f) continue;
                 s.pts.push_back(q[i] + rightNormal(t / tl) * d);
             }
+            if (loop && !s.pts.empty()) s.pts.push_back(s.pts.front());
             bool alive = s.pts.size() >= 2;
             if (alive) { s.p0 = s.pts.front(); s.p1 = s.pts.back(); }
             raw.push_back({s, alive});
@@ -767,7 +779,9 @@ OffsetResult offsetChain(const OffsetChain& ch, float d, OffsetCorners corners) 
 
     // 2. Fix up each corner. A closed chain also joins last -> first.
     const size_t n = raw.size();
-    const size_t corner_count = ch.closed ? n : (n > 0 ? n - 1 : 0);
+    // A closed spline on its own has no corner: its start was joined up above.
+    const bool loneSpline = n == 1 && raw[0].seg.kind == OffsetSeg::Kind::Spline;
+    const size_t corner_count = (ch.closed && !loneSpline) ? n : (n > 0 ? n - 1 : 0);
     std::vector<OffsetSeg> inserted(corner_count);   // round-corner arcs
     std::vector<bool>      hasInsert(corner_count, false);
 
@@ -985,48 +999,93 @@ bool segCross(glm::vec2 a0, glm::vec2 a1, glm::vec2 b0, glm::vec2 b1, float& ua,
 // kept pieces at the crossing of A's tail and B's head, trimming each back to it.
 // Where they do not cross within reach (the offset really is too big for the
 // profile) the gap is left as it was.
-void joinAcrossLoops(std::vector<OffsetSeg>& kept, float ad, float weldTol) {
+// `closed`: the source is a loop, so the last piece joins the first as well.
+void joinAcrossLoops(std::vector<OffsetSeg>& kept, float ad, float weldTol, bool closed) {
     const float step = std::max(0.05f, ad * 0.1f);
-    for (size_t k = 0; k + 1 < kept.size(); ++k) {
+    // One piece whose own two ends lie apart: halve it, so the ends belong to two.
+    if (closed && kept.size() == 1 && kept[0].kind == OffsetSeg::Kind::Spline &&
+        glm::length(kept[0].at(1.0f) - kept[0].at(0.0f)) >= 1e-3f) {
+        OffsetSeg second = subSeg(kept[0], 0.5f, 1.0f);
+        kept[0] = subSeg(kept[0], 0.0f, 0.5f);
+        kept.push_back(std::move(second));
+    }
+    // Where A's tail crosses B's head nearest to the gap between them, as a parameter
+    // along each and the point itself. False when they do not cross within reach.
+    auto crossing = [&](const OffsetSeg& A, const OffsetSeg& B, float& bestTa, float& bestTb,
+                        glm::vec2& bestX) {
+        const float gap = glm::length(A.at(1.0f) - B.at(0.0f));
+        const float reach = std::max(10.0f * ad, 3.0f * gap);
+        const float la = std::max(A.length(), 1e-6f), lb = std::max(B.length(), 1e-6f);
+        // The nearest crossing between two parameter ranges: the loop it cuts out is
+        // what A loses past it plus what B loses before it.
+        auto nearest = [&](float a0, float a1, int na, float b0, float b1, int nb) {
+            std::vector<glm::vec2> pa, pb;
+            for (int i = 0; i <= na; ++i) pa.push_back(A.at(a0 + (a1 - a0) * static_cast<float>(i) / na));
+            for (int j = 0; j <= nb; ++j) pb.push_back(B.at(b0 + (b1 - b0) * static_cast<float>(j) / nb));
+            float bestCost = std::numeric_limits<float>::max();
+            for (int i = 0; i < na; ++i)
+                for (int j = 0; j < nb; ++j) {
+                    float ua, ub;
+                    if (!segCross(pa[i], pa[i + 1], pb[j], pb[j + 1], ua, ub)) continue;
+                    const float ta = a0 + (a1 - a0) * (static_cast<float>(i) + ua) / na;
+                    const float tb = b0 + (b1 - b0) * (static_cast<float>(j) + ub) / nb;
+                    const float cost = (1.0f - ta) * la + tb * lb;
+                    if (cost < bestCost) {
+                        bestCost = cost; bestTa = ta; bestTb = tb;
+                        bestX = pa[i] + (pa[i + 1] - pa[i]) * ua;
+                    }
+                }
+            return bestCost < std::numeric_limits<float>::max();
+        };
+        const float fa = std::min(1.0f, reach / la), fb = std::min(1.0f, reach / lb);
+        const int na = std::clamp(static_cast<int>(std::ceil(fa * la / step)), 2, 400);
+        const int nb = std::clamp(static_cast<int>(std::ceil(fb * lb / step)), 2, 400);
+        if (!nearest(1.0f - fa, 1.0f, na, 0.0f, fb, nb)) return false;
+        // That was found on coarse chords, which on a bend sit off the curves; ending
+        // the pieces there folds them over each other. Find it again on finer chords
+        // just around it.
+        float halfA = fa / na, halfB = fb / nb;
+        for (int pass = 0; pass < 3; ++pass) {
+            constexpr int kSub = 12;
+            if (!nearest(std::max(0.0f, bestTa - halfA), std::min(1.0f, bestTa + halfA), kSub,
+                         std::max(0.0f, bestTb - halfB), std::min(1.0f, bestTb + halfB), kSub))
+                break;
+            halfA /= kSub * 0.5f;
+            halfB /= kSub * 0.5f;
+        }
+        return true;
+    };
+    auto eatsWhole = [](float ta, float tb) { return ta < 1e-3f || tb > 1.0f - 1e-3f; };
+
+    // A sliver can survive INSIDE the loop being cut out (it grazes the band), and
+    // joining its two neighbours to it leaves them crossing each other just beyond
+    // (#222). When the neighbours cross on their own, the sliver is part of the loop.
+    for (size_t k = 0; k < kept.size() && kept.size() >= 3; ) {
+        const bool inner = closed || (k > 0 && k + 1 < kept.size());
+        if (inner && kept[k].length() < 0.25f * ad) {
+            const OffsetSeg& P = kept[(k + kept.size() - 1) % kept.size()];
+            const OffsetSeg& Q = kept[(k + 1) % kept.size()];
+            float ta = 0.0f, tb = 0.0f;
+            glm::vec2 x(0.0f);
+            const bool meets = glm::length(P.at(1.0f) - kept[k].at(0.0f)) < 1e-3f &&
+                               glm::length(kept[k].at(1.0f) - Q.at(0.0f)) < 1e-3f;
+            if (!meets && crossing(P, Q, ta, tb, x) && !eatsWhole(ta, tb)) {
+                kept.erase(kept.begin() + static_cast<std::ptrdiff_t>(k));
+                continue;
+            }
+        }
+        ++k;
+    }
+
+    const size_t joins = kept.size() < 2 ? 0 : (closed ? kept.size() : kept.size() - 1);
+    for (size_t k = 0; k < joins; ++k) {
         OffsetSeg& A = kept[k];
-        OffsetSeg& B = kept[k + 1];
+        OffsetSeg& B = kept[(k + 1) % kept.size()];
         const float gap = glm::length(A.at(1.0f) - B.at(0.0f));
         if (gap < 1e-3f) continue;                       // already meet
-        const float reach = std::max(10.0f * ad, 3.0f * gap);
-        auto portion = [&](const OffsetSeg& sg, bool tail, std::vector<glm::vec2>& pts,
-                           float& t0, float& t1) {
-            const float len = std::max(sg.length(), 1e-6f);
-            const float f = std::min(1.0f, reach / len);
-            t0 = tail ? 1.0f - f : 0.0f;
-            t1 = tail ? 1.0f : f;
-            const int n = std::clamp(static_cast<int>(std::ceil(f * len / step)), 2, 400);
-            pts.clear();
-            for (int i = 0; i <= n; ++i)
-                pts.push_back(sg.at(t0 + (t1 - t0) * static_cast<float>(i) / n));
-        };
-        std::vector<glm::vec2> pa, pb;
-        float a0, a1, b0, b1;
-        portion(A, true, pa, a0, a1);
-        portion(B, false, pb, b0, b1);
-        const float la = std::max(A.length(), 1e-6f), lb = std::max(B.length(), 1e-6f);
-        float bestCost = std::numeric_limits<float>::max();
         float bestTa = 0.0f, bestTb = 0.0f;
         glm::vec2 bestX(0.0f);
-        const int na = static_cast<int>(pa.size()) - 1, nb = static_cast<int>(pb.size()) - 1;
-        for (int i = 0; i < na; ++i)
-            for (int j = 0; j < nb; ++j) {
-                float ua, ub;
-                if (!segCross(pa[i], pa[i + 1], pb[j], pb[j + 1], ua, ub)) continue;
-                const float ta = a0 + (a1 - a0) * (static_cast<float>(i) + ua) / na;
-                const float tb = b0 + (b1 - b0) * (static_cast<float>(j) + ub) / nb;
-                // The loop being cut out: what A loses past the crossing plus what B
-                // loses before it. The smallest is the nearest crossing to the gap.
-                const float cost = (1.0f - ta) * la + tb * lb;
-                if (cost < bestCost) {
-                    bestCost = cost; bestTa = ta; bestTb = tb;
-                    bestX = pa[i] + (pa[i + 1] - pa[i]) * ua;
-                }
-            }
+        const bool crosses = crossing(A, B, bestTa, bestTb, bestX);
         // The pieces all but touch (sampling error at a tangent meeting): close the
         // hairline so they weld into one chain.
         auto closeHairline = [&]() {
@@ -1038,8 +1097,7 @@ void joinAcrossLoops(std::vector<OffsetSeg>& kept, float ad, float weldTol) {
                 if (B.kind == OffsetSeg::Kind::Spline && !B.pts.empty()) B.pts.front() = mid;
             }
         };
-        if (bestCost == std::numeric_limits<float>::max()) { closeHairline(); continue; }
-        if (bestTa < 1e-3f || bestTb > 1.0f - 1e-3f) {      // would eat a whole piece
+        if (!crosses || eatsWhole(bestTa, bestTb)) {     // or it would eat a whole piece
             closeHairline();
             continue;
         }
@@ -1059,6 +1117,19 @@ void joinAcrossLoops(std::vector<OffsetSeg>& kept, float ad, float weldTol) {
         if (nb2.kind == OffsetSeg::Kind::Spline && !nb2.pts.empty()) nb2.pts.front() = bestX;
         A = std::move(na2);
         B = std::move(nb2);
+    }
+
+    // What is left of a sliver after its joins can be folded back on itself: much
+    // longer than the distance it covers. It crosses its neighbours whatever is done
+    // with it; the gap it leaves is small enough for pruneOffset to bridge.
+    for (size_t k = 0; k < kept.size() && kept.size() >= 3; ) {
+        const bool inner = closed || (k > 0 && k + 1 < kept.size());
+        const float len = kept[k].length();
+        if (inner && kept[k].kind == OffsetSeg::Kind::Spline && len < 0.25f * ad &&
+            glm::length(kept[k].at(1.0f) - kept[k].at(0.0f)) < 0.5f * len)
+            kept.erase(kept.begin() + static_cast<std::ptrdiff_t>(k));
+        else
+            ++k;
     }
 }
 
@@ -1179,7 +1250,7 @@ void pruneOffset(OffsetResult& res, const OffsetChain& src, float d) {
     if (kept.size() != res.segs.size()) anyChange = true;
     // Pieces cut at the sampled-distance band stop up to a few bands short of
     // where they would cross; for a sampled curve that is the same size as its error.
-    joinAcrossLoops(kept, ad, hasSpline ? 6.0f * eps : 0.0f);
+    joinAcrossLoops(kept, ad, hasSpline ? 6.0f * eps : 0.0f, src.closed);
     // A sampled spline offset that grazes a swallowtail - the curve turning inside a
     // bend about as tight as the offset distance - can lose a stretch a few tenths of a
     // millimetre long that no crossing of the kept pieces reaches: the loop's own
@@ -1191,7 +1262,7 @@ void pruneOffset(OffsetResult& res, const OffsetChain& src, float d) {
         bridged.reserve(kept.size() * 2);
         for (size_t k = 0; k < kept.size(); ++k) {
             bridged.push_back(kept[k]);
-            if (k + 1 >= kept.size()) break;
+            if (k + 1 >= kept.size() && !src.closed) break;
             // The ends the chain is joined on: an arc's stated end, a spline's last sample.
             // at() on an arc is computed from its angles and can sit a few thousandths off.
             auto endOf = [](const OffsetSeg& sg) {
@@ -1200,7 +1271,7 @@ void pruneOffset(OffsetResult& res, const OffsetChain& src, float d) {
             auto startOf = [](const OffsetSeg& sg) {
                 return (sg.kind == OffsetSeg::Kind::Spline && !sg.pts.empty()) ? sg.pts.front() : sg.p0;
             };
-            const glm::vec2 a = endOf(kept[k]), b = startOf(kept[k + 1]);
+            const glm::vec2 a = endOf(kept[k]), b = startOf(kept[(k + 1) % kept.size()]);
             const float gap = glm::length(b - a);
             if (gap > 1e-3f && gap <= 0.35f * ad) {
                 OffsetSeg ln;
@@ -1333,11 +1404,59 @@ void applyOffset(Sketch& sk, const OffsetResult& res,
         return id;
     };
 
+    // Control points for every spline piece, fitted before anything is added.
+    //
+    // The CAP matters more than the tolerance here. Chasing a very tight fit
+    // produced ~40 control points for a 5-point source - a solid mass of vertex
+    // markers that is horrible to edit and hides the curve. An offset of a 5-point
+    // spline should be about a 5-point spline, so allow at most double the
+    // source's density and accept the (sub-0.1 mm) deviation that comes with it.
+    const size_t segCount = res.segs.size();
+    std::vector<std::vector<glm::vec2>> ctrls(segCount);
+    auto isSpline = [&](size_t i) {
+        return res.segs[i].kind == OffsetSeg::Kind::Spline && res.segs[i].pts.size() >= 2;
+    };
+    auto fitPiece = [&](size_t i, bool tight) {
+        const OffsetSeg& s = res.segs[i];
+        const float tol = tight ? 0.005f : std::max(0.02f, 0.02f * std::abs(res.distance));
+        const float looseTol = tight ? tol : 0.05f;
+        const int   softCap = std::clamp(2 * std::max(1, s.srcCtrlCount), 8, 48);
+        const int   hardCap = std::max(softCap, std::clamp(8 * std::max(1, s.srcCtrlCount), 32, 200));
+        ctrls[i] = fitSplineCtrl(s.pts, s.srcCtrlCount, tol, tight ? hardCap : softCap, looseTol, hardCap);
+    };
+    for (size_t i = 0; i < segCount; ++i)
+        if (isSpline(i)) fitPiece(i, false);
+    // Two pieces meeting in a sharp point run close beside each other there, and the
+    // deviation allowed above is enough to make them cross. A contour that crosses
+    // itself has no usable face, so fit such a pair tightly instead (#222).
+    for (size_t i = 0; i < segCount && segCount > 1; ++i) {
+        const size_t j = (i + 1) % segCount;
+        if (!isSpline(i) || !isSpline(j)) continue;
+        const glm::vec2 joint = ctrls[i].back();
+        if (glm::length(joint - ctrls[j].front()) > 1e-3f) continue;
+        const auto a = Sketch::interpolate2D(ctrls[i], 12, false);
+        const auto b = Sketch::interpolate2D(ctrls[j], 12, false);
+        bool crosses = false;
+        for (size_t p = 0; p + 1 < a.size() && !crosses; ++p) {
+            const glm::vec2 lo = glm::min(a[p], a[p + 1]), hi = glm::max(a[p], a[p + 1]);
+            for (size_t q = 0; q + 1 < b.size() && !crosses; ++q) {
+                const glm::vec2 blo = glm::min(b[q], b[q + 1]), bhi = glm::max(b[q], b[q + 1]);
+                if (blo.x > hi.x || bhi.x < lo.x || blo.y > hi.y || bhi.y < lo.y) continue;
+                float ua, ub;
+                if (segCross(a[p], a[p + 1], b[q], b[q + 1], ua, ub) &&
+                    glm::length(a[p] + (a[p + 1] - a[p]) * ua - joint) > 1e-3f)
+                    crosses = true;
+            }
+        }
+        if (crosses) { fitPiece(i, true); fitPiece(j, true); }
+    }
+
     // Offsetting a whole polygon (sharp corners) gives a polygon again: gathered
     // while the lines go in, turned into a record at the end.
     bool onlyLines = res.closed;
     std::vector<int> lineVerts;       // the offset vertices, in order
-    for (const OffsetSeg& s : res.segs) {
+    for (size_t si = 0; si < segCount; ++si) {
+        const OffsetSeg& s = res.segs[si];
         const bool construction = s.construction != invertConstruction;
         auto made = [&](int id) {
             if (construction) sk.setElementConstruction(id, true);
@@ -1359,17 +1478,7 @@ void applyOffset(Sketch& sk, const OffsetResult& res,
         }
         case OffsetSeg::Kind::Spline: {
             if (s.pts.size() < 2) break;
-            // The CAP matters more than the tolerance here. Chasing a very
-            // tight fit produced ~40 control points for a 5-point source - a
-            // solid mass of vertex markers that is horrible to edit and hides
-            // the curve. An offset of a 5-point spline should be about a
-            // 5-point spline, so allow at most double the source's density and
-            // accept the (sub-0.1 mm) deviation that comes with it.
-            const float tol = std::max(0.02f, 0.02f * std::abs(res.distance));
-            const int   cap = std::clamp(2 * std::max(1, s.srcCtrlCount), 8, 48);
-            const float looseTol = 0.05f;
-            const int   hardCap = std::max(cap, std::clamp(8 * std::max(1, s.srcCtrlCount), 32, 200));
-            std::vector<glm::vec2> ctrl = fitSplineCtrl(s.pts, s.srcCtrlCount, tol, cap, looseTol, hardCap);
+            const std::vector<glm::vec2>& ctrl = ctrls[si];
             std::vector<int> ids;
             ids.reserve(ctrl.size());
             for (glm::vec2 q : ctrl) {
