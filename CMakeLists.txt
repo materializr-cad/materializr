@@ -252,7 +252,10 @@ add_executable(materializr
     src/app/HistoryEditPreview.cpp
     src/app/EdgeOpController.cpp
     src/app/SplitController.cpp
+    src/app/Application_Actions.cpp
     src/app/Application_Dialogs.cpp
+    src/app/Application_Project.cpp
+    src/app/Application_Sketch.cpp
     src/app/Application_InteractiveOps.cpp
     src/app/layout/LayoutCommon.cpp
     src/app/layout/classic/ClassicLayout.cpp

@@ -47,7 +47,7 @@ scratch unless CMake files changed. Full details per platform in `BUILD.md`.
 
 | Path | What lives there |
 |---|---|
-| `app/` | `Application*.cpp` (split by concern: Dialogs, Viewport, InteractiveOps) and the `*Controller` classes driving interactive operations |
+| `app/` | `Application*.cpp` (one class, split by concern: Project = tabs/open/save/export, Sketch, Actions = toolbar and shortcuts, Dialogs, Viewport, InteractiveOps; `Application.cpp` keeps start-up, settings, camera and the main loop) and the `*Controller` classes driving interactive operations |
 | `core/` | foundational types and document model |
 | `modeling/` | geometry/solid-modeling operations over OCCT |
 | `io/` | file format import/export |
