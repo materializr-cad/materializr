@@ -135,6 +135,8 @@ public:
         c->m_bodyId = bodyId;
         c->m_previousShape.Nullify();
         c->m_precomputed.Nullify();
+        c->m_cutKey.clear();
+        c->m_kept = {};
         return c;
     }
 
@@ -170,6 +172,18 @@ private:
     TopoDS_Shape m_previousShape; // for undo
     TopoDS_Shape m_precomputed;   // see setPrecomputedResult()
     materializr::topo::Ref m_faceRef; // target cylinder face name (see setter)
+
+    // The last finished cut: body in, body out, and the parameters it was made
+    // with. undo() keeps it, so a replay after an edit elsewhere on the body
+    // can carry the thread over instead of cutting it again (ThreadReuse.h).
+    struct KeptCut {
+        TopoDS_Shape plain, threaded;
+        std::string key;
+    };
+    KeptCut m_kept;
+    std::string m_cutKey;   // parameters of the cut now on the body
+    std::string cutKey() const;
+    TopoDS_Shape reuseKeptCut(const TopoDS_Shape& body) const;
 
     // Axis components for (de)serialisation; m_axis is rebuilt from these in
     // execute() so a reloaded op recomputes identically.

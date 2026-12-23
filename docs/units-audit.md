@@ -286,7 +286,7 @@ classifier is heuristic; rows it cannot decide are pinned in the script's OVERRI
 
 - CONVERTED: 1
 - allowed-by-hand: 93
-- comment: 354
+- comment: 357
 - diagnostic: 13
 - identifier/other: 14
 
@@ -578,8 +578,10 @@ classifier is heuristic; rows it cannot decide are pinned in the script's OVERRI
 | comment | src/modeling/PatchOp.h | `double g0Error() const { return m_g0Error; }  // mm` |
 | comment | src/modeling/PlaneReferences.cpp | `constexpr double kPlaneTol = 1e-3;     // mm: "lies on the plane"` |
 | comment | src/modeling/PrimitiveOp.h | `// Box: XYZ extents in mm.` |
+| comment | src/modeling/ProjectSketchOp.cpp | `// out 2 to 70 mm^3 off on a lathed body while reporting almost no error.` |
 | comment | src/modeling/ProjectSketchOp.cpp | `// move the whole old face was stamped (#252: the box's top 5 mm cut away).` |
 | comment | src/modeling/ProjectSketchOp.cpp | `// engrave cut a 0.05 mm sliver and an emboss sank into the solid. A` |
+| comment | src/modeling/ProjectSketchOp.cpp | `// over each other make a sliver region 0.02 mm wide, and cutting` |
 | comment | src/modeling/PushPullOp.cpp | `// BRepAlgoAPI_Cut of coincident faces yields ~1e-3 mm³ of noise). Such` |
 | comment | src/modeling/PushPullOp.cpp | `// leave ~1e-3 mm³ slivers, and the plug/hole pair can` |
 | comment | src/modeling/PushPullOp.cpp | `// Region anchor: "<x>:<y>" in sketch-plane mm.` |
@@ -728,6 +730,7 @@ classifier is heuristic; rows it cannot decide are pinned in the script's OVERRI
 | comment | src/modeling/ThreadOp.h | `// Explicit groove width in mm, decoupling the cut from the pitch. Every` |
 | comment | src/modeling/ThreadOp.h | `double m_clearance = 0.0;   // radial fit gap (mm); 0 = geometrically exact` |
 | comment | src/modeling/ThreadOp.h | `double m_grooveWidth = 0.0; // explicit groove width (mm); 0 = from pitch` |
+| comment | src/modeling/ThreadReuse.cpp | `constexpr double kLen = 1.0e-5;   // mm` |
 | comment | src/plugins/DxfImportPlugin.cpp | `// format, so unlike SVG there is no width clamp or rescale: a 100 mm part` |
 | comment | src/plugins/DxfImportPlugin.cpp | `// imports at exactly 100 mm ($INSUNITS handles inch-authored files), only` |
 | allowed-by-hand | src/plugins/SvgImportPlugin.cpp | `"%.0f mm wide) on the ground plane\n",` |

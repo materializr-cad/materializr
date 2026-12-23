@@ -64,6 +64,7 @@ add_library(materializr_core STATIC
     ${CMAKE_SOURCE_DIR}/src/modeling/ShellOp.cpp
     ${CMAKE_SOURCE_DIR}/src/modeling/MoveFaceOp.cpp
     ${CMAKE_SOURCE_DIR}/src/modeling/ThreadOp.cpp
+    ${CMAKE_SOURCE_DIR}/src/modeling/ThreadReuse.cpp
     ${CMAKE_SOURCE_DIR}/src/modeling/SubShapeIndex.cpp
     ${CMAKE_SOURCE_DIR}/src/modeling/PlaneTransformOp.cpp
     ${CMAKE_SOURCE_DIR}/src/modeling/AxisTransformOp.cpp
@@ -301,6 +302,11 @@ add_test(NAME test_extrude_recovered_profile COMMAND test_extrude_recovered_prof
 add_executable(test_project_wrap_orientation test_project_wrap_orientation.cpp)
 target_link_libraries(test_project_wrap_orientation PRIVATE materializr_core gtest gtest_main)
 add_test(NAME test_project_wrap_orientation COMMAND test_project_wrap_orientation)
+
+# test_project_lathe - projection onto a lathed body, with a sliver region
+add_executable(test_project_lathe test_project_lathe.cpp)
+target_link_libraries(test_project_lathe PRIVATE materializr_core gtest gtest_main)
+add_test(NAME test_project_lathe COMMAND test_project_lathe)
 
 # test_length_edit - the transactions behind every length widget (no ImGui)
 add_executable(test_length_edit test_length_edit.cpp)
@@ -1464,3 +1470,9 @@ add_executable(test_tab_focus_order test_tab_focus_order.cpp)
 target_include_directories(test_tab_focus_order PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_tab_focus_order PRIVATE materializr_core imgui_lib gtest gtest_main)
 add_test(NAME test_tab_focus_order COMMAND test_tab_focus_order)
+
+# test_thread_reuse - an edit away from a thread carries it over instead of cutting it again (#230)
+add_executable(test_thread_reuse test_thread_reuse.cpp)
+target_include_directories(test_thread_reuse PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_thread_reuse PRIVATE materializr_core gtest gtest_main)
+add_test(NAME test_thread_reuse COMMAND test_thread_reuse)

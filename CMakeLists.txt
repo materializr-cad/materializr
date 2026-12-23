@@ -343,6 +343,7 @@ add_executable(materializr
     src/modeling/GenerationLedger.cpp
     src/modeling/FaceLineage.cpp
     src/modeling/ThreadOp.cpp
+    src/modeling/ThreadReuse.cpp
     src/modeling/FilletOp.cpp
     src/modeling/FilletProbe.cpp
     src/modeling/ChamferOp.cpp
