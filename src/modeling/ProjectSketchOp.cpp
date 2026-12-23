@@ -64,9 +64,9 @@ namespace {
 
 double shapeVolume(const TopoDS_Shape& s) {
     GProp_GProps g;
-    // To a set accuracy: the default integration is a few mm^3 out on a lathed
-    // body, as much as a shallow stamp removes.
-    BRepGProp::VolumeProperties(s, g, 1.0e-5);
+    // The plain integration on purpose: asked for a set accuracy, this one comes
+    // out 2 to 70 mm^3 off on a lathed body while reporting almost no error.
+    BRepGProp::VolumeProperties(s, g);
     return g.Mass();
 }
 
