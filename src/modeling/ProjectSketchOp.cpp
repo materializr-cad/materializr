@@ -28,6 +28,7 @@
 #include <gp_Ax2.hxx>
 #include <gp_Trsf.hxx>
 #include <algorithm>
+#include <utility>
 #include <vector>
 #include <cmath>
 #include <thread>
@@ -63,7 +64,9 @@ namespace {
 
 double shapeVolume(const TopoDS_Shape& s) {
     GProp_GProps g;
-    BRepGProp::VolumeProperties(s, g);
+    // To a set accuracy: the default integration is a few mm^3 out on a lathed
+    // body, as much as a shallow stamp removes.
+    BRepGProp::VolumeProperties(s, g, 1.0e-5);
     return g.Mass();
 }
 
@@ -637,6 +640,9 @@ bool ProjectSketchOp::execute(Document& doc) {
         // The final boolean is one monolithic OCCT call (can't report mid-call);
         // base ± a list of tools, returning the validated result or a null
         // shape on failure.
+        // Non-destructive: by default a boolean widens tolerances on the shapes it is
+        // given, so an attempt that went wrong spoiled the body and the tools for
+        // the retry (and the body for the next preview).
         auto applyTools = [&](const TopoDS_Shape& base,
                               const TopTools_ListOfShape& tls,
                               double fuzzy = 0.0) -> TopoDS_Shape {
@@ -647,12 +653,14 @@ bool ProjectSketchOp::execute(Document& doc) {
                 if (m_mode == Mode::Engrave) {
                     BRepAlgoAPI_Cut op;
                     op.SetArguments(a); op.SetTools(tls);
+                    op.SetNonDestructive(Standard_True);
                     if (fuzzy > 0.0) op.SetFuzzyValue(fuzzy);
                     op.SetRunParallel(Standard_True); op.Build();
                     if (op.IsDone()) r = op.Shape();
                 } else {
                     BRepAlgoAPI_Fuse op;
                     op.SetArguments(a); op.SetTools(tls);
+                    op.SetNonDestructive(Standard_True);
                     if (fuzzy > 0.0) op.SetFuzzyValue(fuzzy);
                     op.SetRunParallel(Standard_True); op.Build();
                     if (op.IsDone()) r = op.Shape();
@@ -669,44 +677,80 @@ bool ProjectSketchOp::execute(Document& doc) {
         // its own FPU state too, so the main thread's GL can't corrupt the
         // boolean. No reportProgress inside the worker - rendering is main-only.
         TopoDS_Shape result;
+        const double v0 = shapeVolume(m_previousShape);
+        // The accuracy shapeVolume asks for, on a body this size: a difference
+        // smaller than this says nothing either way.
+        const double noise = 1.0e-5 * std::abs(v0);
+        // What a stamp of volume `t` takes off (or adds) when all of it but the
+        // overlap past the surface meets the body.
+        const auto expected = [&](double t) { return t * m_depth / (m_depth + eps); };
+        const auto moved = [&](double before, double after) {
+            return m_mode == Mode::Engrave ? before - after : after - before;
+        };
         std::atomic<bool> done{false};
         std::thread worker([&]() {
             try {
                 // One boolean first - cleanest and fastest when every tool's good.
                 result = applyTools(m_previousShape, tools);
-                if (result.IsNull()) {
-                    // A single bad tool sinks one combined boolean. Fall back to
-                    // batches, then per-tool, so only the genuinely-degenerate
-                    // tools drop - "Select all" survives a few bad regions.
+                const double got = result.IsNull() ? -1.0 - noise : moved(v0, shapeVolume(result));
+                const bool wrong = got < -noise || got > toolVolume * 1.05 + noise;
+                if (wrong || got < 0.9 * expected(toolVolume) - noise) {
+                    // One bad tool sinks the combined boolean - or, worse, it comes
+                    // back valid with a good stamp left out: two shapes drawn a hair
+                    // over each other make a sliver region 0.02 mm wide, and cutting
+                    // it together with its neighbour dropped the neighbour. So go in
+                    // batches, then tool by tool, checking what each one moved, and
+                    // keep whichever result did more. (A stamp that runs out through
+                    // a thin wall falls short honestly; then the two agree.)
                     std::fprintf(stderr,
-                        "[ProjectSketch] combined boolean failed - batching\n");
-                    std::vector<TopoDS_Shape> tv;
+                        "[ProjectSketch] combined boolean moved %.3f of %.3f - "
+                        "batching\n", got, expected(toolVolume));
+                    std::vector<std::pair<double, TopoDS_Shape>> tv;
                     for (TopTools_ListIteratorOfListOfShape it(tools); it.More(); it.Next())
-                        tv.push_back(it.Value());
+                        tv.push_back({std::abs(shapeVolume(it.Value())), it.Value()});
+                    // Largest first: a sliver that will not go in is then the last
+                    // to be tried, not the one that spoils the body for the rest.
+                    std::stable_sort(tv.begin(), tv.end(),
+                        [](const auto& x, const auto& y) { return x.first > y.first; });
                     TopoDS_Shape acc = m_previousShape;
+                    double accVol = v0;
                     size_t applied = 0;
                     const size_t kBatch = 8;
+                    const auto tryTools = [&](size_t from, size_t to, double floor) {
+                        TopTools_ListOfShape some;
+                        double vol = 0.0;
+                        for (size_t k = from; k < to; ++k) {
+                            some.Append(tv[k].second);
+                            vol += tv[k].first;
+                        }
+                        TopoDS_Shape next = applyTools(acc, some);
+                        if (next.IsNull()) return false;
+                        const double nextVol = shapeVolume(next);
+                        const double d = moved(accVol, nextVol);
+                        if (d < floor * expected(vol) - noise || d > vol * 1.05 + noise)
+                            return false;
+                        acc = next;
+                        accVol = nextVol;
+                        applied += to - from;
+                        return true;
+                    };
                     for (size_t s = 0; s < tv.size(); s += kBatch) {
-                        TopTools_ListOfShape batch;
-                        for (size_t k = s; k < std::min(s + kBatch, tv.size()); ++k)
-                            batch.Append(tv[k]);
-                        TopoDS_Shape next = applyTools(acc, batch);
-                        if (!next.IsNull()) { acc = next; applied += batch.Extent(); }
-                        else for (size_t k = s; k < std::min(s + kBatch, tv.size()); ++k) {
-                            TopTools_ListOfShape one;
-                            one.Append(tv[k]);
+                        const size_t e = std::min(s + kBatch, tv.size());
+                        if (tv.size() > kBatch && tryTools(s, e, 0.9)) continue;
+                        for (size_t k = s; k < e; ++k) {
                             // No fuzzy retry: a fuzzy-tolerance boolean "rescued"
                             // a sliver region but silently merged/omitted faces on
                             // its neighbours and left the body invalid. Cleanly
                             // dropping the one bad tool beats corrupting adjacent
                             // ones.
-                            TopoDS_Shape r1 = applyTools(acc, one);
-                            if (!r1.IsNull()) { acc = r1; ++applied; }
-                            else std::fprintf(stderr,
-                                "[ProjectSketch] tool %zu dropped (degenerate)\n", k);
+                            if (!tryTools(k, k + 1, 0.0))
+                                std::fprintf(stderr,
+                                    "[ProjectSketch] tool of %.4f mm3 dropped "
+                                    "(degenerate)\n", tv[k].first);
                         }
                     }
-                    if (applied > 0) result = acc;
+                    if (applied > 0 && (wrong || moved(v0, accVol) > got + noise))
+                        result = acc;
                 }
             } catch (...) {}
             done.store(true);
@@ -724,10 +768,9 @@ bool ProjectSketchOp::execute(Document& doc) {
         }
 
         // The volume must move the right way, by no more than the tools.
-        double v0 = shapeVolume(m_previousShape);
         double v1 = shapeVolume(result);
         double delta = (m_mode == Mode::Engrave) ? (v0 - v1) : (v1 - v0);
-        if (delta < -1e-6 || delta > toolVolume * 1.5 + 1e-6) {
+        if (delta < -noise - 1e-6 || delta > toolVolume * 1.5 + noise + 1e-6) {
             std::fprintf(stderr,
                          "[ProjectSketch] boolean produced a suspicious "
                          "volume change (%.3f of %.3f tool) - refusing\n",

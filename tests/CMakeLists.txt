@@ -302,6 +302,11 @@ add_executable(test_project_wrap_orientation test_project_wrap_orientation.cpp)
 target_link_libraries(test_project_wrap_orientation PRIVATE materializr_core gtest gtest_main)
 add_test(NAME test_project_wrap_orientation COMMAND test_project_wrap_orientation)
 
+# test_project_lathe - projection onto a lathed body, with a sliver region
+add_executable(test_project_lathe test_project_lathe.cpp)
+target_link_libraries(test_project_lathe PRIVATE materializr_core gtest gtest_main)
+add_test(NAME test_project_lathe COMMAND test_project_lathe)
+
 # test_length_edit - the transactions behind every length widget (no ImGui)
 add_executable(test_length_edit test_length_edit.cpp)
 target_link_libraries(test_length_edit PRIVATE materializr_core gtest gtest_main)

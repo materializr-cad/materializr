@@ -286,7 +286,7 @@ classifier is heuristic; rows it cannot decide are pinned in the script's OVERRI
 
 - CONVERTED: 1
 - allowed-by-hand: 93
-- comment: 354
+- comment: 356
 - diagnostic: 13
 - identifier/other: 14
 
@@ -578,8 +578,10 @@ classifier is heuristic; rows it cannot decide are pinned in the script's OVERRI
 | comment | src/modeling/PatchOp.h | `double g0Error() const { return m_g0Error; }  // mm` |
 | comment | src/modeling/PlaneReferences.cpp | `constexpr double kPlaneTol = 1e-3;     // mm: "lies on the plane"` |
 | comment | src/modeling/PrimitiveOp.h | `// Box: XYZ extents in mm.` |
+| comment | src/modeling/ProjectSketchOp.cpp | `// To a set accuracy: the default integration is a few mm^3 out on a lathed` |
 | comment | src/modeling/ProjectSketchOp.cpp | `// move the whole old face was stamped (#252: the box's top 5 mm cut away).` |
 | comment | src/modeling/ProjectSketchOp.cpp | `// engrave cut a 0.05 mm sliver and an emboss sank into the solid. A` |
+| comment | src/modeling/ProjectSketchOp.cpp | `// over each other make a sliver region 0.02 mm wide, and cutting` |
 | comment | src/modeling/PushPullOp.cpp | `// BRepAlgoAPI_Cut of coincident faces yields ~1e-3 mm³ of noise). Such` |
 | comment | src/modeling/PushPullOp.cpp | `// leave ~1e-3 mm³ slivers, and the plug/hole pair can` |
 | comment | src/modeling/PushPullOp.cpp | `// Region anchor: "<x>:<y>" in sketch-plane mm.` |
