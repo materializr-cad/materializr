@@ -34,7 +34,7 @@ namespace {
 
 double volumeOf(const TopoDS_Shape& s) {
     GProp_GProps g;
-    BRepGProp::VolumeProperties(s, g, 1.0e-6);
+    BRepGProp::VolumeProperties(s, g);
     return g.Mass();
 }
 
