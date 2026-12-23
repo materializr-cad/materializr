@@ -31,7 +31,7 @@ namespace {
 
 double vol(const TopoDS_Shape& s) {
     GProp_GProps g;
-    BRepGProp::VolumeProperties(s, g, 1.0e-6);
+    BRepGProp::VolumeProperties(s, g);   // see shapeVolume in ProjectSketchOp.cpp
     return g.Mass();
 }
 
@@ -126,9 +126,9 @@ TEST_P(ProjectLathe, EveryShapeOfTheMarkGoesIn) {
         area += g.Mass();
     }
     const double moved = c.emboss ? vol(after) - vol(body) : vol(body) - vol(after);
-    // 2 mm^3 for measuring a 156,000 mm^3 body twice; the smallest shape here
+    // 0.5 mm^3 for measuring a 156,000 mm^3 body twice; the smallest shape here
     // (a crescent at 0.2 mm) is 12.
-    EXPECT_NEAR(moved, area * c.depth, 2.0 + 0.01 * area * c.depth);
+    EXPECT_NEAR(moved, area * c.depth, 0.5 + 0.005 * area * c.depth);
 
     // Half way down (or up) each shape: gone from the wall, or new in the air.
     BRepClass3d_SolidClassifier in(after);
@@ -175,7 +175,7 @@ TEST_P(ProjectLathe, CirclePickedWithTheSliverGoesIn) {
     const TopoDS_Shape after = doc.getBody(id);
     EXPECT_TRUE(BRepCheck_Analyzer(after).IsValid());
     const double want = area[big] * c.depth;
-    EXPECT_NEAR(std::abs(vol(after) - vol(body)), want, 2.0 + 0.01 * want);
+    EXPECT_NEAR(std::abs(vol(after) - vol(body)), want, 0.5 + 0.005 * want);
 }
 
 INSTANTIATE_TEST_SUITE_P(BothWaysRound, ProjectLathe,
