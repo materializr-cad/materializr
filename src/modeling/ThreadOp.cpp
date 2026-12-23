@@ -1,5 +1,6 @@
 #include "ui/LengthField.h"
 #include "ThreadOp.h"
+#include "ThreadReuse.h"
 #include <Standard_ErrorHandler.hxx>  // OCC_CATCH_SIGNALS (MSVC needs it explicit)
 #include "../core/Verbose.h"
 #include <cstdio>
@@ -1983,6 +1984,28 @@ void ThreadOp::setAsyncRecutHook(std::function<bool(ThreadOp&, Document&)> h) {
     s_asyncRecut = std::move(h);
 }
 
+// Everything that shapes the cut. The face name only finds the cylinder, whose
+// axis and radius are in here already.
+std::string ThreadOp::cutKey() const {
+    const std::string s = serializeParams();
+    return s.substr(0, s.find(";faceref="));
+}
+
+TopoDS_Shape ThreadOp::reuseKeptCut(const TopoDS_Shape& body) const {
+    if (m_kept.threaded.IsNull() || m_kept.key != cutKey()) return {};
+    // As far as buildResult looks: the taper probe runs four pitches past an
+    // end, up to half a millimetre outside the surface.
+    const double reach = 4.3 * m_pitch;
+    materializr::ThreadZone zone;
+    zone.axis = gp_Ax2(gp_Pnt(m_axOX, m_axOY, m_axOZ),
+                       gp_Dir(m_axDX, m_axDY, m_axDZ));
+    zone.radius = m_radius + 0.6 +
+                  (m_isHole ? m_depth + std::max(0.0, m_clearance) : 0.0);
+    zone.vLo = -reach;
+    zone.vHi = m_length + reach;
+    return materializr::reuseThread(m_kept.plain, m_kept.threaded, body, zone);
+}
+
 bool ThreadOp::execute(Document& doc) {
     if (m_bodyId < 0) return false;
     try {
@@ -2059,6 +2082,17 @@ bool ThreadOp::execute(Document& doc) {
             }
         }
 
+        m_cutKey = cutKey();
+        if (m_precomputed.IsNull()) {
+            const TopoDS_Shape carried = reuseKeptCut(m_previousShape);
+            if (!carried.IsNull()) {
+                if (materializr::isVerbose())
+                    std::fprintf(stderr, "[Thread] carried over, not re-cut\n");
+                doc.updateBody(m_bodyId, carried);
+                return true;
+            }
+        }
+
         // Recompute path with the app hook installed: hand the multi-second
         // re-cut to the worker (body stays at its pre-thread state until the
         // result lands) so a cascade replay never freezes the UI.
@@ -2086,6 +2120,11 @@ bool ThreadOp::execute(Document& doc) {
 bool ThreadOp::undo(Document& doc) {
     if (m_bodyId < 0 || m_previousShape.IsNull()) return false;
     try {
+        // Keep the finished cut for reuseKeptCut(). With a re-cut still
+        // running the body is the plain one, and the older pair stays good.
+        const TopoDS_Shape now = doc.getBody(m_bodyId);
+        if (!now.IsNull() && !now.IsSame(m_previousShape) && !m_cutKey.empty())
+            m_kept = {m_previousShape, now, m_cutKey};
         doc.updateBody(m_bodyId, m_previousShape);
         return true;
     } catch (...) {
@@ -2249,5 +2288,6 @@ bool ThreadOp::rehydrateFromReload(const ReloadState& state, Document& /*doc*/) 
     m_previousShape.Nullify();
     for (const auto& [id, shp] : state.modifiedBefore)
         if (id == m_bodyId) { m_previousShape = shp; break; }
+    m_cutKey = cutKey();
     return !m_previousShape.IsNull();
 }

@@ -286,7 +286,7 @@ classifier is heuristic; rows it cannot decide are pinned in the script's OVERRI
 
 - CONVERTED: 1
 - allowed-by-hand: 93
-- comment: 356
+- comment: 357
 - diagnostic: 13
 - identifier/other: 14
 
@@ -730,6 +730,7 @@ classifier is heuristic; rows it cannot decide are pinned in the script's OVERRI
 | comment | src/modeling/ThreadOp.h | `// Explicit groove width in mm, decoupling the cut from the pitch. Every` |
 | comment | src/modeling/ThreadOp.h | `double m_clearance = 0.0;   // radial fit gap (mm); 0 = geometrically exact` |
 | comment | src/modeling/ThreadOp.h | `double m_grooveWidth = 0.0; // explicit groove width (mm); 0 = from pitch` |
+| comment | src/modeling/ThreadReuse.cpp | `constexpr double kLen = 1.0e-5;   // mm` |
 | comment | src/plugins/DxfImportPlugin.cpp | `// format, so unlike SVG there is no width clamp or rescale: a 100 mm part` |
 | comment | src/plugins/DxfImportPlugin.cpp | `// imports at exactly 100 mm ($INSUNITS handles inch-authored files), only` |
 | allowed-by-hand | src/plugins/SvgImportPlugin.cpp | `"%.0f mm wide) on the ground plane\n",` |

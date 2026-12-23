@@ -436,6 +436,7 @@ src/modeling/ThreadOp.cpp: // Flank clearance (mm per side): widen the groove - 
 src/modeling/ThreadOp.h: // Explicit groove width in mm, decoupling the cut from the pitch. Every
 src/modeling/ThreadOp.h: double m_clearance = 0.0;   // radial fit gap (mm); 0 = geometrically exact
 src/modeling/ThreadOp.h: double m_grooveWidth = 0.0; // explicit groove width (mm); 0 = from pitch
+src/modeling/ThreadReuse.cpp: constexpr double kLen = 1.0e-5;   // mm
 src/plugins/DxfImportPlugin.cpp: // format, so unlike SVG there is no width clamp or rescale: a 100 mm part
 src/plugins/DxfImportPlugin.cpp: // imports at exactly 100 mm ($INSUNITS handles inch-authored files), only
 src/plugins/SvgImportPlugin.cpp: "%.0f mm wide) on the ground plane\n",
