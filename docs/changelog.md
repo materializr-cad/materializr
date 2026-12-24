@@ -5,6 +5,8 @@ All notable changes to Materializr are documented here. Format loosely follows
 
 ## [Unreleased]
 
+- **Speed log:** Settings > Rendering has a switch that records how fast the 3D view is drawn, how long opening, importing and editing take, and memory use, with a button to export the file. Off by default; the log stays on the device until you export it.
+
 ## [1.8.1-beta.2] - 2026-12-19
 
 Beta (Settings > Include pre-release builds). Changes since 1.8.1-beta.1, from the tester

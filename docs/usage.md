@@ -202,6 +202,43 @@ is the nearest equivalent.
 
 On a tablet, a **two-finger tap is undo** and a **three-finger tap is redo**.
 
+## Recording a speed log
+
+When the app feels slow - orbiting, sketching, opening files or editing - you
+can record numbers instead of guessing.
+
+1. Open **Settings → Rendering** and turn on **Record a speed log**.
+2. Use the app as normal. It records how fast the 3D view is drawn while you
+   move the camera or drag in a sketch, how long each open, import and edit
+   took until the result appeared, and how much memory the app uses.
+3. When you are done, press **Export speed log...** and save the file where
+   you can send it.
+
+The switch is not saved: after a restart the log is off again, but the last
+file can still be exported. Turning the log on again replaces the old file.
+No file names, paths or geometry ever end up in it.
+
+What the values mean:
+
+- `frame_ms`: time between frames, including the pause that caps the frame
+  rate, so on many tablets it cannot go below about 16 ms.
+- `work_ms`: main-thread work before handing over to the display; `swap_ms`:
+  the handover itself.
+- `probe_cpu_ms` and `probe_gpu_ms` come from occasional probe frames. If
+  `probe_gpu_ms` is clearly larger, the graphics chip is the limit; near zero
+  means the processor is.
+- `p50` is a typical frame, `p95` the slow 5 percent, `max` the worst one.
+- An `open`, `import` or `edit` line gives the milliseconds a piece of work
+  took (`ms`) and whether it finished (`result`). Only compare `edit` lines
+  with `"mixed": false`.
+
+Comparing two recordings:
+
+- Only compare recordings from the same device; each system counts memory its
+  own way.
+- The first open of a project builds its display meshes and later opens read
+  them from a disk cache, so compare first with first, or second with second.
+
 ## Troubleshooting
 
 ### Recovering from a crash caused by rendering settings
