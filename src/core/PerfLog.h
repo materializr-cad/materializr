@@ -80,6 +80,7 @@ private:
     void writeBatch(Batch& b, const char* activity, uint64_t nowNs);
     void expireBatches(uint64_t nowNs);
     void doInterrupt(uint64_t nowNs);
+    void openConfirmedEdit();
     void writeEdit(const char* result, uint64_t nowNs);
     void writeSpan(const char* spanName, const char* result, uint64_t nowNs);
     void resetAll();
@@ -111,6 +112,7 @@ private:
     uint64_t m_editStart = 0;
     uint64_t m_confirmAt = 0;        // when editConfirmed() fired
     bool m_confirmSet = false;       // own flag: the time can legitimately be 0
+    bool m_skipLanding = false;      // a confirmed edit was interrupted before it landed
     int m_editCount = 0;
     bool m_mixed = false;
     std::string m_step;
@@ -124,8 +126,7 @@ private:
     bool m_spanOpen = false;
     PerfSpan m_spanKind = PerfSpan::Open;
     uint64_t m_spanStart = 0;
-    bool m_spanEndCalled = false;
-    PerfResult m_spanEndResult = PerfResult::Ok;
+    bool m_spanEndedOk = false;
 };
 
 double perfPercentile(std::vector<double> values, double p);

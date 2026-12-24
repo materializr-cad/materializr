@@ -84,6 +84,7 @@ void PerfLog::resetAll() {
     m_editStart = 0;
     m_confirmAt = 0;
     m_confirmSet = false;
+    m_skipLanding = false;
     m_editCount = 0;
     m_mixed = false;
     m_step.clear();
@@ -93,8 +94,7 @@ void PerfLog::resetAll() {
     m_spanOpen = false;
     m_spanKind = PerfSpan::Open;
     m_spanStart = 0;
-    m_spanEndCalled = false;
-    m_spanEndResult = PerfResult::Ok;
+    m_spanEndedOk = false;
 }
 
 bool PerfLog::start(const std::string& path, const PerfDevice& device,
@@ -124,6 +124,10 @@ void PerfLog::stop(uint64_t nowNs) {
     writeBatch(m_camera, "camera", nowNs);
     writeBatch(m_sketch, "sketch", nowNs);
     if (m_spanOpen) writeSpan(spanKey(m_spanKind), "unfinished", nowNs);
+    // A background edit that was confirmed but never landed is the slow case
+    // the reader must see, so it counts as an open edit here.
+    openConfirmedEdit();
+    if (m_editOpen) writeEdit("unfinished", nowNs);
     m_file.close();
     m_active = false;
 }
@@ -220,12 +224,17 @@ void PerfLog::frame(const PerfFrame& f, const PerfScene& scene,
         // frames around it are still disturbed.
         m_excluded = 2;
     }
+    // Without this, a user who stops after the 4th frame leaves wantProbe()
+    // true, and every idle frame would run glFinish.
+    if (!counts) m_lastActivity = PerfActivity::None;
 
     const bool revChanged = st.revision != m_revision;
     m_revision = st.revision;
     if (revChanged && !m_firstFrameAfterStart && !sessChanged &&
         !st.toolActive && st.steps > 0 && !m_spanOpen) {
-        if (m_editOpen) {
+        if (m_skipLanding) {
+            m_skipLanding = false;
+        } else if (m_editOpen) {
             // A change while an edit runs joins it; a heavy pass is the rest
             // of the same edit and does not raise the count.
             if (!f.heavy) ++m_editCount;
@@ -236,16 +245,17 @@ void PerfLog::frame(const PerfFrame& f, const PerfScene& scene,
             m_editStart = m_confirmSet
                               ? m_confirmAt
                               : (f.waited ? f.pollEnd : f.loopStart);
-            m_confirmSet = false;
             m_step = st.step;
         }
+        // Used once, also when the change joined a running edit: a later edit
+        // must not start at this old time.
+        m_confirmSet = false;
     }
     // Only frames from the edit onward can set mixed: a tool during the
     // background wait does not.
     if (m_editOpen && st.toolActive) m_mixed = true;
 
-    if (m_spanOpen && !st.pending &&
-        (!m_spanEndCalled || m_spanEndResult == PerfResult::Ok))
+    if (m_spanOpen && m_spanEndedOk && !st.pending)
         writeSpan(spanKey(m_spanKind), "ok", f.swapEnd);
     if (m_editOpen && !st.pending) writeEdit("ok", f.swapEnd);
 
@@ -264,7 +274,7 @@ void PerfLog::begin(PerfSpan kind, uint64_t startNs, uint64_t nowNs) {
     m_spanOpen = true;
     m_spanKind = kind;
     m_spanStart = startNs;
-    m_spanEndCalled = false;
+    m_spanEndedOk = false;
     m_frameSinceBegin = true;
     std::ostringstream os = lineStream();
     os << "\"type\":\"begin\",\"span\":\"" << spanKey(kind) << "\"";
@@ -276,8 +286,7 @@ void PerfLog::end(PerfResult result, uint64_t nowNs) {
     m_lastNow = nowNs;
     if (result == PerfResult::Ok) {
         // Deferred until the result is on screen.
-        m_spanEndCalled = true;
-        m_spanEndResult = PerfResult::Ok;
+        m_spanEndedOk = true;
         return;
     }
     writeSpan(spanKey(m_spanKind),
@@ -289,11 +298,13 @@ void PerfLog::editConfirmed(uint64_t nowNs) {
     m_lastNow = nowNs;
     m_confirmAt = nowNs;
     m_confirmSet = true;
+    m_skipLanding = false;
 }
 
 void PerfLog::editAbandoned() {
     if (!m_active) return;
     m_confirmSet = false;
+    m_skipLanding = false;
 }
 
 void PerfLog::interrupt(uint64_t nowNs) {
@@ -337,7 +348,18 @@ void PerfLog::expireBatches(uint64_t nowNs) {
         writeBatch(m_sketch, "sketch", nowNs);
 }
 
+void PerfLog::openConfirmedEdit() {
+    if (m_editOpen || !m_confirmSet) return;
+    m_editOpen = true;
+    m_editStart = m_confirmAt;
+    m_editCount = 1;
+}
+
 void PerfLog::doInterrupt(uint64_t nowNs) {
+    // The background result can still land later. Its start is gone by then,
+    // so it must not show up as a fast edit.
+    m_skipLanding = m_skipLanding || m_confirmSet;
+    openConfirmedEdit();
     if (m_spanOpen) writeSpan(spanKey(m_spanKind), "interrupted", nowNs);
     if (m_editOpen) writeEdit("interrupted", nowNs);
     m_confirmSet = false;
@@ -368,7 +390,7 @@ void PerfLog::writeSpan(const char* spanName, const char* result,
     addMem(os, m_memory);
     writeLine(os.str(), nowNs);
     m_spanOpen = false;
-    m_spanEndCalled = false;
+    m_spanEndedOk = false;
 }
 
 }   // namespace materializr

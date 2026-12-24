@@ -571,6 +571,85 @@ TEST_F(PerfLogTest, StringsAreEscaped) {
     EXPECT_TRUE(hasIn(readWholeFile(path_), R"("renderer":"A\"B\\C")"));
 }
 
+TEST_F(PerfLogTest, IdleFramesAreNotProbed) {
+    ASSERT_TRUE(startRec());
+    feed(1, PerfActivity::None, 20, 8);
+    feed(4, PerfActivity::Camera, 20, 8);
+    ASSERT_TRUE(log_.wantProbe());
+    feed(1, PerfActivity::None, 20, 8);   // the user stopped moving
+    EXPECT_FALSE(log_.wantProbe());
+}
+
+TEST_F(PerfLogTest, OpenWaitsForItsEnd) {
+    ASSERT_TRUE(startRec());
+    feed(1, PerfActivity::None, 20, 8);
+    log_.begin(PerfSpan::Open, clock_, clock_);
+    feed(2, PerfActivity::None, 20, 8);   // nothing pending, but still loading
+    EXPECT_EQ(countIn(readWholeFile(path_), "\"type\":\"open\""), 0);
+    log_.end(PerfResult::Failed, clock_);
+    const std::string text = readWholeFile(path_);
+    EXPECT_EQ(countIn(text, "\"type\":\"open\""), 1);
+    EXPECT_TRUE(hasIn(text, "\"result\":\"failed\""));
+}
+
+TEST_F(PerfLogTest, UnfinishedEditIsVisible) {
+    ASSERT_TRUE(startRec());
+    feed(1, PerfActivity::None, 20, 8);
+    state_.revision = 1;
+    state_.pending = true;
+    feed(1, PerfActivity::None, 20, 8);
+    log_.stop(clock_);
+    const std::string line = lineWith(readWholeFile(path_), "\"type\":\"edit\"");
+    EXPECT_TRUE(hasIn(line, "\"result\":\"unfinished\""));
+}
+
+TEST_F(PerfLogTest, UnfinishedConfirmIsVisible) {
+    ASSERT_TRUE(startRec());
+    feed(1, PerfActivity::None, 20, 8);
+    log_.editConfirmed(clock_);           // a thread is being cut
+    feed(5, PerfActivity::None, 1000, 8);
+    log_.stop(clock_);
+    const std::string line = lineWith(readWholeFile(path_), "\"type\":\"edit\"");
+    EXPECT_TRUE(hasIn(line, "\"result\":\"unfinished\",\"ms\":5000.0"));
+}
+
+TEST_F(PerfLogTest, InterruptedConfirmDoesNotLandAsAFastEdit) {
+    ASSERT_TRUE(startRec());
+    feed(1, PerfActivity::None, 20, 8);
+    log_.editConfirmed(clock_);
+    feed(5, PerfActivity::None, 1000, 8);
+    log_.interrupt(clock_);               // the app went to the background
+    state_.revision = 1;
+    feed(1, PerfActivity::None, 20, 8);   // the result lands
+    std::string text = readWholeFile(path_);
+    EXPECT_EQ(countIn(text, "\"type\":\"edit\""), 1);
+    EXPECT_TRUE(hasIn(text, "\"result\":\"interrupted\",\"ms\":5000.0"));
+    state_.revision = 2;                  // the next edit counts again
+    feed(1, PerfActivity::None, 20, 8);
+    text = readWholeFile(path_);
+    EXPECT_EQ(countIn(text, "\"type\":\"edit\""), 2);
+}
+
+TEST_F(PerfLogTest, ConfirmIsUsedOnce) {
+    ASSERT_TRUE(startRec());
+    feed(1, PerfActivity::None, 20, 8);
+    state_.revision = 1;
+    state_.pending = true;
+    feed(1, PerfActivity::None, 20, 8);   // an edit is running
+    log_.editConfirmed(clock_);
+    state_.revision = 2;                  // the confirmed one joins it
+    feed(1, PerfActivity::None, 20, 8);
+    state_.pending = false;
+    feed(1, PerfActivity::None, 20, 8);
+    clock_ += 60000 * MS;
+    state_.revision = 3;
+    state_.step = "later";
+    feed(1, PerfActivity::None, 20, 8);
+    log_.stop(clock_);
+    const std::string line = lineWith(readWholeFile(path_), "\"step\":\"later\"");
+    EXPECT_TRUE(hasIn(line, "\"ms\":20.0"));
+}
+
 TEST_F(PerfLogTest, StartFailsOnBadPath) {
     EXPECT_FALSE(log_.start("/no/such/folder/x", testDevice(), clock_,
                             [] { return PerfMemory{100, 200}; }));
