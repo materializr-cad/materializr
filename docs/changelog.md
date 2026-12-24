@@ -34,6 +34,9 @@ projects keep their shapes, but their Y values show with the opposite sign (#242
 
 ### Fixed
 
+- **A tall tool dialog could not be finished on a tablet** (a 1.8.1-beta.2 bug): in New
+  Cylinder and the other primitives, Create and Cancel were below the edge of the screen. A
+  dialog is now never taller than the view, and scrolls.
 - **Editing a sketch could leave extra copies of its bodies** when part of the rebuild
   failed (#257).
 - **Push/Pull with several contours of one sketch** (#253):

@@ -193,3 +193,48 @@ TEST(ToolDialogOnScreen, GrowingNearTheBottomMovesItUp) {
     EXPECT_GE(top, 0.0f);
     spot = before;
 }
+
+// A dialog taller than the view (New Cylinder on an 11 inch tablet) stops at its height and scrolls,
+// so its last row can be reached. ImGui only limits it to the whole display, and the view is less
+// than that: below the top bar (`barH`, modern) or below floating buttons (`chrome`, im-touch). It
+// ran off the bottom by that much and was held there.
+TEST(ToolDialogOnScreen, TallerThanTheViewScrolls) {
+    struct View { float barH, chrome; int rows; };
+    for (bool grip : {false, true})
+        for (View v : {View{0, 0, 40}, View{160, 0, 40}, View{160, 0, 27}, View{0, 120, 40}}) {
+            Dialog d;
+            auto& host = materializr::toolDialogHost();
+            host.grip = grip;
+            host.y = v.barH;
+            host.h = 1000.0f - v.barH;
+            host.chromeBottom = v.chrome;
+            const float roomTop = std::max(v.barH, v.chrome);
+            auto& spot = materializr::toolDialogSpot();
+            const materializr::ToolDialogSpot before = spot;
+            spot = {};
+            float top = 0, bottom = 0, lastRow = 0, scrollMax = 0;
+            for (int f = 0; f < 20; ++f) {
+                ImGui::GetIO().DeltaTime = 1.0f / 60.0f;
+                ImGui::NewFrame();
+                materializr::toolDialogPlace(1.0f);
+                materializr::toolDialogBegin("New Cylinder", nullptr, ImGuiWindowFlags_NoResize |
+                    ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_AlwaysAutoResize);
+                materializr::toolDialogRemember(1.0f);
+                if (f > 10) ImGui::SetScrollY(ImGui::GetScrollMaxY());
+                for (int i = 0; i < v.rows; ++i) ImGui::Button("+10", ImVec2(120, 30));
+                lastRow = ImGui::GetItemRectMax().y;   // 27 rows: under the display, over the view
+                scrollMax = ImGui::GetScrollMaxY();
+                top = ImGui::GetWindowPos().y;
+                bottom = top + ImGui::GetWindowSize().y;
+                ImGui::End();
+                ImGui::Render();
+            }
+            SCOPED_TRACE(testing::Message() << "grip=" << grip << " bar=" << v.barH
+                                            << " chrome=" << v.chrome << " rows=" << v.rows);
+            EXPECT_LE(bottom, 1000.0f + 0.5f);
+            EXPECT_GE(top, roomTop - 0.5f);
+            EXPECT_GT(scrollMax, 0.0f);
+            EXPECT_LE(lastRow, bottom) << "the last row cannot be reached";
+            spot = before;
+        }
+}

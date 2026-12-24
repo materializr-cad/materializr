@@ -2,6 +2,7 @@
 #include <imgui.h>
 #include <imgui_internal.h>   // GImGui->MovingWindow: "the user is dragging THIS window"
 #include <algorithm>
+#include <cfloat>
 #include <cmath>
 #include <cstring>
 #include <map>
@@ -75,6 +76,25 @@ inline ImVec2 toolDialogCorner(float s, ImGuiID selfId = 0) {
     rx = std::min(std::max(rx, h.x + 160.0f * s), h.x + h.w);
     ty = std::min(std::max(ty, h.y), h.y + std::max(0.0f, h.h - 80.0f * s));
     return ImVec2(rx, ty);
+}
+
+// Before Begin(): never taller than the view it is kept inside; what does not fit scrolls. A
+// dialog is held on screen (toolDialogRemember), so on a small tablet the last rows of a tall one -
+// Create and Cancel of the primitives - were past the bottom edge with no way to get at them. A size
+// limit the caller has already set stays, apart from the height.
+inline void toolDialogCapHeight() {
+    const ToolDialogHost& h = toolDialogHost();
+    if (h.h <= 0.0f) return;
+    float room = h.h;
+    if (h.chromeBottom > h.y) room -= h.chromeBottom - h.y;   // im-touch: below the floating buttons
+    const ImGuiNextWindowData& next = ImGui::GetCurrentContext()->NextWindowData;
+    ImVec2 lo(0.0f, 0.0f), hi(FLT_MAX, FLT_MAX);
+    if (next.HasFlags & ImGuiNextWindowDataFlags_HasSizeConstraint) {
+        lo = next.SizeConstraintRect.Min;
+        hi = next.SizeConstraintRect.Max;
+    }
+    hi.y = std::max(lo.y, std::min(hi.y, room));
+    ImGui::SetNextWindowSizeConstraints(lo, hi);
 }
 
 // Before Begin(): a dialog that is just appearing goes to the shared spot. It is
@@ -206,6 +226,7 @@ inline bool toolDialogBegin(const char* name, bool* open, ImGuiWindowFlags flags
             }
         }
     }
+    toolDialogCapHeight();
     const bool hidden = name[0] == '#' && name[1] == '#';
     if (!toolDialogHost().grip) {
         // The title bar is the one place a dialog's name is shown in Classic, so it is
