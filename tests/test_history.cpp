@@ -63,6 +63,28 @@ TEST(HistoryTest, PushOperationExecutesOp) {
     EXPECT_EQ(doc.bodyCount(), 1);
 }
 
+// revision() counts a refused push, because callers use it to drop caches.
+// refusedRevisions() lets the speed log tell a refused push from a real edit.
+TEST(HistoryTest, RefusedPushIsCountedApartFromRealChanges) {
+    class RefusingOp : public MockAddBodyOp {
+        bool execute(Document&) override { return false; }
+    };
+    Document doc;
+    History history;
+    const auto landed = [&] { return history.revision() - history.refusedRevisions(); };
+
+    ASSERT_TRUE(history.pushOperation(std::make_unique<MockAddBodyOp>(), doc));
+    const unsigned afterPush = landed();
+    const unsigned revision = history.revision();
+    EXPECT_FALSE(history.pushOperation(std::make_unique<RefusingOp>(), doc));
+    EXPECT_FALSE(history.pushOperation(nullptr, doc));
+    EXPECT_NE(history.revision(), revision);
+    EXPECT_EQ(landed(), afterPush);
+
+    ASSERT_TRUE(history.undo(doc));
+    EXPECT_NE(landed(), afterPush);
+}
+
 TEST(HistoryTest, UndoEnablesRedo) {
     Document doc;
     History history;

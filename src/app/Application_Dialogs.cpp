@@ -695,6 +695,45 @@ void Application::renderSettings() {
                         changed = true;
                     }
                     ImGui::SetItemTooltip("%s", materializr::tr("Pre-fills the STL import dialog. Lower = coarser/faster with larger merged flat faces; higher = more faithful but heavier."));
+
+                    ImGui::Spacing();
+                    ImGui::SeparatorText(materializr::tr("Speed log"));
+                    // Diagnostics switch, not a rendering setting: deliberately
+                    // does not set `changed`, so nothing here persists or applies
+                    // live. Not saved across restarts either.
+                    bool perfOn = m_perfLog.active();
+                    if (ImGui::Checkbox(materializr::tr("Record a speed log"), &perfOn)) {
+                        if (perfOn) startPerfLog();
+                        else m_perfLog.stop(platformTicksNs());
+                    }
+                    ImGui::TextWrapped("%s", materializr::tr(
+                        "Records how fast the 3D view is drawn, how long opening, importing and editing take, and memory use. Also records app and device details and the number and type of steps. No file names or geometry. The log stays on this device until you export it. Turning this on again replaces the old log."));
+                    std::error_code ecLog;
+                    const bool hasLog = std::filesystem::exists(perfLogPath(), ecLog);
+                    if (!hasLog) ImGui::BeginDisabled();
+                    if (ImGui::Button(materializr::tr("Export speed log..."))) {
+                        // Flush first so the exported file carries the batches
+                        // that are still open at export time.
+                        m_perfLog.flush(platformTicksNs());
+                        // Copy rather than move: the log must stay in place so
+                        // later exports carry everything recorded since.
+                        const std::string src = perfLogPath();
+                        materializr::FileDialogs::exportFile(
+                            "Export Speed Log", "materializr-speed-log.txt", "text/plain",
+                            {{"Text Files", "*.txt"}},
+                            [this, src](const std::string& dest) -> bool {
+                                std::error_code ce;
+                                std::filesystem::copy_file(src, dest,
+                                    std::filesystem::copy_options::overwrite_existing, ce);
+                                if (ce) {
+                                    std::fprintf(stderr, "Save failed: %s\n", ce.message().c_str());
+                                    showToast(materializr::tr("Save failed - see log"));
+                                    return false;
+                                }
+                                return true;
+                            });
+                    }
+                    if (!hasLog) ImGui::EndDisabled();
                     ImGui::EndTabItem();
                 }
 
@@ -2093,10 +2132,15 @@ void Application::renderThreadPanel() {
                 op->setPrecomputedResult(result);
                 if (!m_history->pushOperation(std::move(op), *m_document)) {
                     std::fprintf(stderr, "[Thread] push failed unexpectedly\n");
+                    // Speed log: nothing landed. An interrupt here would wait
+                    // for a landing and swallow the next real edit.
+                    m_perfLog.editAbandoned();
                 }
             } else {
                 std::fprintf(stderr, "[Thread] failed - pitch/depth may be too "
                                      "large for the face (or > 300 turns)\n");
+                // Speed log: the cut produced nothing; same as abandoning it.
+                m_perfLog.editAbandoned();
             }
             m_threadActive = false;
             m_threadBodyId = -1;
@@ -2129,6 +2173,8 @@ void Application::renderThreadPanel() {
                     if (m_threadApplyCancel) m_threadApplyCancel->store(true);
                     m_threadZombies.push_back(std::move(m_threadFuture));
                     m_threadComputing = false;
+                    // Speed log: the user cancelled the confirmed cut.
+                    m_perfLog.editAbandoned();
                     ImGui::CloseCurrentPopup();
                 }
                 ImGui::EndPopup();
@@ -6518,6 +6564,8 @@ void Application::commitStlImport() {
         // Honour Cancel: the reporter returns true when the user asked to
         // stop, and importing anyway made the button look broken.
         if (renderProgressFrame(-1.0f, "Importing STL\xE2\x80\xA6")) return;
+        // Speed log: only an import that was not cancelled at once counts.
+        m_perfLog.begin(materializr::PerfSpan::Import, m_perfLoopStart, platformTicksNs());
         auto result = materializr::StlIO::import(path, *m_document, acc);
         if (result.success) {
             m_meshesDirty = true;
@@ -6543,6 +6591,9 @@ void Application::commitStlImport() {
         } else {
             showToast(materializr::trFormat("STL import failed: %s", result.errorMessage), 6.0);
         }
+        // end(Ok) defers the write until the result is on screen.
+        m_perfLog.end(result.success ? materializr::PerfResult::Ok : materializr::PerfResult::Failed,
+                      platformTicksNs());
     });
 }
 

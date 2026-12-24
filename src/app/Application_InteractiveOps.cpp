@@ -1,4 +1,5 @@
 #include "gl_common.h"
+#include "platform_sdl.h"   // platformTicksNs for the speed log
 
 #include <cstdio>
 #include <cmath>
@@ -304,6 +305,9 @@ void Application::commitThread() {
             return r;
         });
     m_threadComputing = true;
+    // Speed log: a background edit's clock starts at the confirmation, not
+    // at the tap that opened the panel.
+    m_perfLog.editConfirmed(platformTicksNs());
     // Popup stays up (disabled) so the modal has an anchor; state is cleared
     // when the future resolves.
 }
@@ -3319,6 +3323,7 @@ void Application::pollThreadRecuts() {
             // New geometry can't take the thread - suspend the step with the
             // standard explainer banner instead of silently no-opping.
             m_history->suspendStep(stepIdx);
+            m_perfLog.interrupt(platformTicksNs());   // not a finished edit
             showToast(materializr::tr("Thread couldn't re-cut on the new geometry - "
                                       "check the Thread step."));
         } else {
@@ -3352,6 +3357,7 @@ void Application::cancelThreadRecuts() {
         m_threadZombies.push_back(std::move(p.fut));
     }
     m_threadRecuts.clear();
+    m_perfLog.interrupt(platformTicksNs());   // not a finished edit
     showToast(materializr::tr("Thread re-cut cancelled - the Thread step is "
                               "suspended; re-enable it in History to re-cut."));
 }

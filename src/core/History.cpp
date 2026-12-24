@@ -32,6 +32,13 @@ void History::resolveMates(Document& doc, bool regenerated) {
 }
 
 bool History::pushOperation(std::unique_ptr<Operation> op, Document& doc) {
+    const unsigned before = m_revision;
+    const bool pushed = pushOperationImpl(std::move(op), doc);
+    if (!pushed) m_refusedRevisions += m_revision - before;
+    return pushed;
+}
+
+bool History::pushOperationImpl(std::unique_ptr<Operation> op, Document& doc) {
     ++m_revision;
     if (!op) {
         return false;
