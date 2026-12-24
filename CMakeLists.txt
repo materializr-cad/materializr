@@ -324,6 +324,7 @@ add_executable(materializr
     src/core/Material.cpp
     src/core/Verbose.cpp
     src/core/PerfLog.cpp
+    src/core/ProcessMemory.cpp
     src/core/UiKeepAlive.cpp
     src/core/ThrowTrace.cpp
     src/core/VersionManager.cpp

@@ -119,6 +119,7 @@ add_library(materializr_core STATIC
     ${CMAKE_SOURCE_DIR}/src/io/SketchRecovery.cpp
     ${CMAKE_SOURCE_DIR}/src/core/Verbose.cpp
     ${CMAKE_SOURCE_DIR}/src/core/PerfLog.cpp
+    ${CMAKE_SOURCE_DIR}/src/core/ProcessMemory.cpp
     ${CMAKE_SOURCE_DIR}/src/core/UiKeepAlive.cpp
     ${CMAKE_SOURCE_DIR}/src/core/ThrowTrace.cpp
     ${CMAKE_SOURCE_DIR}/src/modeling/Unfold.cpp
@@ -418,6 +419,11 @@ add_test(NAME test_draw_throttle COMMAND test_draw_throttle)
 add_executable(test_perf_log test_perf_log.cpp)
 target_link_libraries(test_perf_log PRIVATE materializr_core gtest gtest_main)
 add_test(NAME test_perf_log COMMAND test_perf_log)
+
+# test_process_memory - live process memory can only be checked against invariants (positive, peak >= use), never fixed values
+add_executable(test_process_memory test_process_memory.cpp)
+target_link_libraries(test_process_memory PRIVATE materializr_core gtest gtest_main)
+add_test(NAME test_process_memory COMMAND test_process_memory)
 
 # The pool is core-only; the load integration also compiles the real caller
 # on every desktop platform. Windows uses a dedicated sink that initializes
