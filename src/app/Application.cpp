@@ -4163,6 +4163,14 @@ void Application::run() {
             if (classicLayout() && !landingPageUp()) m_statusBar->render();
             renderTransientToast();
             FileDialogs::render();
+#if defined(__ANDROID__)
+            // A Save As that finished in there: its document is written by now.
+            if (m_recoveryIndexAwaitingCommit >= 0) {
+                if (FileDialogs::lastMobileSaveOk())
+                    clearRecoveryAfterSave(m_recoveryIndexAwaitingCommit);
+                m_recoveryIndexAwaitingCommit = -1;
+            }
+#endif
             renderSavePrompt();
             // Project recovery takes precedence - one modal at a time, and a
             // restored project supersedes any leftover sketch draft anyway.

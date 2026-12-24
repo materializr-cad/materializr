@@ -653,6 +653,12 @@ void Application::saveProject() {
                 // been attempted. Desktop has no such gap: `path` IS the
                 // final destination and this write is durable.
                 acknowledgeSketchDraftCommitted();
+                clearRecoveryAfterSave(currentSession().recoveryIndex);
+#elif defined(__ANDROID__)
+                // Decided right after this callback, when the copy to the chosen
+                // document has been made (see the FileDialogs::render() call).
+                // Remembered by index: "close after save" can switch tabs first.
+                m_recoveryIndexAwaitingCommit = currentSession().recoveryIndex;
 #endif
                 m_currentProjectPath = path;
                 m_currentProjectName =
@@ -737,6 +743,7 @@ void Application::saveProjectQuick() {
         if (result.success &&
             materializr::mobileCommitSaveToRef(m_currentProjectPath, tmp)) {
             acknowledgeSketchDraftCommitted();
+            clearRecoveryAfterSave(currentSession().recoveryIndex);
             markSaved();
             saveAppSettings();
             cacheProjectThumbnail(m_currentProjectPath, thumb);
@@ -760,6 +767,11 @@ void Application::saveProjectQuick() {
                                   thumb.empty() ? nullptr : &thumb);
     if (result.success) {
         acknowledgeSketchDraftCommitted();
+#if !defined(MZ_MOBILE)
+        // On mobile a plain path here is the app's own temp copy, not the
+        // user's document: keep the snapshot.
+        clearRecoveryAfterSave(currentSession().recoveryIndex);
+#endif
         markSaved();
         saveAppSettings(); // persist lastProjectPath for auto-open
         cacheProjectThumbnail(m_currentProjectPath, thumb);
@@ -1490,6 +1502,17 @@ void Application::markSaved() {
     m_unsavedNonHistoryChanges = false;
 }
 
+void Application::clearRecoveryAfterSave(int recoveryIndex) {
+    // Call only once the save is durable. The snapshot used to stay until a clean
+    // exit - which Android rarely gives an app - so the next start offered saved
+    // work as "unsaved". The next change writes a new one.
+    int tabs = 0;
+    for (const auto& s : m_sessions)
+        if (s->recoveryIndex == recoveryIndex) ++tabs;
+    if (tabs > 1) return;   // past kMaxSessionsPerSlot tabs share the last index
+    materializr::clearProjectRecovery(recoveryIndex);
+}
+
 void Application::requestClose() {
     if (m_confirmedClose) return;
     if (!isDirty()) { m_confirmedClose = true; return; }
@@ -2107,6 +2130,7 @@ void Application::renderProjectRecoveryPrompt() {
                                ImGuiWindowFlags_NoSavedSettings)) {
         materializr::ProjectRecoveryMeta meta;
         materializr::readProjectRecoveryMeta(meta);
+        ImGui::PushTextWrapPos(uiSz(360, 0).x);   // Android project paths are long
         ImGui::TextUnformatted(
             materializr::tr("Unsaved work from your last session was recovered."));
         if (!meta.projectPath.empty())
@@ -2121,6 +2145,7 @@ void Application::renderProjectRecoveryPrompt() {
         const int nOrphans = materializr::projectRecoveryOrphanCount();
         if (nOrphans > 1)
             ImGui::TextDisabled(materializr::tr("%d projects in total - each reopens in its own tab."), nOrphans);
+        ImGui::PopTextWrapPos();
         ImGui::Spacing();
         if (ImGui::Button(nOrphans > 1 ? "Restore all" : "Restore it",
                           materializr::uiSz(140, 0))) {

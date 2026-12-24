@@ -1193,6 +1193,11 @@ private:
     void writeProjectRecoveryIfDue();    // per-frame crash-recovery snapshot
     void renderProjectRecoveryPrompt();  // startup "restore unsaved project?" modal
     void restoreProjectRecoveryNow();    // load the recovery snapshot
+    void clearRecoveryAfterSave(int recoveryIndex); // the file holds it now
+#if defined(__ANDROID__)
+    // Save As: the tab whose snapshot goes once the document has been written.
+    int    m_recoveryIndexAwaitingCommit = -1;
+#endif
 
     // Hovered sketch region (for highlight in viewport)
     int m_hoveredSketchId = -1;
