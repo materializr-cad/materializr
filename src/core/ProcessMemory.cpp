@@ -8,8 +8,12 @@
 #include <cstdint>
 
 #if defined(_WIN32)
+#ifndef NOMINMAX
 #define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
+#endif
 #include <windows.h>
 #include <psapi.h>
 #elif defined(__APPLE__)
@@ -31,7 +35,7 @@ constexpr uint64_t MB = 1024ull * 1024ull;
 PerfMemory processMemory() {
     PerfMemory mem;
 #if defined(_WIN32)
-    PROCESS_MEMORY_COUNTERS_EX counters = {};
+    PROCESS_MEMORY_COUNTERS counters = {};
     if (K32GetProcessMemoryInfo(GetCurrentProcess(), &counters, sizeof(counters))) {
         mem.usedMb = static_cast<int>(counters.WorkingSetSize / MB);
         mem.peakMb = static_cast<int>(counters.PeakWorkingSetSize / MB);
@@ -46,7 +50,9 @@ PerfMemory processMemory() {
                   reinterpret_cast<task_info_t>(&info), &count);
     if (kr == KERN_SUCCESS) {
         mem.usedMb = static_cast<int>(info.phys_footprint / MB);
-        mem.peakMb = static_cast<int>(info.ledger_phys_footprint_peak / MB);
+        // An older system fills a shorter struct and leaves the peak at 0.
+        if (info.ledger_phys_footprint_peak > 0)
+            mem.peakMb = static_cast<int>(info.ledger_phys_footprint_peak / MB);
     }
 #else
     // Linux and Android share the same text file: VmRSS is current resident
@@ -59,7 +65,7 @@ PerfMemory processMemory() {
         const bool isHwm = line.rfind("VmHWM:", 0) == 0;
         if (!isRss && !isHwm) continue;
         const long kb = std::strtol(line.c_str() + 6, nullptr, 10);
-        const int mb = static_cast<int>(kb * 1024 / MB);
+        const int mb = static_cast<int>(kb / 1024);   // no kb * 1024: long is 32-bit on some devices
         if (isRss) mem.usedMb = mb; else mem.peakMb = mb;
     }
 #endif
