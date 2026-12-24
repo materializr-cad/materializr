@@ -4,6 +4,7 @@
 #include <imgui_internal.h>
 #include <gtest/gtest.h>
 
+#include "touch_mode.h"
 #include "ui/ToolDialog.h"
 
 namespace {
@@ -237,4 +238,53 @@ TEST(ToolDialogOnScreen, TallerThanTheViewScrolls) {
             EXPECT_LE(lastRow, bottom) << "the last row cannot be reached";
             spot = before;
         }
+}
+
+// Touch: a drag on the empty space of a dialog that scrolls must not move it (the app turns that
+// drag into scrolling); a drag on the grip still does, and so does one on a dialog that fits.
+TEST(ToolDialogOnScreen, TouchDragScrollsATallDialogAndMovesAShortOne) {
+    struct Case { int rows; bool onGrip; bool moves; };
+    for (Case c : {Case{40, false, false}, Case{40, true, true}, Case{3, false, true}}) {
+        Dialog d;
+        materializr::setTouchMode(true);
+        auto& spot = materializr::toolDialogSpot();
+        const materializr::ToolDialogSpot before = spot;
+        spot = {};
+        ImVec2 pos, size, press;
+        float startX = 0;
+        for (int f = 0; f < 30; ++f) {
+            ImGuiIO& io = ImGui::GetIO();
+            io.DeltaTime = 1.0f / 60.0f;
+            if (f == 10) {   // empty space right of the buttons, or the middle of the grip
+                startX = pos.x;
+                press = c.onGrip ? ImVec2(pos.x + size.x * 0.5f, pos.y + 14.0f)
+                                 : ImVec2(pos.x + size.x - 60.0f, pos.y + 90.0f);
+                io.AddMousePosEvent(press.x, press.y);
+            }
+            if (f == 12) io.AddMouseButtonEvent(0, true);
+            if (f > 13 && f < 24) io.AddMousePosEvent(press.x - 12.0f * (f - 13), press.y);
+            if (f == 25) io.AddMouseButtonEvent(0, false);
+            ImGui::NewFrame();
+            materializr::toolDialogPlace(1.0f);
+            ImGui::SetNextWindowSize(ImVec2(400, 0), ImGuiCond_Appearing);
+            materializr::toolDialogBegin("New Cylinder", nullptr, ImGuiWindowFlags_NoResize |
+                ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_AlwaysAutoResize);
+            materializr::toolDialogRemember(1.0f);
+            ImGui::Dummy(ImVec2(380, 1));
+            for (int i = 0; i < c.rows; ++i) {
+                ImGui::PushID(i);
+                ImGui::Button("+10", ImVec2(120, 30));
+                ImGui::PopID();
+            }
+            pos = ImGui::GetWindowPos();
+            size = ImGui::GetWindowSize();
+            ImGui::End();
+            ImGui::Render();
+        }
+        SCOPED_TRACE(testing::Message() << "rows=" << c.rows << " onGrip=" << c.onGrip);
+        if (c.moves) EXPECT_LT(pos.x, startX - 60.0f);
+        else         EXPECT_NEAR(pos.x, startX, 1.0f);
+        materializr::setTouchMode(false);
+        spot = before;
+    }
 }

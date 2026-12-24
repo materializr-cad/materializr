@@ -11,6 +11,7 @@
 #include "ui/OpDialogGrip.h"
 #include "ui/ToolDialogSpot.h"
 #include "ui/UiTheme.h"
+#include "touch_mode.h"
 #include "ui_scale.h"
 #include "i18n.h"
 
@@ -95,6 +96,18 @@ inline void toolDialogCapHeight() {
     }
     hi.y = std::max(lo.y, std::min(hi.y, room));
     ImGui::SetNextWindowSizeConstraints(lo, hi);
+}
+
+// Touch, and the dialog has more than fits: a finger on its empty space scrolls it, as it does on
+// its fields. ImGui moves a window without a title bar from anywhere in it, so such a swipe moved
+// the dialog instead. The grip at the top still moves it.
+inline bool toolDialogDragScrolls(const char* name, float s) {
+    if (!touchMode()) return false;
+    const ImGuiContext& g = *ImGui::GetCurrentContext();
+    const ImGuiWindow* win = ImGui::FindWindowByName(name);
+    if (!win || win->ScrollMax.y <= 0.0f || g.MovingWindow == win) return false;
+    const float gripBottom = win->Pos.y - win->Scroll.y + win->WindowPadding.y + 22.0f * s;
+    return g.IO.MousePos.y > gripBottom;
 }
 
 // Before Begin(): a dialog that is just appearing goes to the shared spot. It is
@@ -241,8 +254,9 @@ inline bool toolDialogBegin(const char* name, bool* open, ImGuiWindowFlags flags
         flags = (flags & ~ImGuiWindowFlags_NoTitleBar) | ImGuiWindowFlags_NoCollapse;
         return ImGui::Begin(id.c_str(), open, flags);
     }
-    if (!ImGui::Begin(name, nullptr, flags | ImGuiWindowFlags_NoTitleBar)) return false;
     const float s = uiScale();
+    if (toolDialogDragScrolls(name, s)) flags |= ImGuiWindowFlags_NoMove;
+    if (!ImGui::Begin(name, nullptr, flags | ImGuiWindowFlags_NoTitleBar)) return false;
     opDialogDragGrip(s);
     if (!hidden) {
         std::string title(tr(name));
