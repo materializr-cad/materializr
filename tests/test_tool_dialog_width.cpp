@@ -301,6 +301,7 @@ TEST(ToolDialogOnScreen, WiderThanTheViewStaysOnTheScreen) {
             host.grip = grip;
             host.x = v.x;
             host.w = v.w;
+            ImGui::GetIO().DisplaySize.x = 1000.0f;
             auto& spot = materializr::toolDialogSpot();
             const materializr::ToolDialogSpot before = spot;
             spot = {};
