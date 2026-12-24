@@ -189,6 +189,8 @@ apply this conversion so parts stand up correctly for printing.
 | `Material.{cpp,h}` | Material/appearance definitions for bodies. |
 | `NumFormat.h` | Shared numeric formatting helpers for UI labels/fields. |
 | `Verbose.{cpp,h}` | `--verbose` logging plumbing. |
+| `PerfLog.{cpp,h}` | Speed log (Settings > Rendering): decides what to measure and writes one JSON line per result. |
+| `ProcessMemory.{cpp,h}` | Current and peak memory use of the app, per platform. |
 
 ### `src/modeling/` - the geometry operations & sketch engine
 The heart of the kernel-facing code. Grouped by role:

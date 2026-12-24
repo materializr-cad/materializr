@@ -235,8 +235,10 @@ What the values mean:
   `"result":"ok"`, and only `edit` lines with `"mixed":false`: the others
   include time in which you were still working.
 - `result` is `ok`, `failed`, `cancelled`, `interrupted` or `unfinished`.
-  `interrupted` means that the app went to the background, the tab changed or
-  other work started, so the time is not usable even if the work did finish.
+  `interrupted` means that the app went to the background, the tab changed,
+  other work started, or a thread could not be cut again (or you cancelled
+  that), so the time is not usable even if the work did finish. An edit that
+  was refused or cancelled has no line.
   `unfinished` means that the log was turned off first.
 - `step` on an `edit` line is the last step in the history after the edit. After
   an undo, or a change to an older step, that is not the step that took the time.

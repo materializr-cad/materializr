@@ -726,6 +726,7 @@ void Application::renderSettings() {
                                 std::filesystem::copy_file(src, dest,
                                     std::filesystem::copy_options::overwrite_existing, ce);
                                 if (ce) {
+                                    std::fprintf(stderr, "Save failed: %s\n", ce.message().c_str());
                                     showToast(materializr::tr("Save failed - see log"));
                                     return false;
                                 }

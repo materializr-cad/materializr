@@ -3074,8 +3074,8 @@ void Application::refreshCoplanarReferences() {
 }
 
 // Speed log helpers. The log decides what to write and when; these only
-// gather the numbers it asks for, and every caller costs a bool test
-// until the user turns the log on.
+// gather the numbers it asks for. While the log is off, a frame costs a few
+// bool tests and clock reads.
 
 std::string Application::perfLogPath() const {
     // Same folder as settings.cfg, fixed name next to it: findable on a

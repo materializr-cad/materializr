@@ -41,7 +41,7 @@ struct PerfFrame {
 // What the log needs to know about the document at frame time.
 struct PerfState {
     uint64_t session = 0;       // changes on every tab switch
-    unsigned revision = 0;      // History::revision()
+    unsigned revision = 0;      // moves when a history change really landed
     int steps = 0;              // History::stepCount()
     bool toolActive = false;    // a history change is a preview
     bool pending = false;       // something is still being computed or meshed
