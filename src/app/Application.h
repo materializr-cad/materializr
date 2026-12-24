@@ -1016,9 +1016,11 @@ private:
     uint64_t m_perfLoopStart = 0;       // loopStart of this pass
     uint64_t m_perfSession = 0;         // raised in applySessionState()
     glm::mat4 m_perfView{1.0f}, m_perfProj{1.0f};
+    glm::ivec2 m_perfViewSize{0, 0};
     std::string perfLogPath() const;    // folder of SettingsIO::defaultPath() + "speed-log.txt"
     bool startPerfLog();                // false and a toast when the file cannot be opened
     materializr::PerfActivity perfActivity();
+    int pollWindow(int waitMs = 0);     // Window::pollEvents(), and tells the log about a pause inside it
     materializr::PerfScene perfScene() const;
     materializr::PerfState perfState() const;
     std::unique_ptr<Viewport> m_viewport;

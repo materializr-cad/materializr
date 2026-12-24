@@ -1577,7 +1577,7 @@ bool Application::renderProgressFrame(float fraction, const char* label) {
     m_heavyProgressFrac = fraction;
     m_heavyProgressLabel = label ? label : "";
 
-    m_window->pollEvents();
+    pollWindow();
     int fbw = 0, fbh = 0;
     m_window->framebufferSize(fbw, fbh);   // SDL backend (upstream used glfw here)
     glViewport(0, 0, fbw, fbh);
@@ -2379,7 +2379,7 @@ void Application::rebuildMeshes() {
                              },
                              [&] {
                                  if (!m_window) return;
-                                 m_window->pollEvents();
+                                 pollWindow();
                                  ++polls;
                              }))
                     ++draws;
@@ -2477,7 +2477,7 @@ void Application::rebuildMeshes() {
                          renderProgressFrame(frac, "Preparing view\xE2\x80\xA6");
                          return DrawThrottle::clock::now();
                      },
-                     [&] { if (m_window) m_window->pollEvents(); });
+                     [&] { if (m_window) pollWindow(); });
         }
         ++partialI;
         bool exists = false;
@@ -2880,7 +2880,7 @@ bool Application::prewarmMeshPool(std::function<std::vector<int>()> getCandidate
                      renderProgressFrame(frac, progressLabel);
                      return DrawThrottle::clock::now();
                  },
-                 [&] { if (m_window) m_window->pollEvents(); });
+                 [&] { if (m_window) pollWindow(); });
     };
     const auto batch = parallelMesh(jobs, deflection, angularDeflection, options);
 #ifdef MZR_PARALLEL_MESH_TESTING
@@ -3120,12 +3120,30 @@ bool Application::startPerfLog() {
     return true;
 }
 
+int Application::pollWindow(int waitMs) {
+    const uint64_t start = platformTicksNs();
+    const int level = m_window->pollEvents(waitMs);
+    const uint64_t end = platformTicksNs();
+    // A poll far longer than asked means the OS paused the app inside it
+    // (Android never reports background, and it can happen in the middle of an
+    // open): the time away is neither a frame nor work.
+    if (end - start > static_cast<uint64_t>(waitMs + 1000) * 1000000ull)
+        m_perfLog.interrupt(end);
+    return level;
+}
+
 materializr::PerfActivity Application::perfActivity() {
     const glm::mat4 view = m_viewport->getCamera().getViewMatrix();
     const glm::mat4 proj = m_viewport->getCamera().getProjectionMatrix();
     const bool moved = view != m_perfView || proj != m_perfProj;
     m_perfView = view;   // store even when unchanged: next frame compares against it
     m_perfProj = proj;
+    // The projection holds the aspect ratio, so a resize moves it too. That is
+    // not the user moving the camera, and the frame pays for new framebuffers.
+    const glm::ivec2 size(m_viewport->width(), m_viewport->height());
+    const bool resized = size != m_perfViewSize;
+    m_perfViewSize = size;
+    if (resized) return materializr::PerfActivity::None;
     if (moved && !m_viewport->getCamera().isAnimating())
         return materializr::PerfActivity::Camera;
     // Orbit inside a sketch counts as camera above; a press that began on
@@ -3154,7 +3172,7 @@ materializr::PerfState Application::perfState() const {
     materializr::PerfState st;
     st.session = m_perfSession;
     if (m_history) {
-        st.revision = m_history->revision();
+        st.revision = m_history->revision() - m_history->refusedRevisions();
         st.steps = m_history->stepCount();
         if (const auto* step = m_history->getStep(m_history->currentStep()))
             st.step = step->typeId();
@@ -3372,12 +3390,8 @@ void Application::run() {
         else if (!launchGrace && m_wakeFrames == 0 && !hasActiveWork())
             waitMs = kIdleFloorMs;
         const uint64_t perfPollStart = platformTicksNs();
-        int eventLevel = m_window->pollEvents(waitMs);
+        int eventLevel = pollWindow(waitMs);
         const uint64_t perfPollEnd = platformTicksNs();
-        // A wait far longer than asked means the OS paused the app without
-        // saying so (Android never reports background): no frame time either.
-        if (perfPollEnd - perfPollStart > static_cast<uint64_t>(waitMs + 1000) * 1000000ull)
-            m_perfLog.interrupt(platformTicksNs());
         {
             // Files dropped on the window. Drained only here (not in the
             // nested progress-window pumps, which also call pollEvents) so an
@@ -3478,7 +3492,7 @@ void Application::run() {
                 // not be hostage to the draw below -- which is throttled, and
                 // which renderProgressFrame skips entirely once the cancel
                 // latch is set.
-                if (m_window) m_window->pollEvents();
+                if (m_window) pollWindow();
 
                 const auto now = clock::now();
                 if (now < m_nextHeavyDraw) return;

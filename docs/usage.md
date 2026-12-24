@@ -209,8 +209,9 @@ can record numbers instead of guessing.
 
 1. Open **Settings → Rendering** and turn on **Record a speed log**.
 2. Use the app as normal. It records how fast the 3D view is drawn while you
-   move the camera or drag in a sketch, how long each open, import and edit
-   took until the result appeared, and how much memory the app uses.
+   move the camera or drag in a sketch, how long each open, import (STEP,
+   IGES, BREP and STL) and edit took until the result appeared, and how much
+   memory the app uses.
 3. When you are done, press **Export speed log...** and save the file where
    you can send it.
 
@@ -229,8 +230,15 @@ What the values mean:
   the limit.
 - `p50` is a typical frame, `p95` the slow 5 percent, `max` the worst one.
 - An `open`, `import` or `edit` line gives the milliseconds a piece of work
-  took (`ms`) and whether it finished (`result`). Only compare `edit` lines
-  with `"mixed":false`. The others include time in which you were still working.
+  took (`ms`) and how it ended (`result`). Compare only lines with
+  `"result":"ok"`, and only `edit` lines with `"mixed":false`: the others
+  include time in which you were still working.
+- `result` is `ok`, `failed`, `cancelled`, `interrupted` or `unfinished`.
+  `interrupted` means that the app went to the background, the tab changed or
+  other work started, so the time is not usable even if the work did finish.
+  `unfinished` means that the log was turned off first.
+- `step` on an `edit` line is the last step in the history after the edit. After
+  an undo, or a change to an older step, that is not the step that took the time.
 - A `begin` line with no `open` or `import` line after it means that the app
   stopped before the work was finished.
 

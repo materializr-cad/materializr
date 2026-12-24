@@ -3323,6 +3323,7 @@ void Application::pollThreadRecuts() {
             // New geometry can't take the thread - suspend the step with the
             // standard explainer banner instead of silently no-opping.
             m_history->suspendStep(stepIdx);
+            m_perfLog.interrupt(platformTicksNs());   // not a finished edit
             showToast(materializr::tr("Thread couldn't re-cut on the new geometry - "
                                       "check the Thread step."));
         } else {
@@ -3356,6 +3357,7 @@ void Application::cancelThreadRecuts() {
         m_threadZombies.push_back(std::move(p.fut));
     }
     m_threadRecuts.clear();
+    m_perfLog.interrupt(platformTicksNs());   // not a finished edit
     showToast(materializr::tr("Thread re-cut cancelled - the Thread step is "
                               "suspended; re-enable it in History to re-cut."));
 }
