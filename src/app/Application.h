@@ -1401,6 +1401,9 @@ private:
     // im-touch only: the transparent model tree on the right edge.
     int  m_imTouchSketchAnchor = -1;   // Shift-range anchor in the im-touch Sketches list (#219)
     bool m_imTouchTree = true;
+    // im-touch: height the top chrome takes beyond its usual single row (a phone
+    // held upright needs two, #267). Set by renderImTouchLayout every frame.
+    float m_imTouchTopExtra = 0.0f;
     // im-touch only: browser-tree group expansion (session-local; boots
     // fully expanded like Fusion's browser). No other layout reads these.
     bool m_imTouchTreeOpenBodies = true;

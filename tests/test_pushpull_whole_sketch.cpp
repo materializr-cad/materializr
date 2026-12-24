@@ -30,6 +30,7 @@ namespace {
 
 struct Result {
     bool ran = false;
+    int bodies = 0;
     double volume = 0.0;
     bool arrowDown = false;   // the arrow Push/Pull shows: the first target's direction
     bool belowRing = false, aboveRing = false, belowInner = false, aboveInner = false;
@@ -41,12 +42,14 @@ bool inside(const TopoDS_Shape& s, double x, double y, double z) {
 }
 
 // innerFirst: which contour is target 0 (the one the arrow is drawn from).
-Result run(bool innerFirst, double distance) {
+// outer / in: half sizes of the two squares; h: how far the inner one went up first.
+Result run(bool innerFirst, double distance, double outer = 12.0, double in = 10.0,
+           double h = 5.0) {
     Document doc;
     auto sk = std::make_shared<materializr::Sketch>();
     sk->setPlane(gp_Pln(gp_Ax3(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1), gp_Dir(1, 0, 0))));
-    sk->addRectangle({-12, -12}, {12, 12});
-    sk->addRectangle({-10, -10}, {10, 10});
+    sk->addRectangle({-outer, -outer}, {outer, outer});
+    sk->addRectangle({-in, -in}, {in, in});
     const int sid = doc.addSketch(sk, "Sketch 1");
 
     auto regions = sk->buildRegions();
@@ -54,14 +57,14 @@ Result run(bool innerFirst, double distance) {
     for (int ri : sk->drawnRegions(regions)) {
         Bnd_Box b; BRepBndLib::Add(regions[ri].face, b);
         double x0, y0, z0, x1, y1, z1; b.Get(x0, y0, z0, x1, y1, z1);
-        (x1 - x0 < 21.0 ? inner : ring) = ri;
+        (x1 - x0 < in + outer ? inner : ring) = ri;
     }
     if (inner < 0 || ring < 0) return {};
 
-    // The inner square, pushed up 5 mm from free space: a 20 x 20 x 5 block.
+    // The inner square, pushed up from free space: a 20 x 20 block.
     PushPullOp first;
     first.setTargets({{regions[inner].face, -1}});
-    first.setDistance(5.0);
+    first.setDistance(h);
     first.setCutIntersecting(true);
     first.setSketchSource(0, sid, inner, regions[inner].representativePoint);
     if (!first.execute(doc) || doc.getAllBodyIds().size() != 1) return {};
@@ -94,6 +97,7 @@ Result run(bool innerFirst, double distance) {
 
     const TopoDS_Shape body = doc.getBody(block);
     r.ran = true;
+    r.bodies = static_cast<int>(doc.getAllBodyIds().size());
     GProp_GProps g; BRepGProp::VolumeProperties(body, g);
     r.volume = g.Mass();
     r.belowRing = inside(body, 11.0, 0.0, -2.5);
@@ -142,3 +146,20 @@ TEST(PushPullWholeSketch, InnerFirstPullGoesAgainstTheArrow) { expectOneWay(run(
 
 TEST(PushPullWholeSketch, RingFirstPushGoesTheArrowsWay) { expectOneWay(run(false, 5.0), 5.0); }
 TEST(PushPullWholeSketch, RingFirstPullGoesAgainstTheArrow) { expectOneWay(run(false, -5.0), -5.0); }
+
+// Picked one by one in the viewport, the ring can be the first target. Its arrow is
+// the sketch normal (up), so "down" is a negative distance - and the ring only meets
+// the block along an edge until the middle has been filled in. It was dropped, and
+// the push made the middle alone (#253, Bug_XY_plane4). Same sizes as the report.
+TEST(PushPullWholeSketch, RingPickedFirstIsNotDropped) {
+    for (bool innerFirst : {false, true}) {
+        const Result r = run(innerFirst, innerFirst ? 6.0 : -6.0, 14.0, 10.0, 10.0);
+        ASSERT_TRUE(r.ran);
+        EXPECT_EQ(r.arrowDown, innerFirst);
+        EXPECT_EQ(r.bodies, 1);
+        EXPECT_TRUE(r.belowRing) << "the outer contour was left out";
+        EXPECT_TRUE(r.belowInner);
+        EXPECT_FALSE(r.aboveRing);
+        EXPECT_NEAR(r.volume, 20.0 * 20.0 * 10.0 + 28.0 * 28.0 * 6.0, 1e-3);
+    }
+}

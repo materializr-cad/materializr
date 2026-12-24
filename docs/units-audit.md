@@ -495,7 +495,7 @@ classifier is heuristic; rows it cannot decide are pinned in the script's OVERRI
 | diagnostic | src/app/PushPullController.cpp | `std::fprintf(stdout, "Push/Pull (smart cut) committed at %.2f mm\n",` |
 | diagnostic | src/app/PushPullController.cpp | `std::fprintf(stdout, "Push/Pull committed at %.2f mm\n", m_st.distance);` |
 | comment | src/app/SplitController.h | `float m_offset = 0.0f;    // mm from the body's bbox centre, along the axis` |
-| comment | src/app/layout/imtouch/ImTouchLayout.cpp | `// badge. Raw mm here read "10" after picking the "1" preset under cm.` |
+| comment | src/app/layout/imtouch/ImTouchLayout.cpp | `// mm here read "10" after picking the "1" preset under cm.` |
 | comment | src/core/Document.h | `// Half-size of the rendered translucent quad in mm. Free to grow later` |
 | comment | src/core/Document.h | `// for autoscale; 50 mm (= 100 mm square) is a reasonable default that's` |
 | comment | src/core/Document.h | `// a render-extent (halfLength for the drawn segment in mm).` |

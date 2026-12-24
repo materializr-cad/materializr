@@ -7701,7 +7701,7 @@ void Application::renderViewport() {
     // over the viewport corner where the cube lives - drop the cube below it.
     const float uisVc = uiScale();
     if (imTouchLayout())
-        m_viewCube->setExtraOffset(0.0f, 68.0f * uisVc); // clear the im-touch top-right cluster
+        m_viewCube->setExtraOffset(0.0f, 68.0f * uisVc + m_imTouchTopExtra); // clear the im-touch top-right cluster
     else if (modernLayout())
         m_viewCube->setExtraOffset(8.0f * uisVc, -8.0f * uisVc); // centre Home in the corner
     else
