@@ -449,6 +449,9 @@ private:
     void deleteSelectedSketchElements();
     void saveProject();
     std::string projectDisplayName() const;    // name or basename or "New project"         // Save dialog (Save As behavior)
+    // The name the file picker gave a project, "" if it is not in Open Recent. An
+    // Android document address (content:) has no readable name in it.
+    std::string recentProjectName(const std::string& ref) const;
     void saveProjectQuick();    // Save to current path if known, else falls through to saveProject
     // Register the sketch currently being drawn into the Document so a save
     // taken mid-sketch actually contains it. Idempotent; see the definition.

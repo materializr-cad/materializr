@@ -596,6 +596,12 @@ std::string Application::projectDisplayName() const {
     return pn;
 }
 
+std::string Application::recentProjectName(const std::string& ref) const {
+    for (const auto& rp : m_recentProjects)
+        if (!ref.empty() && rp.ref == ref) return rp.name;
+    return {};
+}
+
 void Application::saveProject() {
     // Seed the picker with the CURRENT project's name (a resave keeps its
     // name instead of silently reverting to "project.materializr").
@@ -2133,8 +2139,14 @@ void Application::renderProjectRecoveryPrompt() {
         ImGui::PushTextWrapPos(uiSz(360, 0).x);   // Android project paths are long
         ImGui::TextUnformatted(
             materializr::tr("Unsaved work from your last session was recovered."));
-        if (!meta.projectPath.empty())
-            ImGui::TextDisabled(materializr::tr("Project: %s"), meta.projectPath.c_str());
+        // An Android document address means nothing to the user: show the name.
+        std::string project = meta.projectPath;
+        if (project.rfind("content:", 0) == 0) {
+            const std::string name = recentProjectName(project);
+            if (!name.empty()) project = name;
+        }
+        if (!project.empty())
+            ImGui::TextDisabled(materializr::tr("Project: %s"), project.c_str());
         else
             ImGui::TextDisabled("%s", materializr::tr("An unsaved project (never written to a file)."));
         ImGui::TextDisabled(materializr::tr("%d bodies, %d history steps."),
@@ -2222,6 +2234,7 @@ void Application::restoreProjectRecoveryNow() {
         // markDirty below makes writeProjectRecoveryIfDue fire).
         materializr::clearProjectRecoveryAt(recPath);
         m_currentProjectPath = meta.projectPath; // "" if it was never saved
+        m_currentProjectName = recentProjectName(meta.projectPath);
         markDirty();                             // unsaved since the snapshot
         m_lastRecoveryStep = -2;                 // force a fresh snapshot
         ++restored;
