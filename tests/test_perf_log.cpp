@@ -650,6 +650,246 @@ TEST_F(PerfLogTest, ConfirmIsUsedOnce) {
     EXPECT_TRUE(hasIn(line, "\"ms\":20.0"));
 }
 
+TEST_F(PerfLogTest, SessionChangeInterruptsAnEdit) {
+    ASSERT_TRUE(startRec());
+    feed(1, PerfActivity::None, 20, 8);
+    state_.revision = 1;
+    state_.pending = true;
+    feed(1, PerfActivity::None, 20, 8);
+    state_.session = 2;                   // the user went to another tab
+    state_.revision = 7;
+    state_.pending = false;
+    feed(1, PerfActivity::None, 20, 8);
+    const std::string text = readWholeFile(path_);
+    EXPECT_EQ(countIn(text, "\"type\":\"edit\""), 1);
+    EXPECT_TRUE(hasIn(text, "\"result\":\"interrupted\""));
+}
+
+TEST_F(PerfLogTest, BatchIsWrittenBeforeTheNewScene) {
+    ASSERT_TRUE(startRec());
+    feed(1, PerfActivity::None, 20, 8);
+    feed(10, PerfActivity::Camera, 20, 8);
+    scene_.bodies = 9;
+    feed(1, PerfActivity::None, 20, 8);
+    const std::string text = readWholeFile(path_);
+    const size_t frames = text.find("\"type\":\"frames\"");
+    const size_t scene = text.find("\"bodies\":9");
+    ASSERT_NE(frames, std::string::npos);
+    ASSERT_NE(scene, std::string::npos);
+    EXPECT_LT(frames, scene);
+}
+
+TEST_F(PerfLogTest, BeginInterruptsAnEdit) {
+    ASSERT_TRUE(startRec());
+    feed(1, PerfActivity::None, 20, 8);
+    state_.revision = 1;
+    state_.pending = true;
+    feed(1, PerfActivity::None, 20, 8);
+    log_.begin(PerfSpan::Open, clock_, clock_);
+    EXPECT_TRUE(hasIn(lineWith(readWholeFile(path_), "\"type\":\"edit\""),
+                      "\"result\":\"interrupted\""));
+}
+
+TEST_F(PerfLogTest, SecondBeginDuringALoadDoesNothing) {
+    ASSERT_TRUE(startRec());
+    feed(1, PerfActivity::None, 20, 8);
+    log_.begin(PerfSpan::Open, clock_, clock_);
+    feed(1, PerfActivity::None, 1000, 8);
+    log_.begin(PerfSpan::Import, clock_, clock_);
+    log_.end(PerfResult::Failed, clock_);
+    const std::string text = readWholeFile(path_);
+    EXPECT_EQ(countIn(text, "\"type\":\"begin\""), 1);
+    EXPECT_TRUE(hasIn(text, "\"type\":\"open\",\"result\":\"failed\",\"ms\":1000.0"));
+}
+
+TEST_F(PerfLogTest, BeginWhileTheLastOpenSettles) {
+    ASSERT_TRUE(startRec());
+    feed(1, PerfActivity::None, 20, 8);
+    log_.begin(PerfSpan::Open, clock_, clock_);
+    log_.end(PerfResult::Ok, clock_);
+    state_.pending = true;
+    feed(1, PerfActivity::None, 1000, 8);
+    log_.begin(PerfSpan::Import, clock_, clock_);
+    log_.end(PerfResult::Failed, clock_);
+    const std::string text = readWholeFile(path_);
+    EXPECT_TRUE(hasIn(text, "\"type\":\"open\",\"result\":\"interrupted\""));
+    EXPECT_TRUE(hasIn(text, "\"type\":\"begin\",\"span\":\"import\""));
+    EXPECT_TRUE(hasIn(text, "\"type\":\"import\",\"result\":\"failed\""));
+}
+
+TEST_F(PerfLogTest, ProbeFramesAreLeftOutOfWorkAndSwap) {
+    ASSERT_TRUE(startRec());
+    feed(1, PerfActivity::None, 20, 8);
+    feed(4, PerfActivity::Camera, 20, 8);
+    PerfFrame f = frameAt(clock_, PerfActivity::Camera, 20, 8);
+    f.probed = true;
+    f.probeReady = f.pollEnd;
+    send(f);
+    feed(15, PerfActivity::Camera, 20, 8);
+    log_.stop(clock_);
+    const std::string text = readWholeFile(path_);
+    EXPECT_TRUE(hasIn(text, "\"work_ms\":{\"n\":17,"));
+    EXPECT_TRUE(hasIn(text, "\"swap_ms\":{\"n\":17,"));
+}
+
+TEST_F(PerfLogTest, ProbeOnAnUncountedFrameDisturbsTheNextTwo) {
+    ASSERT_TRUE(startRec());
+    feed(1, PerfActivity::None, 20, 8);
+    PerfFrame f = frameAt(clock_, PerfActivity::Camera, 20, 8);
+    f.probed = true;
+    f.waited = true;
+    f.probeReady = f.pollEnd;
+    send(f);
+    feed(10, PerfActivity::Camera, 20, 8);
+    log_.stop(clock_);
+    const std::string text = readWholeFile(path_);
+    EXPECT_TRUE(hasIn(text, "\"frames\":10,\"frame_ms\":{\"n\":8,"));
+    EXPECT_FALSE(hasIn(text, "probe_"));
+}
+
+TEST_F(PerfLogTest, FlushWritesTheOpenBatch) {
+    ASSERT_TRUE(startRec());
+    feed(1, PerfActivity::None, 20, 8);
+    feed(10, PerfActivity::Camera, 20, 8);
+    log_.flush(clock_);
+    EXPECT_TRUE(log_.active());
+    EXPECT_TRUE(hasIn(readWholeFile(path_), "\"activity\":\"camera\",\"frames\":10"));
+}
+
+TEST_F(PerfLogTest, CancelledIsNotFailed) {
+    ASSERT_TRUE(startRec());
+    log_.begin(PerfSpan::Import, clock_, clock_);
+    log_.end(PerfResult::Cancelled, clock_);
+    EXPECT_TRUE(hasIn(readWholeFile(path_),
+                      "\"type\":\"import\",\"result\":\"cancelled\""));
+}
+
+TEST_F(PerfLogTest, MemoryIsWrittenWhenKnown) {
+    ASSERT_TRUE(startRec());
+    feed(1, PerfActivity::None, 20, 8);
+    feed(5, PerfActivity::Camera, 20, 8);
+    log_.stop(clock_);
+    EXPECT_TRUE(hasIn(lineWith(readWholeFile(path_), "\"type\":\"frames\""),
+                      "\"mem_mb\":100,\"mem_peak_mb\":200"));
+    ASSERT_TRUE(log_.start(path_, testDevice(), clock_, [] { return PerfMemory{}; }));
+    log_.begin(PerfSpan::Open, clock_, clock_);
+    log_.stop(clock_);
+    EXPECT_FALSE(hasIn(readWholeFile(path_), "mem_"));
+}
+
+TEST_F(PerfLogTest, P95IsNotTheMaximum) {
+    ASSERT_TRUE(startRec());
+    feed(1, PerfActivity::None, 20, 8);
+    feed(99, PerfActivity::Camera, 20, 8);
+    feed(1, PerfActivity::Camera, 500, 8);
+    log_.stop(clock_);
+    EXPECT_TRUE(hasIn(readWholeFile(path_),
+        "\"frame_ms\":{\"n\":100,\"p50\":20.0,\"p95\":20.0,\"max\":500.0}"));
+}
+
+TEST_F(PerfLogTest, TimeCountsFromTheStart) {
+    clock_ = 500000 * MS;
+    ASSERT_TRUE(startRec());
+    clock_ += 3000 * MS;
+    log_.begin(PerfSpan::Open, clock_, clock_);
+    const std::string text = readWholeFile(path_);
+    EXPECT_TRUE(hasIn(text, "{\"t\":0.0,\"type\":\"start\""));
+    EXPECT_TRUE(hasIn(text, "{\"t\":3.0,\"type\":\"begin\""));
+}
+
+TEST_F(PerfLogTest, AnExpiredBatchKeepsTheTimesInOrder) {
+    ASSERT_TRUE(startRec());
+    feed(1, PerfActivity::None, 20, 8);
+    feed(2, PerfActivity::Camera, 20, 8);
+    clock_ += 11000 * MS;
+    const PerfFrame f = frameAt(clock_, PerfActivity::None, 7000, 8);
+    log_.begin(PerfSpan::Open, clock_, clock_ + 100 * MS);
+    send(f);
+    const std::string text = readWholeFile(path_);
+    EXPECT_NEAR(valueAfterKey(lineWith(text, "\"type\":\"frames\""), "\"t\":"),
+                18.1, 0.05);
+}
+
+TEST_F(PerfLogTest, AChangeFromAClosedSpanIsNotAnEdit) {
+    for (const bool failed : {true, false}) {
+        ASSERT_TRUE(startRec());
+        feed(1, PerfActivity::None, 20, 8);
+        log_.begin(PerfSpan::Open, clock_, clock_);
+        state_.revision++;                // the load got part of the way
+        if (failed) log_.end(PerfResult::Failed, clock_);
+        else log_.interrupt(clock_);
+        feed(1, PerfActivity::None, 20, 8);
+        EXPECT_EQ(countIn(readWholeFile(path_), "\"type\":\"edit\""), 0) << failed;
+        state_.revision++;                // the next edit counts again
+        feed(1, PerfActivity::None, 20, 8);
+        EXPECT_EQ(countIn(readWholeFile(path_), "\"type\":\"edit\""), 1) << failed;
+    }
+}
+
+TEST_F(PerfLogTest, AnInterruptedEditDoesNotComeBack) {
+    ASSERT_TRUE(startRec());
+    feed(1, PerfActivity::None, 20, 8);
+    state_.revision = 1;
+    state_.pending = true;
+    feed(1, PerfActivity::None, 20, 8);
+    log_.interrupt(clock_);
+    state_.revision = 2;                  // its heavy part ran in the background
+    state_.pending = false;
+    feed(1, PerfActivity::None, 20, 8);
+    EXPECT_EQ(countIn(readWholeFile(path_), "\"type\":\"edit\""), 1);
+}
+
+TEST_F(PerfLogTest, BeginClosesAConfirmedEdit) {
+    ASSERT_TRUE(startRec());
+    feed(1, PerfActivity::None, 20, 8);
+    log_.editConfirmed(clock_);
+    log_.begin(PerfSpan::Open, clock_, clock_);
+    state_.revision = 1;
+    log_.end(PerfResult::Ok, clock_);
+    feed(1, PerfActivity::None, 20, 8);
+    clock_ += 60000 * MS;
+    state_.revision = 2;
+    state_.step = "later";
+    feed(1, PerfActivity::None, 20, 8);
+    const std::string text = readWholeFile(path_);
+    EXPECT_EQ(countIn(text, "\"result\":\"interrupted\""), 1);
+    EXPECT_TRUE(hasIn(lineWith(text, "\"step\":\"later\""), "\"ms\":20.0"));
+}
+
+TEST_F(PerfLogTest, StopWritesTheOpenAndTheConfirmedEdit) {
+    ASSERT_TRUE(startRec());
+    feed(1, PerfActivity::None, 20, 8);
+    state_.revision = 1;
+    state_.pending = true;
+    feed(1, PerfActivity::None, 20, 8);
+    log_.editConfirmed(clock_);
+    feed(5, PerfActivity::None, 1000, 8);
+    log_.stop(clock_);
+    const std::string text = readWholeFile(path_);
+    EXPECT_EQ(countIn(text, "\"type\":\"edit\",\"result\":\"unfinished\""), 2);
+    EXPECT_TRUE(hasIn(text, "\"result\":\"unfinished\",\"ms\":5000.0"));
+}
+
+TEST_F(PerfLogTest, InterruptedConfirmCanLandMuchLater) {
+    ASSERT_TRUE(startRec());
+    feed(1, PerfActivity::None, 20, 8);
+    log_.editConfirmed(clock_);
+    log_.interrupt(clock_);
+    feed(50, PerfActivity::None, 20, 8);  // back in the app, still computing
+    state_.revision = 1;
+    feed(1, PerfActivity::None, 20, 8);   // the result lands
+    EXPECT_EQ(countIn(readWholeFile(path_), "\"type\":\"edit\""), 1);
+}
+
+TEST_F(PerfLogTest, AnEmptyHistoryIsNotAnEdit) {
+    ASSERT_TRUE(startRec());
+    feed(1, PerfActivity::None, 20, 8);
+    state_.revision = 1;                  // New project cleared the history
+    state_.steps = 0;
+    feed(1, PerfActivity::None, 20, 8);
+    EXPECT_EQ(countIn(readWholeFile(path_), "\"type\":\"edit\""), 0);
+}
+
 TEST_F(PerfLogTest, StartFailsOnBadPath) {
     EXPECT_FALSE(log_.start("/no/such/folder/x", testDevice(), clock_,
                             [] { return PerfMemory{100, 200}; }));

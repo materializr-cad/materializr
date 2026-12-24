@@ -79,18 +79,18 @@ void PerfLog::resetAll() {
     m_scene = PerfScene{};
     m_haveScene = false;
     m_revision = 0;
-    m_firstFrameAfterStart = true;
     m_editOpen = false;
     m_editStart = 0;
     m_confirmAt = 0;
     m_confirmSet = false;
     m_skipLanding = false;
+    m_absorbChange = false;
     m_editCount = 0;
     m_mixed = false;
     m_step.clear();
     m_session = 0;
     m_haveSession = false;
-    m_frameSinceBegin = false;
+    m_noFrameSinceBegin = false;
     m_spanOpen = false;
     m_spanKind = PerfSpan::Open;
     m_spanStart = 0;
@@ -126,8 +126,7 @@ void PerfLog::stop(uint64_t nowNs) {
     if (m_spanOpen) writeSpan(spanKey(m_spanKind), "unfinished", nowNs);
     // A background edit that was confirmed but never landed is the slow case
     // the reader must see, so it counts as an open edit here.
-    openConfirmedEdit();
-    if (m_editOpen) writeEdit("unfinished", nowNs);
+    closeEdits("unfinished", nowNs);
     m_file.close();
     m_active = false;
 }
@@ -153,7 +152,7 @@ void PerfLog::frame(const PerfFrame& f, const PerfScene& scene,
                     const PerfState& st) {
     if (!m_active) return;
     m_lastNow = f.swapEnd;
-    expireBatches(f.loopStart);
+    expireBatches(f.loopStart, f.swapEnd);
 
     // The open batches are written before the new scene line.
     if (!m_haveScene || !(scene == m_scene)) {
@@ -178,7 +177,7 @@ void PerfLog::frame(const PerfFrame& f, const PerfScene& scene,
         sessChanged = true;
         // An open can make its own tab: the first frame after begin() takes
         // the new session without an interruption.
-        const bool silent = m_spanOpen && m_frameSinceBegin;
+        const bool silent = m_spanOpen && m_noFrameSinceBegin;
         m_session = st.session;
         if (!silent) doInterrupt(f.swapEnd);
     }
@@ -230,7 +229,10 @@ void PerfLog::frame(const PerfFrame& f, const PerfScene& scene,
 
     const bool revChanged = st.revision != m_revision;
     m_revision = st.revision;
-    if (revChanged && !m_firstFrameAfterStart && !sessChanged &&
+    const bool absorbed = m_absorbChange;
+    m_absorbChange = false;
+    if (revChanged && absorbed) m_skipLanding = false;
+    if (revChanged && !absorbed && m_havePrev && !sessChanged &&
         !st.toolActive && st.steps > 0 && !m_spanOpen) {
         if (m_skipLanding) {
             m_skipLanding = false;
@@ -263,19 +265,21 @@ void PerfLog::frame(const PerfFrame& f, const PerfScene& scene,
     m_prevInterrupted = false;
     m_havePrev = true;
     m_prevSwapEnd = f.swapEnd;
-    m_firstFrameAfterStart = false;
-    m_frameSinceBegin = false;
+    m_noFrameSinceBegin = false;
 }
 
 void PerfLog::begin(PerfSpan kind, uint64_t startNs, uint64_t nowNs) {
-    if (!m_active || m_spanOpen) return;   // a second begin does nothing
+    // A second begin during a load does nothing. A load that only waits for
+    // its result on screen gives way to the new one.
+    if (!m_active || (m_spanOpen && !m_spanEndedOk)) return;
     m_lastNow = nowNs;
-    if (m_editOpen) writeEdit("interrupted", nowNs);
+    if (m_spanOpen) writeSpan(spanKey(m_spanKind), "interrupted", nowNs);
+    closeEdits("interrupted", nowNs);
     m_spanOpen = true;
     m_spanKind = kind;
     m_spanStart = startNs;
     m_spanEndedOk = false;
-    m_frameSinceBegin = true;
+    m_noFrameSinceBegin = true;
     std::ostringstream os = lineStream();
     os << "\"type\":\"begin\",\"span\":\"" << spanKey(kind) << "\"";
     writeLine(os.str(), nowNs);
@@ -291,6 +295,7 @@ void PerfLog::end(PerfResult result, uint64_t nowNs) {
     }
     writeSpan(spanKey(m_spanKind),
               result == PerfResult::Failed ? "failed" : "cancelled", nowNs);
+    m_absorbChange = true;
 }
 
 void PerfLog::editConfirmed(uint64_t nowNs) {
@@ -339,30 +344,31 @@ void PerfLog::writeBatch(Batch& b, const char* activity, uint64_t nowNs) {
     b = Batch{};
 }
 
-void PerfLog::expireBatches(uint64_t nowNs) {
+void PerfLog::expireBatches(uint64_t loopStartNs, uint64_t nowNs) {
     if (m_camera.open && m_camera.count > 0 &&
-        nowNs - m_camera.firstNs >= 10000000000ull)
+        loopStartNs - m_camera.firstNs >= 10000000000ull)
         writeBatch(m_camera, "camera", nowNs);
     if (m_sketch.open && m_sketch.count > 0 &&
-        nowNs - m_sketch.firstNs >= 10000000000ull)
+        loopStartNs - m_sketch.firstNs >= 10000000000ull)
         writeBatch(m_sketch, "sketch", nowNs);
 }
 
-void PerfLog::openConfirmedEdit() {
-    if (m_editOpen || !m_confirmSet) return;
-    m_editOpen = true;
+void PerfLog::closeEdits(const char* result, uint64_t nowNs) {
+    if (m_editOpen) writeEdit(result, nowNs);
+    if (!m_confirmSet) return;
+    m_confirmSet = false;
     m_editStart = m_confirmAt;
     m_editCount = 1;
+    writeEdit(result, nowNs);
 }
 
 void PerfLog::doInterrupt(uint64_t nowNs) {
     // The background result can still land later. Its start is gone by then,
     // so it must not show up as a fast edit.
     m_skipLanding = m_skipLanding || m_confirmSet;
-    openConfirmedEdit();
     if (m_spanOpen) writeSpan(spanKey(m_spanKind), "interrupted", nowNs);
-    if (m_editOpen) writeEdit("interrupted", nowNs);
-    m_confirmSet = false;
+    closeEdits("interrupted", nowNs);
+    m_absorbChange = true;
     // The frame after an interrupt does not count: the gap is not a frame.
     m_prevInterrupted = true;
 }

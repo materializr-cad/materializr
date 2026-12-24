@@ -78,9 +78,9 @@ private:
 
     void writeLine(const std::string& body, uint64_t nowNs);
     void writeBatch(Batch& b, const char* activity, uint64_t nowNs);
-    void expireBatches(uint64_t nowNs);
+    void expireBatches(uint64_t loopStartNs, uint64_t nowNs);
     void doInterrupt(uint64_t nowNs);
-    void openConfirmedEdit();
+    void closeEdits(const char* result, uint64_t nowNs);
     void writeEdit(const char* result, uint64_t nowNs);
     void writeSpan(const char* spanName, const char* result, uint64_t nowNs);
     void resetAll();
@@ -107,11 +107,13 @@ private:
 
     // Edit tracking: the revision at the last frame, and the open edit if any.
     unsigned m_revision = 0;
-    bool m_firstFrameAfterStart = true;
     bool m_editOpen = false;
     uint64_t m_editStart = 0;
     uint64_t m_confirmAt = 0;        // when editConfirmed() fired
     bool m_confirmSet = false;       // own flag: the time can legitimately be 0
+    // The next frame can still show a change that belongs to work that was
+    // just closed; that change is not a new edit.
+    bool m_absorbChange = false;
     bool m_skipLanding = false;      // a confirmed edit was interrupted before it landed
     int m_editCount = 0;
     bool m_mixed = false;
@@ -119,7 +121,7 @@ private:
 
     uint64_t m_session = 0;
     bool m_haveSession = false;
-    bool m_frameSinceBegin = false;
+    bool m_noFrameSinceBegin = false;
 
     // Open span (open/import): running, started at startNs. end(Ok) is
     // deferred until the result is on screen; a failure writes at once.
