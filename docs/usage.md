@@ -247,8 +247,10 @@ What the values mean:
 
 Comparing two recordings:
 
-- Only compare recordings from the same device; each system counts memory its
-  own way.
+- To compare devices or versions, use the projects and the script of the
+  [speed test](speed-test.md).
+- Compare memory only between recordings from the same device; each system
+  counts it its own way.
 - The first open of a project builds its display meshes and later opens read
   them from a disk cache, so compare first with first, or second with second.
 
