@@ -78,6 +78,12 @@ public:
     // even when the action ends up a no-op.
     unsigned revision() const { return m_revision; }
 
+    // The part of revision() that came from pushes that were refused, so
+    // revision() - refusedRevisions() moves only when a push really landed
+    // or another mutator ran. The speed log uses it: a cancelled or failed
+    // operation is not a finished edit.
+    unsigned refusedRevisions() const { return m_refusedRevisions; }
+
     // Thread-last reflow support: if `op` plans to touch a body that the
     // trailing Thread steps modified, returns the index those threads start
     // at (where the op should be inserted); -1 = no reflow needed.
@@ -243,6 +249,8 @@ private:
     std::function<bool()> m_editAbort; // see setEditAbort()
     bool m_lastEditAborted = false;
     unsigned m_revision = 0; // see revision()
+    unsigned m_refusedRevisions = 0; // see refusedRevisions()
+    bool pushOperationImpl(std::unique_ptr<Operation> op, Document& doc);
     // Step that failed to recompute during the last editStep/redo replay;
     // cleared by manual undo, by a successful retry, or by clear().
     int m_failedReplayAt = -1;

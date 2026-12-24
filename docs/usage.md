@@ -202,6 +202,56 @@ is the nearest equivalent.
 
 On a tablet, a **two-finger tap is undo** and a **three-finger tap is redo**.
 
+## Recording a speed log
+
+When the app feels slow - orbiting, sketching, opening files or editing - you
+can record numbers instead of guessing.
+
+1. Open **Settings → Rendering** and turn on **Record a speed log**.
+2. Use the app as normal. It records how fast the 3D view is drawn while you
+   move the camera or drag in a sketch, how long each open, import (STEP,
+   IGES, BREP and STL) and edit took until the result appeared, and how much
+   memory the app uses.
+3. When you are done, press **Export speed log...** and save the file where
+   you can send it.
+
+The switch is not saved: after a restart the log is off again, but the last
+file can still be exported. Turning the log on again replaces the old file.
+No file names, paths or geometry ever end up in it.
+
+What the values mean:
+
+- `frame_ms`: time between frames, including the pause that caps the frame
+  rate, so on many tablets it cannot go below about 16 ms.
+- `work_ms`: main-thread work before handing over to the display; `swap_ms`:
+  the handover itself.
+- `probe_cpu_ms` and `probe_gpu_ms` come from a few test frames that time the
+  processor and the graphics chip one after the other. The larger of the two is
+  the limit.
+- `p50` is a typical frame, `p95` the slow 5 percent, `max` the worst one.
+  Ignore a `frames` line that covers fewer than about 30 `frames`.
+- An `open`, `import` or `edit` line gives the milliseconds a piece of work
+  took (`ms`) and how it ended (`result`). Compare only lines with
+  `"result":"ok"`, and only `edit` lines with `"mixed":false`: the others
+  include time in which you were still working.
+- `result` is `ok`, `failed`, `cancelled`, `interrupted` or `unfinished`.
+  `interrupted` means that the app went to the background, the tab changed,
+  other work started, or a thread could not be cut again (or you cancelled
+  that), so the time is not usable even if the work did finish. An edit that
+  was refused or cancelled has no line.
+  `unfinished` means that the log was turned off first.
+- `step` on an `edit` line is the last step in the history after the edit. After
+  an undo, or a change to an older step, that is not the step that took the time.
+- A `begin` line with no `open` or `import` line after it means that the app
+  stopped before the work was finished.
+
+Comparing two recordings:
+
+- Only compare recordings from the same device; each system counts memory its
+  own way.
+- The first open of a project builds its display meshes and later opens read
+  them from a disk cache, so compare first with first, or second with second.
+
 ## Troubleshooting
 
 ### Recovering from a crash caused by rendering settings

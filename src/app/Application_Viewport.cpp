@@ -4103,13 +4103,15 @@ void Application::renderViewport() {
         }
 
         bool viewportHovered = ImGui::IsItemHovered();
+        // Window queues a tap for EVERY quick touch, wherever it lands. Note
+        // whether this press began on the canvas itself: a tap on a flyout or
+        // window in front of it must not be picked up here once that closes,
+        // which cleared the selection the tapped item was about to use (#223).
+        // Set outside the touch gate because the speed log reads it for the
+        // mouse too; the selection code reads it only in touch mode.
+        if (ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+            m_touchPressOnCanvas = viewportHovered;
         if (materializr::touchMode()) {
-            // Window queues a tap for EVERY quick touch, wherever it lands. Note
-            // whether this press began on the canvas itself: a tap on a flyout or
-            // window in front of it must not be picked up here once that closes,
-            // which cleared the selection the tapped item was about to use (#223).
-            if (ImGui::IsMouseClicked(ImGuiMouseButton_Left))
-                m_touchPressOnCanvas = viewportHovered;
             // ImGui drops IsItemHovered() a couple of frames into a press-drag - the
             // window-move grab claims the ActiveId, so the plain Image stops reading
             // as hovered and this whole input block (incl. the live sketch preview's

@@ -27,6 +27,7 @@
 #include "viewport/ParallelMesh.h"
 #endif
 #include "core/BodyChanges.h"
+#include "core/PerfLog.h"
 #include <gp_Trsf.hxx>
 #include <TopoDS_Face.hxx>
 #include <TopoDS_Edge.hxx>
@@ -1009,6 +1010,20 @@ private:
     void cancelInteractiveExtrude();
 
     std::unique_ptr<Window> m_window;
+    // Speed log (off by default): see core/PerfLog.h. All times are ns from
+    // platformTicksNs(); the log decides what to write and when.
+    materializr::PerfLog m_perfLog;
+    uint64_t m_perfLoopStart = 0;       // loopStart of this pass
+    uint64_t m_perfSession = 0;         // raised in applySessionState()
+    glm::mat4 m_perfView{1.0f}, m_perfProj{1.0f};
+    glm::ivec2 m_perfViewSize{0, 0};
+    bool m_perfAnimating = false;
+    std::string perfLogPath() const;    // folder of SettingsIO::defaultPath() + "speed-log.txt"
+    bool startPerfLog();                // false and a toast when the file cannot be opened
+    materializr::PerfActivity perfActivity();
+    int pollWindow(int waitMs = 0);     // Window::pollEvents(), and tells the log about a pause inside it
+    materializr::PerfScene perfScene() const;
+    materializr::PerfState perfState() const;
     std::unique_ptr<Viewport> m_viewport;
     std::unique_ptr<Grid> m_grid;
     std::unique_ptr<ShapeRenderer> m_shapeRenderer;
@@ -1328,7 +1343,7 @@ private:
     // block alive while a left press-drag that began over the viewport is in
     // flight so onMouseMove keeps following the finger. Cleared on button-up.
     bool m_viewportInputLatch = false;
-    bool m_touchPressOnCanvas = false; // the current/last touch press hit the 3D canvas
+    bool m_touchPressOnCanvas = false; // the current/last press (touch or mouse) hit the 3D canvas
     // Touch: a menu-bar toggle that force-raises the system soft keyboard (some
     // Android builds don't reliably auto-raise it on field focus). OR'd with
     // io.WantTextInput; typed text still flows into whatever field is focused.

@@ -33,6 +33,12 @@ public:
     /// Get the color texture ID for ImGui::Image().
     unsigned int getTextureID() const { return m_colorTexture; }
 
+    // The speed log records viewport size and anti-aliasing with every scene
+    // change; these are the three reads it needs, so they stay inline here.
+    int width() const { return m_width; }
+    int height() const { return m_height; }
+    int samples() const { return m_samples; }
+
     /// Re-assert THIS framebuffer's aspect on the camera. Tab switches copy a
     /// whole Camera in (carrying the aspect it had when stashed - or a fresh
     /// session's default), and resize()'s same-size early-return would never
