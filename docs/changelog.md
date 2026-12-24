@@ -5,6 +5,49 @@ All notable changes to Materializr are documented here. Format loosely follows
 
 ## [Unreleased]
 
+## [1.8.1-beta.3] - 2026-12-24
+
+Beta (Settings > Include pre-release builds). Changes since 1.8.1-beta.2, from the tester
+reports of 12-16 to 12-23.
+
+If you are coming from 1.8.0: the Y axis points the other way since beta 2. Existing
+projects keep their shapes, but their Y values show with the opposite sign (#242).
+
+### Added
+
+- **Russian** as an interface language (#247).
+- **SVG import** has a Height, a Lock aspect ratio switch, and Mirror X and Mirror Y (#250).
+
+### Changed
+
+- **A thread is no longer cut again when you edit something else on the body.** Adding or
+  changing a fillet away from the thread took as long as cutting the thread; a ten-turn test
+  part went from 26-42 seconds to about 0.2. An edit on or right next to the thread still
+  cuts it again (#230).
+- **Tab goes from one number field to the next** in the tool dialogs, past the step buttons
+  and the other choices (#237).
+- **im-touch on a narrow screen:** when the top buttons do not fit on one row they use two,
+  so they no longer cover the menu, the project name and the fps counter (#267).
+- **Intel Arc:** anti-aliasing stops at 2x, because the grid showed static at 4x and 8x. Not
+  tried on an Arc card yet (#123).
+- **Reference:** the tooltips say that Multi-Select picks a whole contour (#236).
+
+### Fixed
+
+- **Editing a sketch could leave extra copies of its bodies** when part of the rebuild
+  failed (#257).
+- **Push/Pull with several contours of one sketch** (#253):
+  - pushing the whole sketch could send its contours in opposite directions;
+  - a contour picked first could be left out of the result.
+- **Offset with splines** (#222):
+  - extruding an offset spline could freeze and close the program;
+  - an outline made of joined splines could lose a side;
+  - the offset of a closed spline was always open. Large inward offsets can still come out
+    open;
+  - the highlight follows the curve.
+- **Projection** onto a turned body could leave out a shape when two shapes overlapped by
+  a hair.
+
 ## [1.8.1-beta.2] - 2026-12-19
 
 Beta (Settings > Include pre-release builds). Changes since 1.8.1-beta.1, from the tester
