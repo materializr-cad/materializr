@@ -3144,7 +3144,11 @@ materializr::PerfActivity Application::perfActivity() {
     const bool resized = size != m_perfViewSize;
     m_perfViewSize = size;
     if (resized) return materializr::PerfActivity::None;
-    if (moved && !m_viewport->getCamera().isAnimating())
+    // The last step of an animation arrives after isAnimating() went false.
+    const bool animating = m_viewport->getCamera().isAnimating();
+    const bool wasAnimating = m_perfAnimating;
+    m_perfAnimating = animating;
+    if (moved && !animating && !wasAnimating)
         return materializr::PerfActivity::Camera;
     // Orbit inside a sketch counts as camera above; a press that began on
     // the canvas and is still down is the sketch drag a tablet user feels.

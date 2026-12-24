@@ -2131,9 +2131,9 @@ void Application::renderThreadPanel() {
                 op->setPrecomputedResult(result);
                 if (!m_history->pushOperation(std::move(op), *m_document)) {
                     std::fprintf(stderr, "[Thread] push failed unexpectedly\n");
-                    // Speed log: the push raised the revision before it failed,
-                    // so a plain abandon would show up as a fast edit.
-                    m_perfLog.interrupt(platformTicksNs());
+                    // Speed log: nothing landed. An interrupt here would wait
+                    // for a landing and swallow the next real edit.
+                    m_perfLog.editAbandoned();
                 }
             } else {
                 std::fprintf(stderr, "[Thread] failed - pitch/depth may be too "

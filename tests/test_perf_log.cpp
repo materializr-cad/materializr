@@ -881,6 +881,27 @@ TEST_F(PerfLogTest, InterruptedConfirmCanLandMuchLater) {
     EXPECT_EQ(countIn(readWholeFile(path_), "\"type\":\"edit\""), 1);
 }
 
+// A thread cut that fails to land: the app calls editAbandoned() and the
+// revision it reports does not move. The next edit must be there, with its
+// own time. The app was in the background during the cut in the second round.
+TEST_F(PerfLogTest, EditAfterAFailedLandingIsRecorded) {
+    ASSERT_TRUE(startRec());
+    feed(1, PerfActivity::None, 20, 8);
+    for (int round = 1; round <= 2; ++round) {
+        log_.editConfirmed(clock_);
+        feed(5, PerfActivity::None, 1000, 8);
+        if (round == 2) log_.interrupt(clock_);
+        log_.editAbandoned();
+        feed(3, PerfActivity::None, 20, 8);
+        state_.revision = static_cast<unsigned>(round);
+        state_.step = "real" + std::to_string(round);
+        feed(1, PerfActivity::None, 20, 8);
+        const std::string line =
+            lineWith(readWholeFile(path_), "\"step\":\"" + state_.step + "\"");
+        EXPECT_TRUE(hasIn(line, "\"result\":\"ok\",\"ms\":20.0")) << line;
+    }
+}
+
 TEST_F(PerfLogTest, AnEmptyHistoryIsNotAnEdit) {
     ASSERT_TRUE(startRec());
     feed(1, PerfActivity::None, 20, 8);

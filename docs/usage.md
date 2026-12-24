@@ -229,6 +229,7 @@ What the values mean:
   processor and the graphics chip one after the other. The larger of the two is
   the limit.
 - `p50` is a typical frame, `p95` the slow 5 percent, `max` the worst one.
+  Ignore a `frames` line that covers fewer than about 30 `frames`.
 - An `open`, `import` or `edit` line gives the milliseconds a piece of work
   took (`ms`) and how it ended (`result`). Compare only lines with
   `"result":"ok"`, and only `edit` lines with `"mixed":false`: the others
