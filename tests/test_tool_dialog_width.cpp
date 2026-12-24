@@ -330,6 +330,41 @@ TEST(ToolDialogOnScreen, WiderThanTheViewStaysOnTheScreen) {
         }
 }
 
+// im-touch: turning the device upright adds a second row of floating buttons. A dialog that is open
+// moves below it; one the user then puts higher up stays there.
+TEST(ToolDialogOnScreen, OpenDialogClearsANewRowOfButtons) {
+    Dialog d;
+    auto& host = materializr::toolDialogHost();
+    auto& spot = materializr::toolDialogSpot();
+    const materializr::ToolDialogSpot before = spot;
+    spot = {};
+    host.chromeBottom = 110.0f;
+    float top = 0;
+    auto frames = [&](int n, float moveTo = -1.0f) {
+        for (int f = 0; f < n; ++f) {
+            ImGui::GetIO().DeltaTime = 1.0f / 60.0f;
+            ImGui::NewFrame();
+            materializr::toolDialogPlace(1.0f);
+            if (f == 0 && moveTo >= 0.0f) ImGui::SetNextWindowPos(ImVec2(400, moveTo));
+            materializr::toolDialogBegin("New Cylinder", nullptr, ImGuiWindowFlags_NoResize |
+                ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_AlwaysAutoResize);
+            materializr::toolDialogRemember(1.0f);
+            for (int i = 0; i < 20; ++i) ImGui::Button("+10", ImVec2(120, 30));
+            top = ImGui::GetWindowPos().y;
+            ImGui::End();
+            ImGui::Render();
+        }
+    };
+    frames(8);
+    EXPECT_LT(top, 200.0f);
+    host.chromeBottom = 200.0f;
+    frames(3);
+    EXPECT_GE(top, 200.0f) << "its grip is behind the buttons";
+    frames(3, /*moveTo=*/60.0f);
+    EXPECT_FLOAT_EQ(top, 60.0f);
+    spot = before;
+}
+
 // Settings on a phone: wider than the screen, then the phone is turned. All of it is on the screen
 // each time, and a window the user moves on a big screen is left where it is put.
 TEST(WindowOnScreen, FitsWhenOpenedAndWhenTurned) {

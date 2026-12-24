@@ -354,11 +354,17 @@ inline void toolDialogRemember(float s, bool align = true) {
 
     // Keep all of it on screen: a number pad unfolding, or a spot saved low down, pushed keys and
     // buttons past the edge where they could not be reached. A drag is left alone until released.
+    // im-touch gets a second row of floating buttons when the device is turned upright; a dialog
+    // that was open is moved below it, or its grip is behind the buttons.
+    const ImGuiID chromeKey = ImGui::GetID("##toolDialogChrome");
+    const bool chromeMoved = h.grip && st->GetFloat(chromeKey, h.chromeBottom) != h.chromeBottom;
+    if (!moving) st->SetFloat(chromeKey, h.chromeBottom);
     if (!moving && !ImGui::IsWindowAppearing()) {
+        const float top = chromeMoved ? std::max(h.y, h.chromeBottom) : h.y;
         const ImVec2 p = ImGui::GetWindowPos(), size = ImGui::GetWindowSize();
         const ImVec2 span = toolDialogSpanX(size.x);
         const ImVec2 in(std::max(span.x, std::min(p.x, span.y - size.x)),
-                        std::max(h.y, std::min(p.y, h.y + h.h - size.y)));
+                        std::max(top, std::min(p.y, h.y + h.h - size.y)));
         if (std::fabs(in.x - p.x) > 0.5f || std::fabs(in.y - p.y) > 0.5f) {
             toolDialogMove(win, in);
             toolDialogHost().lastSettleFrame = ImGui::GetFrameCount();
