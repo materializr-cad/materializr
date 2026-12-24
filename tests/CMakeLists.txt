@@ -118,6 +118,7 @@ add_library(materializr_core STATIC
     ${CMAKE_SOURCE_DIR}/src/io/ProjectRecovery.cpp
     ${CMAKE_SOURCE_DIR}/src/io/SketchRecovery.cpp
     ${CMAKE_SOURCE_DIR}/src/core/Verbose.cpp
+    ${CMAKE_SOURCE_DIR}/src/core/PerfLog.cpp
     ${CMAKE_SOURCE_DIR}/src/core/UiKeepAlive.cpp
     ${CMAKE_SOURCE_DIR}/src/core/ThrowTrace.cpp
     ${CMAKE_SOURCE_DIR}/src/modeling/Unfold.cpp
@@ -412,6 +413,11 @@ add_test(NAME test_op_progress COMMAND test_op_progress)
 add_executable(test_draw_throttle test_draw_throttle.cpp)
 target_link_libraries(test_draw_throttle PRIVATE materializr_core gtest gtest_main)
 add_test(NAME test_draw_throttle COMMAND test_draw_throttle)
+
+# test_perf_log - the speed log records frames and edits as JSON lines against a fake clock, so every number is exact
+add_executable(test_perf_log test_perf_log.cpp)
+target_link_libraries(test_perf_log PRIVATE materializr_core gtest gtest_main)
+add_test(NAME test_perf_log COMMAND test_perf_log)
 
 # The pool is core-only; the load integration also compiles the real caller
 # on every desktop platform. Windows uses a dedicated sink that initializes
