@@ -161,7 +161,7 @@ void Application::renderSettings() {
     }
     // 630 wide: the keyboard-shortcut list (Navigation) needs the room.
     ImGui::SetNextWindowSize(uiSz(630, 420), ImGuiCond_Appearing);
-    if (ImGui::Begin("Settings", &m_showSettings)) {
+    if (materializr::beginOnScreen("Settings", &m_showSettings)) {
         bool changed = false; // any change persists the settings file
 
         // Tabs share the same `changed` flag; the Apply/Close row below the
@@ -6464,7 +6464,10 @@ void Application::renderPrimitivePopup() {
     dimField("X", &m_primitivePopupOrigin[0], /*isOrigin=*/true);
     dimField("Y", &m_primitivePopupOrigin[1], /*isOrigin=*/true);
     dimField("Z", &m_primitivePopupOrigin[2], /*isOrigin=*/true);
+    // Wrapped: on one line it set the width of the whole dialog, wider than a phone's screen.
+    ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + uiSz(260, 0).x);
     ImGui::TextDisabled("%s", materializr::tr("Box origin = corner; the rest use it as the axis base / centre."));
+    ImGui::PopTextWrapPos();
 
     // Geometric validity check - must mirror the bounds in PrimitiveOp::
     // execute(). If the user typed a degenerate combination (zero/negative

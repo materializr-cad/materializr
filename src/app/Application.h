@@ -449,6 +449,9 @@ private:
     void deleteSelectedSketchElements();
     void saveProject();
     std::string projectDisplayName() const;    // name or basename or "New project"         // Save dialog (Save As behavior)
+    // The name the file picker gave a project, "" if it is not in Open Recent. An
+    // Android document address (content:) has no readable name in it.
+    std::string recentProjectName(const std::string& ref) const;
     void saveProjectQuick();    // Save to current path if known, else falls through to saveProject
     // Register the sketch currently being drawn into the Document so a save
     // taken mid-sketch actually contains it. Idempotent; see the definition.
@@ -1193,6 +1196,11 @@ private:
     void writeProjectRecoveryIfDue();    // per-frame crash-recovery snapshot
     void renderProjectRecoveryPrompt();  // startup "restore unsaved project?" modal
     void restoreProjectRecoveryNow();    // load the recovery snapshot
+    void clearRecoveryAfterSave(int recoveryIndex); // the file holds it now
+#if defined(__ANDROID__)
+    // Save As: the tab whose snapshot goes once the document has been written.
+    int    m_recoveryIndexAwaitingCommit = -1;
+#endif
 
     // Hovered sketch region (for highlight in viewport)
     int m_hoveredSketchId = -1;

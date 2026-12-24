@@ -79,6 +79,7 @@ static struct {
     std::string savePath;   // temp the saver writes; copied to the chosen URI
     std::function<void(const std::string&)> callback;
 } s_saf;
+static bool s_lastMobileSaveOk = false;   // see FileDialogs::lastMobileSaveOk
 
 // Pending export Share/Save chooser (a small ImGui modal).
 static struct {
@@ -433,6 +434,10 @@ void FileDialogs::saveFile(const std::string& title,
 #endif
 }
 
+#if defined(MZ_MOBILE)
+bool FileDialogs::lastMobileSaveOk() { return s_lastMobileSaveOk; }
+#endif
+
 bool FileDialogs::isOpen() {
 #if defined(MZ_MOBILE)
     return s_saf.active || s_export.show;
@@ -525,7 +530,7 @@ void FileDialogs::render() {
                 if (cb) cb(val);                           // open: cache temp path to read
             } else {
                 if (cb) cb(savePath);                      // save: writer fills the temp...
-                materializr::mobileCommitSave(savePath);  // ...then copy temp -> chosen URI
+                s_lastMobileSaveOk = materializr::mobileCommitSave(savePath);  // ...then copy temp -> chosen URI
             }
         }
     }

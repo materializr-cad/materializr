@@ -52,6 +52,12 @@ public:
     // Is a dialog currently open?
     static bool isOpen();
 
+#if defined(MZ_MOBILE)
+    // Whether the last finished save reached the document the user picked. The
+    // saveFile callback runs BEFORE that copy, so it cannot know.
+    static bool lastMobileSaveOk();
+#endif
+
     // Desktop file dialogs shell out to zenity / kdialog / qarma / matedialog;
     // if NONE is installed they silently do nothing (a fresh/minimal Linux box
     // often lacks them). Returns whether a backend exists - always true on

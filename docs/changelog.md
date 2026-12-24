@@ -7,6 +7,9 @@ All notable changes to Materializr are documented here. Format loosely follows
 
 - **Speed log:** Settings > Rendering has a switch that records how fast the 3D view is drawn, how long opening, importing and editing take, and memory use, with a button to export the file. Off by default; the log stays on the device until you export it.
 - **Speed test:** three sample projects and a fixed script (`docs/speed-test.md`), so that speed reports from different devices can be compared.
+- **Android, small screens:** a tool window is never taller than the view. What does not fit scrolls, also by swiping its empty space, so Create and Cancel of the new-shape windows can always be reached. On an upright phone, tool windows, Settings, the user guide and the shortcuts list stay on the screen instead of running off the right edge.
+- **Recovery:** saving a project clears its recovery copy. After Android closed the app in the background, the next start offered work as unsaved that was already in the file.
+- **im-touch:** a tool's hint line starts below the top buttons instead of partly behind them.
 
 ## [1.8.1-beta.2] - 2026-12-19
 

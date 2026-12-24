@@ -1,6 +1,7 @@
 #include "UiTheme.h"
 #include "ui_scale.h"
 #include "HelpPanel.h"
+#include "ToolDialog.h"   // beginOnScreen
 #include <imgui.h>
 #include "../i18n.h"
 
@@ -27,7 +28,7 @@ void HelpPanel::render() {
         ImGui::SetNextWindowFocus();
         m_raise = false;
     }
-    if (!ImGui::Begin("User Guide", &m_visible)) { ImGui::End(); return; }
+    if (!materializr::beginOnScreen("User Guide", &m_visible)) { ImGui::End(); return; }
 
     ImGui::TextWrapped("%s", materializr::tr("Welcome to Materializr - a parametric 3D CAD app. This guide covers the basics so you can get something on screen quickly. Camera controls and key bindings can be changed in File → Settings."));
 

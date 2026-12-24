@@ -194,8 +194,10 @@ void Application::renderImTouchLayout() {
 
     // Reserve the strip the top chrome occupies, so the overlays drawn INSIDE the
     // viewport window (the op banner, the toast) start below it instead of
-    // underneath. See viewportTopChromeBottom.
-    materializr::viewportTopChromeBottom() = wp.y + m + 44.0f * s + m_imTouchTopExtra;
+    // underneath. See viewportTopChromeBottom. In one row the boxes sit inside their
+    // window's padding (`edge`, `side`), so they end that much lower.
+    materializr::viewportTopChromeBottom() =
+        wp.y + m + (twoRows ? 0.0f : hostPad.y) + bh + m_imTouchTopExtra;
 
     // Viewport underneath everything.
     m_touchVpX = wp.x;
