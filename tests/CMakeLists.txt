@@ -766,6 +766,15 @@ add_test(NAME test_tool_dialog_sizes COMMAND test_tool_dialog_sizes)
 add_executable(bench_stl_import bench_stl_import.cpp)
 target_link_libraries(bench_stl_import PRIVATE materializr_core)
 
+# make_speed_projects - writes and checks the projects of docs/speed-test.md
+# (not run by ctest)
+add_executable(make_speed_projects make_speed_projects.cpp)
+target_link_libraries(make_speed_projects PRIVATE materializr_core)
+# A saved file names the version that wrote it. Without one the app takes it for an
+# old file and re-runs the sketches on open, which would be timed as part of the open.
+set_source_files_properties(${CMAKE_SOURCE_DIR}/src/io/ProjectIO.cpp PROPERTIES
+    COMPILE_DEFINITIONS "MATERIALIZR_VERSION=\"${PROJECT_VERSION}${MATERIALIZR_VERSION_SUFFIX}\"")
+
 # probe_anchor_coverage - diagnostic: anchor classification of a real project's
 # fillets against every sketch (experiment/generative-edges, not run by ctest)
 add_executable(probe_anchor_coverage probe_anchor_coverage.cpp)

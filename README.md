@@ -179,6 +179,7 @@ on the roadmap.
 - **[Getting Started](docs/getting-started.md)** - install + your first sketch in five minutes.
 - **[Features](docs/features.md)** - full list of what every tool does.
 - **[Usage Guide](docs/usage.md)** - workflow recipes and keyboard shortcuts.
+- **[Speed Test](docs/speed-test.md)** - three sample projects and a script to measure how fast a device is.
 - **[Building from Source](docs/building.md)** - native Linux, Docker AppImage, Windows (MSVC + vcpkg).
 - **[Architecture](docs/architecture.md)** - code layout, design patterns, tech stack.
 - **[Changelog](docs/changelog.md)** - release notes and known issues.
