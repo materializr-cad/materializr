@@ -1310,6 +1310,12 @@ add_executable(test_shape_spec test_shape_spec.cpp)
 target_link_libraries(test_shape_spec PRIVATE materializr_core gtest gtest_main)
 add_test(NAME test_shape_spec COMMAND test_shape_spec)
 
+# test_placement_preview - the Text / SVG / Airfoil placement preview does not
+# outlive the tool that filled it (#268)
+add_executable(test_placement_preview test_placement_preview.cpp)
+target_link_libraries(test_placement_preview PRIVATE materializr_core gtest gtest_main)
+add_test(NAME test_placement_preview COMMAND test_placement_preview)
+
 # test_plane_reference_round - the Reference tool on round / symmetric bodies:
 # seam-split arcs merge into one circle, mirror-image walls both survive
 add_executable(test_plane_reference_round test_plane_reference_round.cpp)
