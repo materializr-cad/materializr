@@ -1,4 +1,5 @@
 #include "gl_common.h"
+#include "platform_sdl.h"   // platformTicksNs for the speed log
 
 #include <cstdio>
 #include <cmath>
@@ -304,6 +305,9 @@ void Application::commitThread() {
             return r;
         });
     m_threadComputing = true;
+    // Speed log: a background edit's clock starts at the confirmation, not
+    // at the tap that opened the panel.
+    m_perfLog.editConfirmed(platformTicksNs());
     // Popup stays up (disabled) so the modal has an anchor; state is cleared
     // when the future resolves.
 }

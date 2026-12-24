@@ -63,6 +63,7 @@ inline void resetFpuForOcct() {
 #include "viewport/BackgroundRenderer.h"
 #include "core/Document.h"
 #include "core/History.h"
+#include "core/ProcessMemory.h"
 #include "core/SketchCascadeTarget.h"
 #include "core/ModelDiagnostics.h"
 #include "core/SelectionManager.h"
@@ -3072,6 +3073,95 @@ void Application::refreshCoplanarReferences() {
                      st.skippedHeavy ? " (heavy body skipped)" : "", ss.points, ss.lines, ss.circles);
 }
 
+// Speed log helpers. The log decides what to write and when; these only
+// gather the numbers it asks for, and every caller costs a bool test
+// until the user turns the log on.
+
+std::string Application::perfLogPath() const {
+    // Same folder as settings.cfg, fixed name next to it: findable on a
+    // tablet with no computer, and free of project data.
+    std::string dir = SettingsIO::defaultPath();
+    const size_t slash = dir.find_last_of("/\\");
+    if (slash != std::string::npos) dir.resize(slash + 1);
+    return dir + "speed-log.txt";
+}
+
+bool Application::startPerfLog() {
+    materializr::PerfDevice dev;
+    dev.version = MATERIALIZR_VERSION;
+#if defined(__ANDROID__)
+    dev.platform = "Android";
+#elif defined(MZ_IOS)
+    dev.platform = "iOS";
+#elif defined(_WIN32)
+    dev.platform = "Windows";
+#elif defined(__APPLE__)
+    dev.platform = "macOS";
+#elif defined(__linux__)
+    dev.platform = "Linux";
+#else
+    dev.platform = "Unknown";
+#endif
+    // Empty when the driver gives nothing: the key is left out of the line
+    // rather than written as a misleading empty string.
+    if (const char* r = reinterpret_cast<const char*>(glGetString(GL_RENDERER)))
+        dev.renderer = r;
+    if (const char* g = reinterpret_cast<const char*>(glGetString(GL_VERSION)))
+        dev.gl = g;
+    dev.refreshHz = static_cast<double>(m_window->displayRefreshHz());
+    const uint64_t now = platformTicksNs();
+    if (!m_perfLog.start(perfLogPath(), dev, now, materializr::processMemory)) {
+        showToast(materializr::tr("Couldn't start the speed log."));
+        return false;
+    }
+    return true;
+}
+
+materializr::PerfActivity Application::perfActivity() {
+    const glm::mat4 view = m_viewport->getCamera().getViewMatrix();
+    const glm::mat4 proj = m_viewport->getCamera().getProjectionMatrix();
+    const bool moved = view != m_perfView || proj != m_perfProj;
+    m_perfView = view;   // store even when unchanged: next frame compares against it
+    m_perfProj = proj;
+    if (moved && !m_viewport->getCamera().isAnimating())
+        return materializr::PerfActivity::Camera;
+    // Orbit inside a sketch counts as camera above; a press that began on
+    // the canvas and is still down is the sketch drag a tablet user feels.
+    if (m_inSketchMode && m_touchPressOnCanvas &&
+        ImGui::IsMouseDown(ImGuiMouseButton_Left))
+        return materializr::PerfActivity::Sketch;
+    return materializr::PerfActivity::None;
+}
+
+materializr::PerfScene Application::perfScene() const {
+    materializr::PerfScene sc;
+    sc.viewW = m_viewport->width();
+    sc.viewH = m_viewport->height();
+    sc.msaa = m_viewport->samples();
+    m_window->framebufferSize(sc.windowW, sc.windowH);
+    static const char* kQuality[] = {"Low", "Medium", "High", "Ultra"};
+    sc.meshQuality = kQuality[std::clamp(m_meshQuality, 0, 3)];
+    sc.layout = imTouchLayout() ? "ImTouch" : (modernLayout() ? "Modern" : "Classic");
+    if (m_document) sc.bodies = m_document->bodyCount();
+    if (m_history) sc.steps = m_history->stepCount();
+    return sc;
+}
+
+materializr::PerfState Application::perfState() const {
+    materializr::PerfState st;
+    st.session = m_perfSession;
+    if (m_history) {
+        st.revision = m_history->revision();
+        st.steps = m_history->stepCount();
+        const int cur = m_history->currentStep();
+        if (cur >= 0) st.step = m_history->getStep(cur)->typeId();
+    }
+    st.toolActive = anyInteractivePreviewActive() || m_revolveActive || m_gizmoDragging;
+    st.pending = m_meshesDirty || !m_dirtyBodyIds.empty() || m_meshDispatch.anyPending() ||
+                 !m_threadRecuts.empty() || !m_deferredHeavy.empty() || m_threadComputing;
+    return st;
+}
+
 void Application::run() {
     // A draft surviving from a previous session means it ended mid-sketch
     // (crash / kill / quit while drawing) - offer to restore on first frame.
@@ -3122,6 +3212,7 @@ void Application::run() {
     for (;;) {
       try {
         while (true) {
+        m_perfLoopStart = platformTicksNs();   // speed log: start of this pass
         // Main-loop stall watchdog: a gap of seconds between iterations IS
         // the "not responding" freeze - print it so the journal names the
         // stall instead of us guessing which subsystem blocked.
@@ -3277,7 +3368,13 @@ void Application::run() {
             waitMs = 500;
         else if (!launchGrace && m_wakeFrames == 0 && !hasActiveWork())
             waitMs = kIdleFloorMs;
+        const uint64_t perfPollStart = platformTicksNs();
         int eventLevel = m_window->pollEvents(waitMs);
+        const uint64_t perfPollEnd = platformTicksNs();
+        // A wait far longer than asked means the OS paused the app without
+        // saying so (Android never reports background): no frame time either.
+        if (perfPollEnd - perfPollStart > static_cast<uint64_t>(waitMs + 1000) * 1000000ull)
+            m_perfLog.interrupt(platformTicksNs());
         {
             // Files dropped on the window. Drained only here (not in the
             // nested progress-window pumps, which also call pollEvents) so an
@@ -3476,9 +3573,21 @@ void Application::run() {
         // Only a BACKGROUNDED window skips rendering now - foreground idle
         // renders at the floor rate above (see kIdleFloorMs; the old idle
         // skip is what made first-taps and the mobile keyboard feel dead).
-        if (!launchGrace && !foreground) continue;
+        if (!launchGrace && !foreground) { m_perfLog.interrupt(platformTicksNs()); continue; }
         if (m_wakeFrames > 0) m_wakeFrames--;
         ++perfRendered;   // passed the idle skip → this iteration renders a frame
+
+        // Speed log probe: empty the queue before beginFrame so the work
+        // after it is processor time, and finish again at workEnd to see
+        // what the graphics chip still owes. After the background continue:
+        // iOS can stop an app that uses the GPU in the background.
+        bool perfProbed = false;
+        uint64_t perfProbeReady = 0;
+        if (m_perfLog.wantProbe()) {
+            glFinish();
+            perfProbed = true;
+            perfProbeReady = platformTicksNs();
+        }
 
         beginFrame();
         // With the modern/im-touch layouts on, the touch theme wraps the WHOLE
@@ -4065,7 +4174,26 @@ void Application::run() {
         // keep this frame for its progress window to paint behind.
         if (!m_deferredHeavy.empty()) captureProgressBackdrop();
 
+        const uint64_t perfWorkEnd = platformTicksNs();
+        if (perfProbed) glFinish();   // second probe finish: GPU debt since workEnd
+        const uint64_t perfSwapStart = platformTicksNs();
         m_window->swapBuffers();
+        const uint64_t perfSwapEnd = platformTicksNs();
+        if (m_perfLog.active()) {
+            materializr::PerfFrame pf;
+            pf.loopStart = m_perfLoopStart;
+            pf.pollStart = perfPollStart;
+            pf.pollEnd = perfPollEnd;
+            pf.probeReady = perfProbeReady;
+            pf.workEnd = perfWorkEnd;
+            pf.swapStart = perfSwapStart;
+            pf.swapEnd = perfSwapEnd;
+            pf.waited = waitMs > 0;
+            pf.heavy = m_heavyRanThisIter;
+            pf.probed = perfProbed;
+            pf.activity = perfActivity();
+            m_perfLog.frame(pf, perfScene(), perfState());
+        }
 
         // Hard frame-rate cap. Desktop GL blocks in swapBuffers on vsync, but
         // iOS's presentRenderbuffer returns immediately (no CADisplayLink in
@@ -4129,6 +4257,8 @@ void Application::run() {
         // Previews/tools may be half-applied; drop the ones that hold geometry
         // so the next frame draws from the document rather than a dead handle.
         m_meshesDirty = true;
+        // Speed log: the abandoned frame is a gap, not data.
+        m_perfLog.interrupt(platformTicksNs());
       }
     }
 

@@ -131,6 +131,7 @@ void Application::stashActiveSessionState() {
 }
 
 void Application::applySessionState(size_t idx) {
+    ++m_perfSession;             // speed log: a new session interrupts open work
     m_tabSelectionSync = true;   // tab bars re-assert the visual selection
     m_activeSession = idx;
     ProjectSession& in = *m_sessions[idx];
@@ -1194,6 +1195,9 @@ bool Application::loadProjectAt(const std::string& path) {
 }
 
 bool Application::loadProjectWithProgress(const std::string& path) {
+    // Speed log: the open starts here, at the pass that runs the queued load;
+    // time in the file picker is not part of it.
+    m_perfLog.begin(materializr::PerfSpan::Open, m_perfLoopStart, platformTicksNs());
     using clock = std::chrono::steady_clock;
     auto ms = [](clock::duration d) {
         return std::chrono::duration_cast<std::chrono::milliseconds>(d).count();
@@ -1233,6 +1237,9 @@ bool Application::loadProjectWithProgress(const std::string& path) {
                  static_cast<long long>(ms(t1 - t0)),
                  static_cast<long long>(ms(t2 - t1)),
                  static_cast<long long>(ms(t2 - tTotal)));
+    // end(Ok) defers the write until the result is on screen; Failed writes now.
+    m_perfLog.end(ok ? materializr::PerfResult::Ok : materializr::PerfResult::Failed,
+                  platformTicksNs());
     return ok;
 }
 
@@ -1591,6 +1598,8 @@ void Application::queueHeavyImport(std::string message, std::function<bool()> im
         // Honour Cancel on the initial indeterminate frame, same as
         // commitStlImport: importing anyway would make the button look broken.
         if (renderProgressFrame(-1.0f, message.c_str())) return;
+        // Speed log: the import span starts once the work is really queued.
+        m_perfLog.begin(materializr::PerfSpan::Import, m_perfLoopStart, platformTicksNs());
         // loadProjectAt's identical pool-prewarm block is safe scanning EVERY
         // body because a fresh load is guaranteed bare (ProjectIO never
         // persists a triangulation). This caller runs against a live,
@@ -1618,6 +1627,7 @@ void Application::queueHeavyImport(std::string message, std::function<bool()> im
             return ids;
         };
         if (!importOk && newIdsNow().empty()) {
+            m_perfLog.end(materializr::PerfResult::Failed, platformTicksNs());
             showToast(materializr::tr("Import failed."), 6.0);
             return;
         }
@@ -1647,6 +1657,7 @@ void Application::queueHeavyImport(std::string message, std::function<bool()> im
             // cancel - previously Cancel here did nothing observable.
             for (int id : newIdsNow()) m_document->removeBody(id);
             m_meshesDirty = false;
+            m_perfLog.end(materializr::PerfResult::Cancelled, platformTicksNs());
             showToast(materializr::tr("Import cancelled."), 4.0);
             return;
         }
@@ -1657,6 +1668,9 @@ void Application::queueHeavyImport(std::string message, std::function<bool()> im
         rebuildMeshes();
         m_meshesDirty = false;
         frameImportedBodies(newIdsNow());
+        // A partial failure lands here too: importOk decides the result.
+        m_perfLog.end(importOk ? materializr::PerfResult::Ok : materializr::PerfResult::Failed,
+                      platformTicksNs());
     });
 }
 
