@@ -51,6 +51,10 @@ void SketchTool::setMode(SketchToolMode mode) {
         m_offsetOnly.clear();
     }
     const bool enteringOffset = mode == SketchToolMode::Offset && m_mode != SketchToolMode::Offset;
+    // Text, SVG and Airfoil share the placement preview: what one tool put there
+    // must not follow the cursor in the next (#268). Picking Text again keeps it:
+    // the open panel only measures when the text changes.
+    if (mode != m_mode) clearTextPreviewBox();
     m_mode = mode;
     m_refHover.clear();
     // Leaving select/move: drop element highlights so they don't linger as

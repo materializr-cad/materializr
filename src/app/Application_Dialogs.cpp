@@ -5472,13 +5472,14 @@ void Application::renderTextToolPanel() {
         ImGui::TextDisabled(materializr::tr("%d deg"), m_sketchTool->getTextAngle());
 
         // Keep the placement-preview extents current. Re-measured only when
-        // string / font / height actually change (font load isn't free).
+        // string / font / height actually change (font load isn't free), or when
+        // the panel opens: changing tools drops the preview.
         {
             static std::string lastKey;
             std::string key = m_sketchTool->getTextString() + "|" +
                               m_sketchTool->getTextFontPath() + "|" +
                               std::to_string(m_sketchTool->getTextHeight());
-            if (key != lastKey) {
+            if (key != lastKey || ImGui::IsWindowAppearing()) {
                 glm::vec2 mn, mx;
                 if (TextSketch::measure(m_sketchTool->getTextString(),
                                         m_sketchTool->getTextFontPath(),
