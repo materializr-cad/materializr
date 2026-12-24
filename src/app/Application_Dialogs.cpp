@@ -5839,11 +5839,30 @@ void Application::renderPolygonToolPanel() {
         // Ready to type as soon as the tool is picked (#237). Not on touch: focusing a field
         // there raises the on-screen keyboard over the drawing.
         if (ImGui::IsWindowAppearing() && !materializr::touchMode()) ImGui::SetKeyboardFocusHere();
-        ImGui::SetNextItemWidth(materializr::uiSz(120, 0).x);
-        if (ImGui::InputInt(materializr::tr("Sides"), &sides)) m_sketchTool->setPolygonSides(sides);
+        // Tab goes field to field: sides, size, angle (#237). InputInt's own -/+
+        // are Tab stops that cannot be turned off without the field, so they are
+        // drawn here instead, in the same place.
+        {
+            const float side = ImGui::GetFrameHeight();
+            const float sp = ImGui::GetStyle().ItemInnerSpacing.x;
+            ImGui::SetNextItemWidth(std::max(1.0f, materializr::uiSz(120, 0).x - 2.0f * (side + sp)));
+            bool changed = ImGui::InputInt("##polySides", &sides, 0, 0);
+            ImGui::PushItemFlag(ImGuiItemFlags_NoTabStop, true);
+            ImGui::PushItemFlag(ImGuiItemFlags_ButtonRepeat, true);
+            ImGui::SameLine(0.0f, sp);
+            if (ImGui::Button("-##polySides", ImVec2(side, side))) { --sides; changed = true; }
+            ImGui::SameLine(0.0f, sp);
+            if (ImGui::Button("+##polySides", ImVec2(side, side))) { ++sides; changed = true; }
+            ImGui::PopItemFlag();
+            ImGui::PopItemFlag();
+            ImGui::SameLine(0.0f, sp);
+            ImGui::TextUnformatted(materializr::tr("Sides"));
+            if (changed) m_sketchTool->setPolygonSides(sides);
+        }
 
         // "##" ids: the size field below carries the same words as its label.
         int dm = spec.diameter ? 1 : 0;
+        ImGui::PushItemFlag(ImGuiItemFlags_NoTabStop, true);
         if (ImGui::RadioButton((std::string(materializr::tr("Radius")) + "##polyMode").c_str(), &dm, 0)) {}
         ImGui::SameLine();
         if (ImGui::RadioButton((std::string(materializr::tr("Diameter")) + "##polyMode").c_str(), &dm, 1)) {}
@@ -5852,6 +5871,7 @@ void Application::renderPolygonToolPanel() {
         if (ImGui::RadioButton(materializr::tr("Circumscribed"), &ins, 0)) {}
         ImGui::SameLine();
         if (ImGui::RadioButton(materializr::tr("Inscribed"), &ins, 1)) {}
+        ImGui::PopItemFlag();
         spec.inscribed = ins == 1;
         ImGui::TextDisabled("%s", spec.inscribed
             ? materializr::tr("Inscribed: the circle touching the sides (across flats).")
@@ -5890,6 +5910,7 @@ void Application::renderPolygonToolPanel() {
         {
             static const double steps[] = {-90, -45, -15, 0, 15, 45, 90};
             ImGui::PushID("polyAngStep");
+            ImGui::PushItemFlag(ImGuiItemFlags_NoTabStop, true);
             for (size_t i = 0; i < sizeof(steps) / sizeof(steps[0]); ++i) {
                 if (i) ImGui::SameLine();
                 char b[16];
@@ -5902,6 +5923,7 @@ void Application::renderPolygonToolPanel() {
                 }
                 ImGui::PopID();
             }
+            ImGui::PopItemFlag();
             ImGui::PopID();
         }
         if (angEdited) {
@@ -6027,6 +6049,7 @@ void Application::renderShapeToolPanel() {
             edited = ImGui::InputDouble(label, &a, 0.0, 0.0, "%.2f");
             static const double steps[] = { -90, -45, -15, 0, 15, 45, 90 };
             bool cleared = false;
+            ImGui::PushItemFlag(ImGuiItemFlags_NoTabStop, true);   // Tab: field to field (#237)
             for (size_t i = 0; i < sizeof(steps) / sizeof(steps[0]); ++i) {
                 if (i) ImGui::SameLine();
                 char b[16];
@@ -6040,6 +6063,7 @@ void Application::renderShapeToolPanel() {
                 }
                 ImGui::PopID();
             }
+            ImGui::PopItemFlag();
             ImGui::PopID();
             if (edited) {
                 if (cleared) { has = false; }
@@ -6077,9 +6101,11 @@ void Application::renderShapeToolPanel() {
             case SketchToolMode::Circle: {
                 int dm = m_sketchTool->circleDiameter() ? 1 : 0;
                 const int was = dm;
+                ImGui::PushItemFlag(ImGuiItemFlags_NoTabStop, true);
                 if (ImGui::RadioButton((std::string(tr("Radius")) + "##circMode").c_str(), &dm, 0)) {}
                 ImGui::SameLine();
                 if (ImGui::RadioButton((std::string(tr("Diameter")) + "##circMode").c_str(), &dm, 1)) {}
+                ImGui::PopItemFlag();
                 if (dm != was) {
                     // Keep the same circle: the typed number changes meaning.
                     if (spec.hasLen) spec.len *= (dm == 1) ? 2.0 : 0.5;
@@ -6103,9 +6129,11 @@ void Application::renderShapeToolPanel() {
                 ImGui::Separator();
                 int rm = m_sketchTool->getArcDimMode() == SketchTool::ArcDimMode::Radius ? 1 : 0;
                 const int was = rm;
+                ImGui::PushItemFlag(ImGuiItemFlags_NoTabStop, true);
                 if (ImGui::RadioButton((std::string(tr("Degrees")) + "##arcMode").c_str(), &rm, 0)) {}
                 ImGui::SameLine();
                 if (ImGui::RadioButton((std::string(tr("Radius")) + "##arcMode").c_str(), &rm, 1)) {}
+                ImGui::PopItemFlag();
                 if (rm != was) {
                     // Degrees and millimetres do not convert: start over.
                     spec.hasApex = false;

@@ -86,6 +86,19 @@ const char* stepIcon(const std::string& t) {
     return MZ_ICON_EDIT;
 }
 
+// Cut `text` to `maxW` pixels, ending in "...". Never splits a UTF-8 character.
+std::string fitText(const std::string& text, float maxW) {
+    if (ImGui::CalcTextSize(text.c_str()).x <= maxW) return text;
+    std::string cut = text;
+    while (!cut.empty()) {
+        while (!cut.empty() && (static_cast<unsigned char>(cut.back()) & 0xC0) == 0x80)
+            cut.pop_back();
+        if (!cut.empty()) cut.pop_back();
+        if (ImGui::CalcTextSize((cut + "...").c_str()).x <= maxW) break;
+    }
+    return cut + "...";
+}
+
 } // namespace
 
 void Application::renderImTouchLayout() {
@@ -106,11 +119,83 @@ void Application::renderImTouchLayout() {
     const ImVec2 ws = vp->WorkSize;
     const float m = 12.0f * s; // float margin from the work-rect edges
 
-    // Reserve the strip the top-left chips and top-right cluster occupy, so the
-    // overlays drawn INSIDE the viewport window (the op banner, the toast) start
-    // below them instead of underneath. Both clusters are one 44*s box tall and
-    // sit at wp.y + m. See viewportTopChromeBottom.
-    materializr::viewportTopChromeBottom() = wp.y + m + 44.0f * s;
+    // ── Where the top chrome goes. One row when it fits: chip on the left, all
+    //    the buttons on the right, fps between them. A phone held upright is too
+    //    narrow for that (#267), so there the drawing aids (Multi, inference,
+    //    snap, Items) drop to a second row and only undo / redo / keyboard stay
+    //    beside the project name.
+    //
+    //    Decided from the WIDEST each button gets, not from what it shows right
+    //    now, so the rows don't jump when the snap step or the selection changes.
+    const float bh = 44.0f * s;
+    const float gap = 8.0f * s;
+    const ImVec2 hostPad = ImGui::GetStyle().WindowPadding;
+    char snapLbl[16];
+    // Display unit, like the presets that set it and like the desktop badge. Raw
+    // mm here read "10" after picking the "1" preset under cm.
+    std::snprintf(snapLbl, sizeof(snapLbl), "%.3g",
+                  materializr::toDisplay(m_effectiveGridStepMm));
+    const bool showInference =
+        m_inSketchMode && m_showInferenceToolbarToggle && m_sketchTool;
+    const float histW = bh * 2.0f + gap +
+                        (materializr::touchMode() ? bh + gap : 0.0f);
+    auto aidsWidth = [&](const char* multiLabel) {
+        float w = touchui::pillButtonWidth(MZ_ICON_SELECT, multiLabel) + gap +
+                  std::max(touchui::pillButtonWidth(MZ_ICON_GUIDES, snapLbl),
+                           touchui::pillButtonWidth(MZ_ICON_GUIDES, "0.005")) + gap +
+                  touchui::pillButtonWidth(MZ_ICON_ITEMS, nullptr);
+        if (showInference)
+            w += touchui::twoRowButtonWidth(materializr::tr("Inference"), "Reduced") + gap;
+        return w;
+    };
+    const char* multiLabel = materializr::tr("Multi");
+    float aidsW = aidsWidth(multiLabel);
+
+    const std::string projName = projectDisplayName();
+    const float chipPadX = 14.0f * s;
+    const char* chev = "  " ICON_IC_NAV_ARROW_DOWN;
+    const float chipFixedW = chipPadX * 2.0f + ImGui::CalcTextSize(chev).x;
+    // What the project name is guaranteed before the buttons move down for it.
+    const float chipMinW =
+        chipFixedW + std::min(ImGui::CalcTextSize(projName.c_str()).x, 90.0f * s);
+
+    const float edge = m + hostPad.x;   // work-rect edge to the first / last box
+    const bool twoRows =
+        edge * 2.0f + bh + gap + chipMinW + gap + aidsW + gap + histW > ws.x;
+    // The two-row windows carry no padding: they sit close enough together that
+    // one's invisible margin would swallow taps meant for the other's buttons.
+    const float side = twoRows ? m : edge;
+    if (twoRows && aidsW > ws.x - side * 2.0f) {
+        multiLabel = nullptr;           // icon only, e.g. a long translation
+        aidsW = aidsWidth(multiLabel);
+    }
+
+    // The fps chip takes whatever gap is left, or a line of its own below.
+    char fpsWidest[32];
+    std::snprintf(fpsWidest, sizeof(fpsWidest), materializr::tr("%.0f fps"), 888.0f);
+    const ImVec2 fpsPad(9.0f * s, 4.0f * s);
+    const float fpsW = ImGui::CalcTextSize(fpsWidest).x * 0.82f + fpsPad.x * 2.0f;
+    const float fpsH = ImGui::GetFontSize() * 0.82f + fpsPad.y * 2.0f;
+    const float chipX = wp.x + side + bh + gap;          // left end of the name box
+    const float rightX = wp.x + ws.x - side -
+                         (twoRows ? histW : aidsW + gap + histW);
+    const bool fpsFits = twoRows
+        ? ws.x - side * 2.0f - aidsW >= fpsW + gap
+        : rightX - chipX >= chipMinW + gap * 2.0f + fpsW;
+    const bool fpsOwnLine = m_showFps && !fpsFits;
+    const float chipMaxW = rightX - gap - chipX -
+                           (m_showFps && !twoRows && fpsFits ? fpsW + gap : 0.0f);
+    float chipRight = chipX;             // set once the name box is drawn
+
+    // Extra height over the one-row chrome. The ViewCube, the model tree and the
+    // tool dock all move by it.
+    m_imTouchTopExtra = (twoRows ? bh + gap : 0.0f) + (fpsOwnLine ? fpsH + gap : 0.0f);
+    const float row2Y = wp.y + m + bh + gap;
+
+    // Reserve the strip the top chrome occupies, so the overlays drawn INSIDE the
+    // viewport window (the op banner, the toast) start below it instead of
+    // underneath. See viewportTopChromeBottom.
+    materializr::viewportTopChromeBottom() = wp.y + m + 44.0f * s + m_imTouchTopExtra;
 
     // Viewport underneath everything.
     m_touchVpX = wp.x;
@@ -139,10 +224,15 @@ void Application::renderImTouchLayout() {
     // ── Top-left: [Logo = menu] [Project name] - INDIVIDUAL boxes of
     //    equal height (matching the top-right cluster's button boxes), on a
     //    fully transparent host window so each box carries its own fill.
+    auto beginChrome = [&](const char* id) {
+        if (twoRows) ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
+        ImGui::SetNextWindowBgAlpha(0.0f);
+        const bool open = ImGui::Begin(id, nullptr, kFloat);
+        if (twoRows) ImGui::PopStyleVar();   // popups opened inside keep theirs
+        return open;
+    };
     ImGui::SetNextWindowPos(ImVec2(wp.x + m, wp.y + m));
-    ImGui::SetNextWindowBgAlpha(0.0f);
-    if (ImGui::Begin("##LiteChip", nullptr, kFloat)) {
-        const float bh = 44.0f * s;
+    if (beginChrome("##LiteChip")) {
         ImDrawList* dl = ImGui::GetWindowDrawList();
 
         // Logo box: the emblem is the menu button.
@@ -154,7 +244,7 @@ void Application::renderImTouchLayout() {
 
         // Project-name box (name + selection summary, e.g. "mug.mzr · Face (1)").
         {
-            std::string pn = projectDisplayName();
+            std::string pn = projName;
             std::string sel;
             if (m_selection && m_selection->hasSelection()) {
                 const SelectionType t = m_selection->primaryType();
@@ -174,15 +264,29 @@ void Application::renderImTouchLayout() {
             // a chevron and the chip becomes the button that opens the tabs
             // sheet - no extra chrome when only one project is open (the chip
             // still opens the sheet then too, for "+ New Project").
-            std::string chev = "  " ICON_IC_NAV_ARROW_DOWN;
-            if (sessionDirty(m_activeSession)) pn += " \xe2\x80\xa2";
-            const float padX = 14.0f * s;
+            const std::string dirty =
+                sessionDirty(m_activeSession) ? " \xe2\x80\xa2" : "";
+            // Too long for the space: the name gives way first, then the summary.
+            {
+                const float room = chipMaxW - chipFixedW -
+                                   ImGui::CalcTextSize(dirty.c_str()).x;
+                const float selW = sel.empty() ? 0.0f : ImGui::CalcTextSize(sel.c_str()).x;
+                pn = fitText(pn, std::max(room - selW, 48.0f * s));
+                if (!sel.empty()) {
+                    const float left = room - ImGui::CalcTextSize(pn.c_str()).x;
+                    if (left < 32.0f * s) sel.clear();
+                    else                  sel = fitText(sel, left);
+                }
+            }
+            pn += dirty;
+            const float padX = chipPadX;
             const ImVec2 tn = ImGui::CalcTextSize(pn.c_str());
             const ImVec2 tsl = sel.empty() ? ImVec2(0.0f, 0.0f)
                                            : ImGui::CalcTextSize(sel.c_str());
-            const ImVec2 tc = ImGui::CalcTextSize(chev.c_str());
+            const ImVec2 tc = ImGui::CalcTextSize(chev);
             const float bw = padX * 2.0f + tn.x + tsl.x + tc.x;
             const ImVec2 p = ImGui::GetCursorScreenPos();
+            chipRight = p.x + bw;
             dl->AddRectFilled(p, ImVec2(p.x + bw, p.y + bh),
                               ImGui::GetColorU32(touchui::rowBg()),
                               touchui::radius(10.0f * s));
@@ -193,7 +297,7 @@ void Application::renderImTouchLayout() {
                             ImGui::GetColorU32(touchui::textDim()), sel.c_str());
             dl->AddText(ImVec2(p.x + padX + tn.x + tsl.x,
                                p.y + (bh - tc.y) * 0.5f),
-                        ImGui::GetColorU32(touchui::textDim()), chev.c_str());
+                        ImGui::GetColorU32(touchui::textDim()), chev);
             if (ImGui::InvisibleButton("##projTabsChip", ImVec2(bw, bh)))
                 ImGui::OpenPopup("##TouchTabs");
             renderTouchTabsSheet();
@@ -201,12 +305,9 @@ void Application::renderImTouchLayout() {
     }
     ImGui::End();
 
-    // ── Undo / keyboard / menu (top-right) ──────────────────────────────────
-    ImGui::SetNextWindowPos(ImVec2(wp.x + ws.x - m, wp.y + m),
-                            ImGuiCond_Always, ImVec2(1.0f, 0.0f));
-    ImGui::SetNextWindowBgAlpha(0.0f);
-    if (ImGui::Begin("##LiteTopRight", nullptr, kFloat)) {
-        const float bh = 44.0f * s;
+    // ── Drawing aids, then undo / redo / keyboard (top-right). One window, or
+    //    two on a narrow screen with the aids on the second row.
+    auto drawAids = [&] {
         // Multi-Select (moved off the bottom-left viewport bar): 3D selection and
         // sketch Select/move mode only.
         // Reference too: Ctrl+click copies a whole connected contour there, and touch
@@ -215,7 +316,7 @@ void Application::renderImTouchLayout() {
             (m_sketchTool && (m_sketchTool->getMode() == SketchToolMode::Select ||
                               m_sketchTool->getMode() == SketchToolMode::Reference));
         if (showMulti) {
-            if (touchui::pillButton("multi", MZ_ICON_SELECT, materializr::tr("Multi"),
+            if (touchui::pillButton("multi", MZ_ICON_SELECT, multiLabel,
                                     m_multiSelectToggle))
                 m_multiSelectToggle = !m_multiSelectToggle;
             const bool refMode = m_inSketchMode && m_sketchTool &&
@@ -234,7 +335,7 @@ void Application::renderImTouchLayout() {
         // is where it belongs - the two are the same kind of drawing aid, and
         // this cluster never scrolls. Honours the same "show the toggle"
         // setting the other layouts gate on.
-        if (m_inSketchMode && m_showInferenceToolbarToggle && m_sketchTool) {
+        if (showInference) {
             const char* infLbl = "Full";
             switch (m_sketchTool->getInferenceLevel()) {
                 case SketchTool::InferenceLevel::Full:    infLbl = "Full";    break;
@@ -251,11 +352,6 @@ void Application::renderImTouchLayout() {
         // skips itself in this layout). Label shows the current step; accent
         // fill while snap is on; tap opens the shared settings popup.
         {
-            char snapLbl[16];
-            // Display unit, like the presets that set it and like the desktop
-            // badge. Raw mm here read "10" after picking the "1" preset under cm.
-            std::snprintf(snapLbl, sizeof(snapLbl), "%.3g",
-                          materializr::toDisplay(m_effectiveGridStepMm));
             if (touchui::pillButton("snap", MZ_ICON_GUIDES, snapLbl,
                                     m_snapToGrid))
                 ImGui::OpenPopup("SnapSettings");
@@ -274,7 +370,8 @@ void Application::renderImTouchLayout() {
         tip(materializr::tr(m_imTouchTree
                 ? "Hide the model tree"
                 : "Show the model tree (bodies, sketches, construction)"));
-        ImGui::SameLine(0.0f, 8.0f * s);
+    };
+    auto drawHistoryButtons = [&] {
         const bool histLocked = anyInteractivePreviewActive();
         ImGui::BeginDisabled(histLocked || !touchCanUndo());
         if (touchui::iconButton("undo", MZ_ICON_UNDO, bh)) touchUndo();
@@ -293,8 +390,23 @@ void Application::renderImTouchLayout() {
         }
         // (History has its own bottom toggle; the ⋯ menu lives on the
         // top-left chip.)
+    };
+    ImGui::SetNextWindowPos(ImVec2(wp.x + ws.x - m, wp.y + m),
+                            ImGuiCond_Always, ImVec2(1.0f, 0.0f));
+    if (beginChrome("##LiteTopRight")) {
+        if (!twoRows) {
+            drawAids();
+            ImGui::SameLine(0.0f, gap);
+        }
+        drawHistoryButtons();
     }
     ImGui::End();
+    if (twoRows) {
+        ImGui::SetNextWindowPos(ImVec2(wp.x + ws.x - m, row2Y),
+                                ImGuiCond_Always, ImVec2(1.0f, 0.0f));
+        if (beginChrome("##LiteTopRow2")) drawAids();
+        ImGui::End();
+    }
 
     // (The Items toggle now lives in the top cluster; railBtnW is still the
     // History toggle's size at the bottom.)
@@ -313,7 +425,7 @@ void Application::renderImTouchLayout() {
         // grow to nearly the full height, so a long body list (a 20-copy
         // pattern) slid over the cluster, the cube and the FAB. It now stops at
         // that band and scrolls inside it.
-        const float treeTop    = 240.0f * s;   // clears the cube AND its lower roll arrow (measured on the TB330FU)
+        const float treeTop    = 240.0f * s + m_imTouchTopExtra;   // clears the cube AND its lower roll arrow (measured on the TB330FU)
         const float treeBottom = 104.0f * s;
         const float treeMaxH   = std::max(ws.y - treeTop - treeBottom, 120.0f * s);
         ImGui::SetNextWindowPos(
@@ -818,7 +930,7 @@ void Application::renderImTouchLayout() {
     // middle. Reserve the top-left (menu chip) and bottom-left (History
     // button) zones so a tall catalogue can't expand over them - cap the max
     // height to twice the smaller half-gap. Beyond that it scrolls.
-    const float leftReserve = 96.0f * s; // History / chip button + margin
+    const float leftReserve = 96.0f * s + m_imTouchTopExtra; // History / chip button + margin
     const float dockMaxH = std::max(120.0f * s,
                                     ws.y - 2.0f * m - 2.0f * leftReserve);
     ImGui::SetNextWindowSizeConstraints(ImVec2(0, 0),
@@ -1341,10 +1453,14 @@ void Application::renderImTouchLayout() {
             // to the full screen and would let the dialog run under them, so
             // it is pinned bottom-left over the strip and grows upward instead.
             const float maxPopupH = std::min(760.0f * s, ws.y - 2.0f * m);
-            ImGui::SetNextWindowPos(ImVec2(stripX, wp.y + ws.y - m), ImGuiCond_Always,
+            // Same for the width: narrower than a phone held upright, and moved
+            // left over the History button when it would run off the right edge.
+            const float popupW = std::min(420.0f * s, ws.x - 2.0f * m);
+            const float popupX = std::min(stripX, wp.x + ws.x - m - popupW);
+            ImGui::SetNextWindowPos(ImVec2(popupX, wp.y + ws.y - m), ImGuiCond_Always,
                                     ImVec2(0.0f, 1.0f));
-            ImGui::SetNextWindowSizeConstraints(ImVec2(420.0f * s, 0),
-                                                ImVec2(420.0f * s, maxPopupH));
+            ImGui::SetNextWindowSizeConstraints(ImVec2(popupW, 0),
+                                                ImVec2(popupW, maxPopupH));
             if (ImGui::BeginPopup("##LiteStepProps")) {
                 const Operation* op =
                     (m_imTouchHistoryEdit >= 0 && m_imTouchHistoryEdit < steps)
@@ -1499,11 +1615,24 @@ void Application::renderImTouchLayout() {
     // ── fps readout - a small solid chip at the top-centre. Hidden entirely
     //    via Settings → Appearance → "Show FPS counter".
     if (m_showFps) {
-        ImGui::SetNextWindowPos(ImVec2(wp.x + ws.x * 0.5f, wp.y + m),
-                                ImGuiCond_Always, ImVec2(0.5f, 0.0f));
+        // Top-centre, unless the name box or the buttons reach that far. Narrow
+        // screen: left end of the second row. No gap at all: a line of its own.
+        ImVec2 at(wp.x + ws.x * 0.5f, wp.y + m);
+        ImVec2 pivot(0.5f, 0.0f);
+        if (fpsOwnLine) {
+            at = ImVec2(wp.x + side, wp.y + m + (twoRows ? bh + gap : 0.0f) + bh + gap);
+            pivot = ImVec2(0.0f, 0.0f);
+        } else if (twoRows) {
+            at = ImVec2(wp.x + side, row2Y + bh * 0.5f);
+            pivot = ImVec2(0.0f, 0.5f);
+        } else {
+            at.x = std::min(std::max(at.x, chipRight + gap + fpsW * 0.5f),
+                            rightX - gap - fpsW * 0.5f);
+        }
+        ImGui::SetNextWindowPos(at, ImGuiCond_Always, pivot);
         ImGui::SetNextWindowBgAlpha(0.92f);
         ImGui::PushStyleColor(ImGuiCol_WindowBg, touchui::panelBg());
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(9.0f * s, 4.0f * s));
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, fpsPad);
         if (ImGui::Begin("##LiteFps", nullptr, kFloat)) {
             ImGui::SetWindowFontScale(0.82f);   // smaller than the shell text
             ImGui::TextColored(touchui::textDim(), materializr::tr("%.0f fps"),
