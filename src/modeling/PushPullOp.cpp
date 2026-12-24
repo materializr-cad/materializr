@@ -609,16 +609,18 @@ bool PushPullOp::execute(Document& doc) {
 
     // Cut or fuse ONE prism into its host body: the boolean, the graze-to-fill
     // fallback, UnifySameDomain and the lineage publish. Used per target, and
-    // as the fallback when the batched cut below is unusable.
+    // as the fallback when the batched cut below is unusable. Returns true when
+    // the prism was left out only because it does not join the body as it is now:
+    // once another prism has landed it may, so the caller can offer it again.
     auto applyAttached = [&](int sourceBodyId, const TopoDS_Shape& prism,
-                             Message_ProgressScope& tgtScope) {
+                             Message_ProgressScope& tgtScope) -> bool {
         // Save original (once per body)
         if (!savedBodies.count(sourceBodyId)) {
             try {
                 m_previousBodies.emplace_back(sourceBodyId,
                                               doc.getBody(sourceBodyId));
                 savedBodies.insert(sourceBodyId);
-            } catch (...) { return; }
+            } catch (...) { return false; }
         }
 
         TopoDS_Shape current = doc.getBody(sourceBodyId);
@@ -628,14 +630,14 @@ bool PushPullOp::execute(Document& doc) {
                 BRepAlgoAPI_Fuse fuse;
                 materializr::setBooleanShapes(fuse, current, prism);
                 fuse.Build(tgtScope.Next());
-                if (!fuse.IsDone()) return;
+                if (!fuse.IsDone()) return false;
                 result = fuse.Shape();
                 captureLedger(sourceBodyId, current, fuse);
             } else {
                 BRepAlgoAPI_Cut cut;
                 materializr::setBooleanShapes(cut, current, prism);
                 cut.Build(tgtScope.Next());
-                if (!cut.IsDone()) return;
+                if (!cut.IsDone()) return false;
                 result = cut.Shape();
                 captureLedger(sourceBodyId, current, cut);
                 // CUT vs ADD: when the inward sweep passes through space
@@ -661,13 +663,13 @@ bool PushPullOp::execute(Document& doc) {
                     BRepAlgoAPI_Fuse fill;
                     materializr::setBooleanShapes(fill, current, prism);
                     fill.Build(tgtScope.Next());
-                    if (!fill.IsDone()) return;
+                    if (!fill.IsDone()) return false;
                     TopoDS_Shape fused = fill.Shape();
                     int nSolids = 0;
                     for (TopExp_Explorer sx(fused, TopAbs_SOLID);
                          sx.More(); sx.Next()) ++nSolids;
-                    if (nSolids != 1 ||
-                        !BRepCheck_Analyzer(fused).IsValid()) return;
+                    if (nSolids != 1) return true;
+                    if (!BRepCheck_Analyzer(fused).IsValid()) return false;
                     result = fused;
                     captureLedger(sourceBodyId, current, fill);
                 }
@@ -676,7 +678,7 @@ bool PushPullOp::execute(Document& doc) {
                 std::fprintf(stderr, "Push/Pull declined for body %d: the "
                              "cut would remove the entire body\n",
                              sourceBodyId);
-                return;
+                return false;
             }
             TopoDS_Shape rawResult = result;
             Handle(BRepTools_History) unifyHist;
@@ -688,7 +690,8 @@ bool PushPullOp::execute(Document& doc) {
             publishLineage(doc, sourceBodyId, current, rawResult,
                            unifyHist, result);
             anyChange = true;
-        } catch (...) { return; }
+        } catch (...) { return false; }
+        return false;
     };
 
     // A cut with several attached targets is ONE boolean per body with every
@@ -956,13 +959,23 @@ bool PushPullOp::execute(Document& doc) {
         }
 
         // The batch was refused or invalid: do it the slow way, one target at a time.
-        for (const auto& pr : prisms) {
-            if (cancelled()) break;
-            Message_ProgressScope one(Message_ProgressRange(), nullptr, 3);
-            applyAttached(bid, pr, one);
-            if (m_cutIntersecting &&
-                cutVisibleBodies(pr, bid, Message_ProgressRange()) > 0)
-                anyChange = true;
+        // A prism that does not join the body yet goes round again after the others:
+        // a ring under a block's outline only meets the block along an edge until the
+        // middle has been filled in, and used to be dropped when it was picked first
+        // (#253). Stops when a whole round adds nothing.
+        std::vector<TopoDS_Shape> left = prisms;
+        for (bool firstRound = true; !left.empty() && !cancelled(); firstRound = false) {
+            std::vector<TopoDS_Shape> again;
+            for (const auto& pr : left) {
+                if (cancelled()) break;
+                Message_ProgressScope one(Message_ProgressRange(), nullptr, 3);
+                if (applyAttached(bid, pr, one)) again.push_back(pr);
+                if (firstRound && m_cutIntersecting &&
+                    cutVisibleBodies(pr, bid, Message_ProgressRange()) > 0)
+                    anyChange = true;
+            }
+            if (again.size() == left.size()) break;
+            left = std::move(again);
         }
     }
 
