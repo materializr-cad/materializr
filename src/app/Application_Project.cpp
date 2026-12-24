@@ -1598,7 +1598,7 @@ void Application::queueHeavyImport(std::string message, std::function<bool()> im
         // Honour Cancel on the initial indeterminate frame, same as
         // commitStlImport: importing anyway would make the button look broken.
         if (renderProgressFrame(-1.0f, message.c_str())) return;
-        // Speed log: the import span starts once the work is really queued.
+        // Speed log: only an import that was not cancelled at once counts.
         m_perfLog.begin(materializr::PerfSpan::Import, m_perfLoopStart, platformTicksNs());
         // loadProjectAt's identical pool-prewarm block is safe scanning EVERY
         // body because a fresh load is guaranteed bare (ProjectIO never

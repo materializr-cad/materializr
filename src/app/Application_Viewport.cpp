@@ -4107,8 +4107,8 @@ void Application::renderViewport() {
         // whether this press began on the canvas itself: a tap on a flyout or
         // window in front of it must not be picked up here once that closes,
         // which cleared the selection the tapped item was about to use (#223).
-        // Set outside the touch gate: the speed log's sketch test reads this
-        // flag in every layout, and every reader of it runs only in touch mode.
+        // Set outside the touch gate because the speed log reads it for the
+        // mouse too; the selection code reads it only in touch mode.
         if (ImGui::IsMouseClicked(ImGuiMouseButton_Left))
             m_touchPressOnCanvas = viewportHovered;
         if (materializr::touchMode()) {

@@ -3082,7 +3082,7 @@ std::string Application::perfLogPath() const {
     // tablet with no computer, and free of project data.
     std::string dir = SettingsIO::defaultPath();
     const size_t slash = dir.find_last_of("/\\");
-    if (slash != std::string::npos) dir.resize(slash + 1);
+    dir.resize(slash == std::string::npos ? 0 : slash + 1);
     return dir + "speed-log.txt";
 }
 
@@ -3102,15 +3102,18 @@ bool Application::startPerfLog() {
 #else
     dev.platform = "Unknown";
 #endif
-    // Empty when the driver gives nothing: the key is left out of the line
-    // rather than written as a misleading empty string.
+    // Both stay empty when the driver gives nothing.
     if (const char* r = reinterpret_cast<const char*>(glGetString(GL_RENDERER)))
         dev.renderer = r;
     if (const char* g = reinterpret_cast<const char*>(glGetString(GL_VERSION)))
         dev.gl = g;
     dev.refreshHz = static_cast<double>(m_window->displayRefreshHz());
-    const uint64_t now = platformTicksNs();
-    if (!m_perfLog.start(perfLogPath(), dev, now, materializr::processMemory)) {
+    // The folder is missing until the first settings save.
+    const std::string path = perfLogPath();
+    const std::filesystem::path dir = std::filesystem::path(path).parent_path();
+    std::error_code ec;
+    if (!dir.empty()) std::filesystem::create_directories(dir, ec);
+    if (!m_perfLog.start(path, dev, platformTicksNs(), materializr::processMemory)) {
         showToast(materializr::tr("Couldn't start the speed log."));
         return false;
     }
@@ -3153,8 +3156,8 @@ materializr::PerfState Application::perfState() const {
     if (m_history) {
         st.revision = m_history->revision();
         st.steps = m_history->stepCount();
-        const int cur = m_history->currentStep();
-        if (cur >= 0) st.step = m_history->getStep(cur)->typeId();
+        if (const auto* step = m_history->getStep(m_history->currentStep()))
+            st.step = step->typeId();
     }
     st.toolActive = anyInteractivePreviewActive() || m_revolveActive || m_gizmoDragging;
     st.pending = m_meshesDirty || !m_dirtyBodyIds.empty() || m_meshDispatch.anyPending() ||

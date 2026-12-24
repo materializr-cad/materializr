@@ -2093,8 +2093,9 @@ void Application::renderThreadPanel() {
                 op->setPrecomputedResult(result);
                 if (!m_history->pushOperation(std::move(op), *m_document)) {
                     std::fprintf(stderr, "[Thread] push failed unexpectedly\n");
-                    // Speed log: no result will land, so drop the open confirm.
-                    m_perfLog.editAbandoned();
+                    // Speed log: the push raised the revision before it failed,
+                    // so a plain abandon would show up as a fast edit.
+                    m_perfLog.interrupt(platformTicksNs());
                 }
             } else {
                 std::fprintf(stderr, "[Thread] failed - pitch/depth may be too "
@@ -6496,7 +6497,7 @@ void Application::commitStlImport() {
         // Honour Cancel: the reporter returns true when the user asked to
         // stop, and importing anyway made the button look broken.
         if (renderProgressFrame(-1.0f, "Importing STL\xE2\x80\xA6")) return;
-        // Speed log: the import span starts once the work is really queued.
+        // Speed log: only an import that was not cancelled at once counts.
         m_perfLog.begin(materializr::PerfSpan::Import, m_perfLoopStart, platformTicksNs());
         auto result = materializr::StlIO::import(path, *m_document, acc);
         if (result.success) {
