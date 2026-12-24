@@ -224,13 +224,15 @@ What the values mean:
   rate, so on many tablets it cannot go below about 16 ms.
 - `work_ms`: main-thread work before handing over to the display; `swap_ms`:
   the handover itself.
-- `probe_cpu_ms` and `probe_gpu_ms` come from occasional probe frames. If
-  `probe_gpu_ms` is clearly larger, the graphics chip is the limit; near zero
-  means the processor is.
+- `probe_cpu_ms` and `probe_gpu_ms` come from a few test frames that time the
+  processor and the graphics chip one after the other. The larger of the two is
+  the limit.
 - `p50` is a typical frame, `p95` the slow 5 percent, `max` the worst one.
 - An `open`, `import` or `edit` line gives the milliseconds a piece of work
   took (`ms`) and whether it finished (`result`). Only compare `edit` lines
-  with `"mixed": false`.
+  with `"mixed":false`. The others include time in which you were still working.
+- A `begin` line with no `open` or `import` line after it means that the app
+  stopped before the work was finished.
 
 Comparing two recordings:
 
