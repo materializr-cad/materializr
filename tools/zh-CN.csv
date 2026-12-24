@@ -1849,3 +1849,8 @@ follow a path, use Sweep.",它始终保持相对底面居中。若要让截面�
 1744,Remove from list,从列表中移除
 1745,Delete project...,删除项目…
 1746,Drag the ring to rotate the mirror line,拖动圆环以旋转镜像线
+1747,Speed log,速度日志
+1748,Record a speed log,记录速度日志
+1749,Export speed log...,导出速度日志…
+1750,Couldn't start the speed log.,无法启动速度日志。
+1751,"Records how fast the 3D view is drawn, how long opening, importing and editing take, and memory use. Also records app and device details and the number and type of steps. No file names or geometry. The log stays on this device until you export it. Turning this on again replaces the old log.",记录视口的绘制速度，打开、导入和编辑所用的时间，以及内存使用量。还会记录应用和设备信息，以及步骤的数量和类型。不包含文件名或几何数据。日志保存在此设备上，直到你将其导出。再次开启会替换旧日志。
