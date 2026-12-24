@@ -2,6 +2,7 @@
 #include <imgui.h>
 #include <imgui_internal.h>   // GImGui->MovingWindow: "the user is dragging THIS window"
 #include <algorithm>
+#include <cfloat>
 #include <cmath>
 #include <cstring>
 #include <map>
@@ -10,6 +11,7 @@
 #include "ui/OpDialogGrip.h"
 #include "ui/ToolDialogSpot.h"
 #include "ui/UiTheme.h"
+#include "touch_mode.h"
 #include "ui_scale.h"
 #include "i18n.h"
 
@@ -75,6 +77,47 @@ inline ImVec2 toolDialogCorner(float s, ImGuiID selfId = 0) {
     rx = std::min(std::max(rx, h.x + 160.0f * s), h.x + h.w);
     ty = std::min(std::max(ty, h.y), h.y + std::max(0.0f, h.h - 80.0f * s));
     return ImVec2(rx, ty);
+}
+
+// The left and right edge a dialog of this width is kept between: the view, or the whole screen when
+// it is wider than the view. The side panels of the Modern layout leave a phone held upright a strip
+// of a view, and a dialog lined up on that strip ran off the right edge of the screen.
+inline ImVec2 toolDialogSpanX(float width) {
+    const ToolDialogHost& h = toolDialogHost();
+    if (width <= h.w) return ImVec2(h.x, h.x + h.w);
+    const ImGuiViewport* vp = ImGui::GetMainViewport();
+    return ImVec2(std::min(h.x, vp->WorkPos.x), std::max(h.x + h.w, vp->WorkPos.x + vp->WorkSize.x));
+}
+
+// Before Begin(): never taller than the view it is kept inside; what does not fit scrolls. A
+// dialog is held on screen (toolDialogRemember), so on a small tablet the last rows of a tall one -
+// Create and Cancel of the primitives - were past the bottom edge with no way to get at them. A size
+// limit the caller has already set stays, apart from the height.
+inline void toolDialogCapHeight() {
+    const ToolDialogHost& h = toolDialogHost();
+    if (h.h <= 0.0f) return;
+    float room = h.h;
+    if (h.chromeBottom > h.y) room -= h.chromeBottom - h.y;   // im-touch: below the floating buttons
+    const ImGuiNextWindowData& next = ImGui::GetCurrentContext()->NextWindowData;
+    ImVec2 lo(0.0f, 0.0f), hi(FLT_MAX, FLT_MAX);
+    if (next.HasFlags & ImGuiNextWindowDataFlags_HasSizeConstraint) {
+        lo = next.SizeConstraintRect.Min;
+        hi = next.SizeConstraintRect.Max;
+    }
+    hi.y = std::max(lo.y, std::min(hi.y, room));
+    ImGui::SetNextWindowSizeConstraints(lo, hi);
+}
+
+// Touch, and the dialog has more than fits: a finger on its empty space scrolls it, as it does on
+// its fields. ImGui moves a window without a title bar from anywhere in it, so such a swipe moved
+// the dialog instead. The grip at the top still moves it.
+inline bool toolDialogDragScrolls(const char* name, float s) {
+    if (!touchMode()) return false;
+    const ImGuiContext& g = *ImGui::GetCurrentContext();
+    const ImGuiWindow* win = ImGui::FindWindowByName(name);
+    if (!win || win->ScrollMax.y <= 0.0f || g.MovingWindow == win) return false;
+    const float gripBottom = win->Pos.y - win->Scroll.y + win->WindowPadding.y + 22.0f * s;
+    return g.IO.MousePos.y > gripBottom;
 }
 
 // Before Begin(): a dialog that is just appearing goes to the shared spot. It is
@@ -206,6 +249,7 @@ inline bool toolDialogBegin(const char* name, bool* open, ImGuiWindowFlags flags
             }
         }
     }
+    toolDialogCapHeight();
     const bool hidden = name[0] == '#' && name[1] == '#';
     if (!toolDialogHost().grip) {
         // The title bar is the one place a dialog's name is shown in Classic, so it is
@@ -220,8 +264,9 @@ inline bool toolDialogBegin(const char* name, bool* open, ImGuiWindowFlags flags
         flags = (flags & ~ImGuiWindowFlags_NoTitleBar) | ImGuiWindowFlags_NoCollapse;
         return ImGui::Begin(id.c_str(), open, flags);
     }
-    if (!ImGui::Begin(name, nullptr, flags | ImGuiWindowFlags_NoTitleBar)) return false;
     const float s = uiScale();
+    if (toolDialogDragScrolls(name, s)) flags |= ImGuiWindowFlags_NoMove;
+    if (!ImGui::Begin(name, nullptr, flags | ImGuiWindowFlags_NoTitleBar)) return false;
     opDialogDragGrip(s);
     if (!hidden) {
         std::string title(tr(name));
@@ -258,6 +303,26 @@ inline void toolDialogMove(ImGuiWindow* win, ImVec2 to) {
     win->ParentWorkRect.Translate(by);
 }
 
+// Begin() for an ordinary window that opens at a size of its own (Settings, the user guide): no
+// bigger than the screen and all of it on the screen when it opens and when the screen is turned.
+// On a phone held upright they opened with the right half cut off. Free to be moved after that.
+inline bool beginOnScreen(const char* name, bool* open, ImGuiWindowFlags flags = 0) {
+    const ImGuiViewport* vp = ImGui::GetMainViewport();
+    ImGui::SetNextWindowSizeConstraints(ImVec2(0.0f, 0.0f), vp->WorkSize);
+    const bool shown = ImGui::Begin(name, open, flags);
+    ImGuiStorage* st = ImGui::GetStateStorage();
+    const ImGuiID key = ImGui::GetID("##screenWidth");
+    if (ImGui::IsWindowAppearing() || st->GetFloat(key, vp->WorkSize.x) != vp->WorkSize.x) {
+        const ImVec2 p = ImGui::GetWindowPos(), size = ImGui::GetWindowSize();
+        const ImVec2 lo = vp->WorkPos, hi(lo.x + vp->WorkSize.x, lo.y + vp->WorkSize.y);
+        const ImVec2 in(std::max(lo.x, std::min(p.x, hi.x - size.x)),
+                        std::max(lo.y, std::min(p.y, hi.y - size.y)));
+        if (in.x != p.x || in.y != p.y) toolDialogMove(ImGui::GetCurrentWindow(), in);
+    }
+    st->SetFloat(key, vp->WorkSize.x);
+    return shown;
+}
+
 // After Begin(): (1) on its first frames a dialog is lined up on the shared spot by its
 // real right edge - an auto-sizing window has no size yet when it is first placed, so
 // the placement made before Begin() can only be approximate; (2) when the user is
@@ -277,7 +342,8 @@ inline void toolDialogRemember(float s, bool align = true) {
     const int age = ImGui::IsWindowAppearing() ? 0 : st->GetInt(key, 99);
     if (align && age < 3 && !moving) {
         const ImVec2 c = toolDialogCorner(s, win->ID);
-        toolDialogMove(win, ImVec2(std::max(c.x - sz.x, h.x), c.y));
+        const ImVec2 span = toolDialogSpanX(sz.x);
+        toolDialogMove(win, ImVec2(std::max(span.x, std::min(std::max(c.x - sz.x, h.x), span.y - sz.x)), c.y));
         st->SetInt(key, age + 1);
         // The app draws on demand: ask for frames until the dialog has settled, or the
         // last one drawn is the half-moved one (its first row clipped).
@@ -290,7 +356,8 @@ inline void toolDialogRemember(float s, bool align = true) {
     // buttons past the edge where they could not be reached. A drag is left alone until released.
     if (!moving && !ImGui::IsWindowAppearing()) {
         const ImVec2 p = ImGui::GetWindowPos(), size = ImGui::GetWindowSize();
-        const ImVec2 in(std::max(h.x, std::min(p.x, h.x + h.w - size.x)),
+        const ImVec2 span = toolDialogSpanX(size.x);
+        const ImVec2 in(std::max(span.x, std::min(p.x, span.y - size.x)),
                         std::max(h.y, std::min(p.y, h.y + h.h - size.y)));
         if (std::fabs(in.x - p.x) > 0.5f || std::fabs(in.y - p.y) > 0.5f) {
             toolDialogMove(win, in);

@@ -1,6 +1,7 @@
 #include "UiTheme.h"
 #include "ui_scale.h"
 #include "ShortcutsPanel.h"
+#include "ToolDialog.h"   // beginOnScreen
 #include <imgui.h>
 #include <string>
 #include <vector>
@@ -78,7 +79,7 @@ void ShortcutsPanel::render() {
     if (!m_visible) return;
 
     ImGui::SetNextWindowSize(uiSz(580, 640), ImGuiCond_FirstUseEver);
-    if (!ImGui::Begin(tr("Keyboard Shortcuts###KeyboardShortcuts"), &m_visible)) {
+    if (!beginOnScreen(tr("Keyboard Shortcuts###KeyboardShortcuts"), &m_visible)) {
         ImGui::End();
         return;
     }
