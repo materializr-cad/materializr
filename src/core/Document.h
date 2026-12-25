@@ -204,6 +204,15 @@ public:
     int mintFaceId() { return m_nextFaceId++; }
     int faceIdCounter() const { return m_nextFaceId; }
     void setFaceIdCounter(int n) { if (n > m_nextFaceId) m_nextFaceId = n; }
+
+    // The id the next new body gets (persisted). A step can still use the id of a
+    // body that is gone: the tool of a boolean comes back under its old id when
+    // the boolean is undone. So this only goes up. The number comes from a file:
+    // one that would leave no room for new ids is ignored.
+    int bodyIdCounter() const { return m_nextBodyId; }
+    void setBodyIdCounter(int n) {
+        if (n > m_nextBodyId && n < std::numeric_limits<int>::max() / 2) m_nextBodyId = n;
+    }
     // Add a body with an explicit id, or update the body that already has that
     // id. Keeps ids stable across save/load and history replay; bumps the id
     // counter so later auto-assigned ids don't collide.

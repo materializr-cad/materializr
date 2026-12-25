@@ -644,6 +644,11 @@ add_executable(test_reload_edit test_reload_edit.cpp)
 target_link_libraries(test_reload_edit PRIVATE materializr_core gtest gtest_main)
 add_test(NAME test_reload_edit COMMAND test_reload_edit)
 
+# test_body_ids_after_reopen - a new body does not get an id the history still uses
+add_executable(test_body_ids_after_reopen test_body_ids_after_reopen.cpp)
+target_link_libraries(test_body_ids_after_reopen PRIVATE materializr_core gtest gtest_main)
+add_test(NAME test_body_ids_after_reopen COMMAND test_body_ids_after_reopen)
+
 # test_move_hole - moving a through-hole (round/square) re-cuts cleanly
 add_executable(test_move_hole test_move_hole.cpp)
 target_link_libraries(test_move_hole PRIVATE materializr_core gtest gtest_main)
