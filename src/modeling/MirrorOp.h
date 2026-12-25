@@ -1,6 +1,7 @@
 #pragma once
 #include "../core/Operation.h"
 #include "../core/Document.h"
+#include "BodyRecord.h"
 #include <TopoDS_Shape.hxx>
 #include <gp_Ax2.hxx>
 #include <string>
@@ -37,6 +38,8 @@ public:
     bool deserializeParams(const std::string& blob) override;
     bool rehydrateFromReload(const ReloadState& state, Document& doc) override;
     OperationDiff captureDiff() const override;
+    void snapshotEditState() override;
+    void restoreEditState() override;
 
 private:
     gp_Ax2 getMirrorAxis() const;
@@ -45,6 +48,20 @@ private:
     MirrorPlane m_plane = MirrorPlane::YZ;
     gp_Ax2 m_customPlane;
     bool m_keepOriginal = true;
+    // For undo: what the LAST run did, so undo()/captureDiff() never read
+    // the settings the History panel has rewritten (see BodyRecord.h). The
+    // id to reuse on redo stays outside the record; undo leaves it set so a
+    // redo's addOrPutBody reuses it.
     int m_mirroredBodyId = -1;
-    TopoDS_Shape m_previousShape;
+    BodyRecord m_record;
+
+    // Transactional edit-state rollback (see Operation::snapshotEditState):
+    // execute() overwrites the record and the id; both go back here when a
+    // replay is rolled back.
+    struct EditSnap {
+        BodyRecord record;
+        int mirroredBodyId = -1;
+        bool valid = false;
+    };
+    EditSnap m_editSnap;
 };

@@ -100,14 +100,25 @@ void BooleanOp::setMode(BooleanMode mode) {
 }
 
 bool BooleanOp::execute(Document& doc) {
+    // Emptied BEFORE any early return: a step can fail and stay enabled, and
+    // a later rollback calls its undo() - an old record would then write an
+    // old shape into a body this run never touched.
+    m_record.clear();
+    m_tool = ToolUndo{};
     if (m_targetBodyId < 0 || m_toolBodyId < 0) {
         return false;
     }
 
     try {
-        // Store previous shapes for undo
-        m_previousTargetShape = doc.getBody(m_targetBodyId);
-        m_previousToolShape = doc.getBody(m_toolBodyId);
+        // Both inputs as they are now, for undo - shape and face lineage.
+        m_record.willChange(doc, m_targetBodyId);
+        const TopoDS_Shape& prevTargetShape = m_record.before;
+        const TopoDS_Shape prevToolShape = doc.getBody(m_toolBodyId);
+        if (!m_keepTool) {   // a kept tool is not changed, so there is nothing to put back
+            m_tool.bodyId = m_toolBodyId;
+            m_tool.shape  = prevToolShape;
+            if (const auto* im = doc.bodyFaceIds(m_toolBodyId)) m_tool.faceIds = *im;
+        }
 
         // Run the boolean at a given fuzzy tolerance, returning a VALID result
         // shape or null. Null/degenerate are rejected here so the caller can
@@ -162,8 +173,8 @@ bool BooleanOp::execute(Document& doc) {
                         BRepAlgoAPI_Fuse op;
                         {
                             TopTools_ListOfShape args, tools;
-                            args.Append(m_previousTargetShape);
-                            tools.Append(m_previousToolShape);
+                            args.Append(prevTargetShape);
+                            tools.Append(prevToolShape);
                             op.SetArguments(args);
                             op.SetTools(tools);
                         }
@@ -180,8 +191,8 @@ bool BooleanOp::execute(Document& doc) {
                         s = op.Shape();
                         // Publish face lineage from BOTH inputs so "gen" can
                         // name seam faces/edges by their generating faces.
-                        m_ledger.capture(op, m_previousTargetShape, TopAbs_FACE);
-                        m_ledger.captureAdd(op, m_previousToolShape, TopAbs_FACE);
+                        m_ledger.capture(op, prevTargetShape, TopAbs_FACE);
+                        m_ledger.captureAdd(op, prevToolShape, TopAbs_FACE);
                         // Merge coplanar/tangent neighbours so the union has no seam.
                         s = materializr::unifySameDomain(s, "Boolean");
                         break;
@@ -190,8 +201,8 @@ bool BooleanOp::execute(Document& doc) {
                         BRepAlgoAPI_Cut op;
                         {
                             TopTools_ListOfShape args, tools;
-                            args.Append(m_previousTargetShape);
-                            tools.Append(m_previousToolShape);
+                            args.Append(prevTargetShape);
+                            tools.Append(prevToolShape);
                             op.SetArguments(args);
                             op.SetTools(tools);
                         }
@@ -208,8 +219,8 @@ bool BooleanOp::execute(Document& doc) {
                         s = op.Shape();
                         // Publish face lineage from BOTH inputs so "gen" can
                         // name seam faces/edges by their generating faces.
-                        m_ledger.capture(op, m_previousTargetShape, TopAbs_FACE);
-                        m_ledger.captureAdd(op, m_previousToolShape, TopAbs_FACE);
+                        m_ledger.capture(op, prevTargetShape, TopAbs_FACE);
+                        m_ledger.captureAdd(op, prevToolShape, TopAbs_FACE);
                         // Merge coplanar neighbours the cut left behind. This
                         // used to happen for Union only, so a Subtract/Intersect
                         // split a flat face and the seam stayed visible (#81).
@@ -220,8 +231,8 @@ bool BooleanOp::execute(Document& doc) {
                         BRepAlgoAPI_Common op;
                         {
                             TopTools_ListOfShape args, tools;
-                            args.Append(m_previousTargetShape);
-                            tools.Append(m_previousToolShape);
+                            args.Append(prevTargetShape);
+                            tools.Append(prevToolShape);
                             op.SetArguments(args);
                             op.SetTools(tools);
                         }
@@ -238,8 +249,8 @@ bool BooleanOp::execute(Document& doc) {
                         s = op.Shape();
                         // Publish face lineage from BOTH inputs so "gen" can
                         // name seam faces/edges by their generating faces.
-                        m_ledger.capture(op, m_previousTargetShape, TopAbs_FACE);
-                        m_ledger.captureAdd(op, m_previousToolShape, TopAbs_FACE);
+                        m_ledger.capture(op, prevTargetShape, TopAbs_FACE);
+                        m_ledger.captureAdd(op, prevToolShape, TopAbs_FACE);
                         // Merge coplanar neighbours the cut left behind. This
                         // used to happen for Union only, so a Subtract/Intersect
                         // split a flat face and the seam stayed visible (#81).
@@ -258,15 +269,15 @@ bool BooleanOp::execute(Document& doc) {
             // tool). Volume is the one invariant that catches it.
             if (m_mode == BooleanMode::Union) {
                 GProp_GProps ga, gb;
-                BRepGProp::VolumeProperties(m_previousTargetShape, ga);
-                BRepGProp::VolumeProperties(m_previousToolShape,  gb);
+                BRepGProp::VolumeProperties(prevTargetShape, ga);
+                BRepGProp::VolumeProperties(prevToolShape,  gb);
                 const double biggest = std::max(ga.Mass(), gb.Mass());
                 if (gp.Mass() < biggest - 1e-4 * std::max(1.0, biggest)) {
                     // The volumes can be the thing that is wrong - see
                     // volumeEstimateUnreliable. Only then, fall back to the
                     // bounding-box test instead of refusing a good fuse.
-                    const bool shaky = volumeEstimateUnreliable(m_previousTargetShape) ||
-                                       volumeEstimateUnreliable(m_previousToolShape) ||
+                    const bool shaky = volumeEstimateUnreliable(prevTargetShape) ||
+                                       volumeEstimateUnreliable(prevToolShape) ||
                                        volumeEstimateUnreliable(s);
                     if (!shaky) {
                         std::fprintf(stderr, "[Boolean] union came back SMALLER than "
@@ -274,7 +285,7 @@ bool BooleanOp::execute(Document& doc) {
                                      "rejecting.\n", gp.Mass(), biggest);
                         return TopoDS_Shape();
                     }
-                    if (!boxEnclosesInputs(s, m_previousTargetShape, m_previousToolShape)) {
+                    if (!boxEnclosesInputs(s, prevTargetShape, prevToolShape)) {
                         std::fprintf(stderr, "[Boolean] union box no longer reaches an "
                                      "input (volume estimates unreliable) -- an operand "
                                      "was lost; rejecting.\n");
@@ -332,16 +343,15 @@ bool BooleanOp::execute(Document& doc) {
         materializr::topo::FaceIdMap inTarget, inTool;
         if (const auto* im = doc.bodyFaceIds(m_targetBodyId)) inTarget = *im;
         if (const auto* im = doc.bodyFaceIds(m_toolBodyId))   inTool   = *im;
-        m_prevTargetFaceIds = inTarget;   // undo restores these - a partial
-        m_prevToolFaceIds   = inTool;     // replay never re-runs the minters
 
         // Update target body with the result
         doc.updateBody(m_targetBodyId, resultShape);
+        m_record.changed();
         doc.setBodyLedger(m_targetBodyId, &m_ledger);
         {
             materializr::topo::FaceIdMap next = materializr::topo::propagate(
-                {{&inTarget, m_previousTargetShape},
-                 {&inTool, m_previousToolShape}},
+                {{&inTarget, prevTargetShape},
+                 {&inTool, prevToolShape}},
                 m_ledger, resultShape);
             // COMPLETE the published map, with STABLE ids: faces with no
             // inherited ancestry (inputs carried no lineage - the common
@@ -366,12 +376,7 @@ bool BooleanOp::execute(Document& doc) {
 
         // Remove the tool body - unless we're keeping it (the "keep cutters"
         // option, or a cutter still needed by another target).
-        if (m_keepTool) {
-            m_removedToolId = -1;
-        } else {
-            doc.removeBody(m_toolBodyId);
-            m_removedToolId = m_toolBodyId;
-        }
+        if (!m_keepTool) doc.removeBody(m_toolBodyId);
 
         return true;
     } catch (...) {
@@ -381,12 +386,11 @@ bool BooleanOp::execute(Document& doc) {
 
 bool BooleanOp::undo(Document& doc) {
     try {
-        // Restore target body to previous shape
-        if (m_targetBodyId >= 0 && !m_previousTargetShape.IsNull()) {
-            doc.updateBody(m_targetBodyId, m_previousTargetShape);
-            if (!m_prevTargetFaceIds.empty())
-                doc.setBodyFaceIds(m_targetBodyId, m_prevTargetFaceIds);
-        }
+        // What THIS run did, not what the panel shows now: an unapplied mode
+        // or body change must not redirect the undo at another body. True
+        // even with nothing to undo - a refused-or-never-run step is done.
+        const bool hadRun = m_record.applied;
+        m_record.undo(doc);
 
         // Re-add the tool body that was removed - restore it under its ORIGINAL
         // id (not a fresh addBody id). editStep rolls a boolean back then
@@ -394,11 +398,10 @@ bool BooleanOp::undo(Document& doc) {
         // body (e.g. a fillet on it) must still find it by its old id, and the
         // boolean's own re-execute looks the tool up by m_toolBodyId. putBody
         // also pulls folder/colour/visibility back from the tombstone.
-        if (m_removedToolId >= 0 && !m_previousToolShape.IsNull()) {
-            doc.putBody(m_toolBodyId, m_previousToolShape);
-            if (!m_prevToolFaceIds.empty())
-                doc.setBodyFaceIds(m_toolBodyId, m_prevToolFaceIds);
-            m_removedToolId = -1;
+        if (hadRun && m_tool.bodyId >= 0 && !m_tool.shape.IsNull()) {
+            doc.putBody(m_tool.bodyId, m_tool.shape);
+            if (!m_tool.faceIds.empty())
+                doc.setBodyFaceIds(m_tool.bodyId, m_tool.faceIds);
         }
 
         return true;
@@ -408,24 +411,20 @@ bool BooleanOp::undo(Document& doc) {
 }
 
 void BooleanOp::snapshotEditState() {
-    m_editSnap.previousTargetShape = m_previousTargetShape;
-    m_editSnap.previousToolShape   = m_previousToolShape;
-    m_editSnap.prevTargetFaceIds   = m_prevTargetFaceIds;
-    m_editSnap.prevToolFaceIds     = m_prevToolFaceIds;
-    m_editSnap.mintedIds           = m_mintedIds;
-    m_editSnap.removedToolId       = m_removedToolId;
-    m_editSnap.valid               = true;
+    m_editSnap.record    = m_record;
+    m_editSnap.tool      = m_tool;
+    m_editSnap.mintedIds = m_mintedIds;
+    m_editSnap.valid     = true;
 }
 
 void BooleanOp::restoreEditState() {
+    // The snapshot stays: a drag takes one and restores after every refused
+    // frame, so restore copies and never consumes it (SplitBodyOp does the
+    // same).
     if (!m_editSnap.valid) return;
-    m_previousTargetShape = m_editSnap.previousTargetShape;
-    m_previousToolShape   = m_editSnap.previousToolShape;
-    m_prevTargetFaceIds   = std::move(m_editSnap.prevTargetFaceIds);
-    m_prevToolFaceIds     = std::move(m_editSnap.prevToolFaceIds);
-    m_mintedIds           = std::move(m_editSnap.mintedIds);
-    m_removedToolId       = m_editSnap.removedToolId;
-    m_editSnap.valid      = false;
+    m_record    = m_editSnap.record;
+    m_tool      = m_editSnap.tool;
+    m_mintedIds = m_editSnap.mintedIds;
 }
 
 std::string BooleanOp::description() const {
@@ -454,13 +453,12 @@ void BooleanOp::renderProperties() {
 }
 
 OperationDiff BooleanOp::captureDiff() const {
-    OperationDiff d;
+    // What THIS run changed - not what the settings say now (see BodyRecord.h).
     // The target mutates in place; the tool body is consumed by the boolean
-    // unless we kept it (then it isn't deleted, so it's not in the diff).
-    if (m_targetBodyId >= 0 && !m_previousTargetShape.IsNull())
-        d.modifiedBefore.push_back({m_targetBodyId, m_previousTargetShape});
-    if (!m_keepTool && m_toolBodyId >= 0 && !m_previousToolShape.IsNull())
-        d.deletedBefore.push_back({m_toolBodyId, m_previousToolShape});
+    // unless we kept it (then no tool was recorded, so nothing is deleted).
+    OperationDiff d = m_record.diff();
+    if (m_tool.bodyId >= 0 && !m_tool.shape.IsNull())
+        d.deletedBefore.push_back({m_tool.bodyId, m_tool.shape});
     return d;
 }
 
@@ -501,23 +499,23 @@ bool BooleanOp::rehydrateFromReload(const ReloadState& state, Document& /*doc*/)
     // modified in place, the tool was consumed (deleted). Both are needed so
     // undo()/redo() and an editStep replay can roll the boolean back and re-run
     // it against the (possibly edited) upstream geometry.
-    m_previousTargetShape.Nullify();
-    m_previousToolShape.Nullify();
+    TopoDS_Shape reloadBefore, reloadTool;
     for (const auto& [id, shp] : state.modifiedBefore)
-        if (id == m_targetBodyId) { m_previousTargetShape = shp; break; }
+        if (id == m_targetBodyId) { reloadBefore = shp; break; }
     for (const auto& [id, shp] : state.deletedBefore)
-        if (id == m_toolBodyId) { m_previousToolShape = shp; break; }
-    if (m_previousTargetShape.IsNull()) return false;
+        if (id == m_toolBodyId) { reloadTool = shp; break; }
+    // A kept tool wasn't consumed, so it isn't in the step's deleted set - it's
+    // still a live body and undo has nothing to restore.
+    if (reloadBefore.IsNull() || (!m_keepTool && reloadTool.IsNull())) return false;
 
-    if (m_keepTool) {
-        // The tool wasn't consumed, so it isn't in the step's deleted set - it's
-        // still a live body. execute() re-fetches it; nothing to restore on undo.
-        m_removedToolId = -1;
-    } else {
-        if (m_previousToolShape.IsNull()) return false;
-        // Post-execution bookkeeping: this step consumed the tool body, so undo()
-        // knows to restore it.
-        m_removedToolId = m_toolBodyId;
+    // A reloaded step is a run the file already holds: fill the record from
+    // the bodies ReloadState carried, so undo()/captureDiff() answer for IT
+    // whatever the panel does to the settings afterwards.
+    m_record.reloadedChange(m_targetBodyId, reloadBefore);
+    m_tool = ToolUndo{};
+    if (!m_keepTool) {
+        m_tool.bodyId = m_toolBodyId;
+        m_tool.shape  = reloadTool;
     }
     return true;
 }

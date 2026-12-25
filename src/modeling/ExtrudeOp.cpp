@@ -699,6 +699,10 @@ TopoDS_Shape ExtrudeOp::profileToSweep(Document& doc) {
 }
 
 bool ExtrudeOp::execute(Document& doc) {
+    // Emptied BEFORE any early return: a step can fail and stay enabled, and
+    // a later rollback calls its undo() - an old record would then write an
+    // old shape into a body this run never touched.
+    m_record.clear();
     if (m_profile.IsNull()) {
         return false;
     }
@@ -874,11 +878,11 @@ bool ExtrudeOp::execute(Document& doc) {
         auto publishBoolLineage = [&](BRepBuilderAPI_MakeShape& bld,
                                       const TopoDS_Shape& toolShape,
                                       const TopoDS_Shape& result) {
-            m_boolLedger.capture(bld, m_previousTargetShape, TopAbs_FACE);
+            m_boolLedger.capture(bld, m_record.before, TopAbs_FACE);
             m_boolLedger.captureAdd(bld, toolShape, TopAbs_FACE);
             doc.setBodyLedger(m_targetBodyId, &m_boolLedger);
             materializr::topo::FaceIdMap next = materializr::topo::propagate(
-                {{&m_prevFaceIds, m_previousTargetShape}}, m_boolLedger,
+                {{&m_record.faceIds, m_record.before}}, m_boolLedger,
                 result);
             std::vector<TopoDS_Shape> uncovered;
             for (TopExp_Explorer ex(result, TopAbs_FACE); ex.More(); ex.Next())
@@ -922,18 +926,16 @@ bool ExtrudeOp::execute(Document& doc) {
                 // colour / visibility / name are restored from the tombstone
                 // that undo() left behind.
                 doc.addOrPutBody(m_createdBodyId, extrudedShape, "Extrude");
+                m_record.madeBody(m_createdBodyId);
                 break;
             }
             case ExtrudeMode::Union: {
                 if (m_targetBodyId < 0) {
                     return false;
                 }
-                m_previousTargetShape = doc.getBody(m_targetBodyId);
-                m_prevFaceIds.clear();
-                if (const auto* im = doc.bodyFaceIds(m_targetBodyId))
-                    m_prevFaceIds = *im;
+                m_record.willChange(doc, m_targetBodyId);
                 BRepAlgoAPI_Fuse fuse;
-                if (!timedBooleanBuild(fuse, m_previousTargetShape, booleanTools(),
+                if (!timedBooleanBuild(fuse, m_record.before, booleanTools(),
                                        "fuse", progressSink())) return false;
                 TopoDS_Shape fused = fuse.Shape();
                 fused = materializr::unifySameDomain(fused, "Extrude fuse");
@@ -941,6 +943,7 @@ bool ExtrudeOp::execute(Document& doc) {
                     return false;
                 }
                 doc.updateBody(m_targetBodyId, fused);
+                m_record.changed();
                 publishBoolLineage(fuse, extrudedShape, fused);
                 m_createdBodyId = -1;
                 break;
@@ -949,17 +952,15 @@ bool ExtrudeOp::execute(Document& doc) {
                 if (m_targetBodyId < 0) {
                     return false;
                 }
-                m_previousTargetShape = doc.getBody(m_targetBodyId);
-                m_prevFaceIds.clear();
-                if (const auto* im = doc.bodyFaceIds(m_targetBodyId))
-                    m_prevFaceIds = *im;
+                m_record.willChange(doc, m_targetBodyId);
                 BRepAlgoAPI_Cut cut;
-                if (!timedBooleanBuild(cut, m_previousTargetShape, booleanTools(),
+                if (!timedBooleanBuild(cut, m_record.before, booleanTools(),
                                        "cut", progressSink())) return false;
                 if (!commitGuard(cut.Shape())) {
                     return false;
                 }
                 doc.updateBody(m_targetBodyId, cut.Shape());
+                m_record.changed();
                 publishBoolLineage(cut, extrudedShape, doc.getBody(m_targetBodyId));
                 m_createdBodyId = -1;
                 break;
@@ -968,12 +969,9 @@ bool ExtrudeOp::execute(Document& doc) {
                 if (m_targetBodyId < 0) {
                     return false;
                 }
-                m_previousTargetShape = doc.getBody(m_targetBodyId);
-                m_prevFaceIds.clear();
-                if (const auto* im = doc.bodyFaceIds(m_targetBodyId))
-                    m_prevFaceIds = *im;
+                m_record.willChange(doc, m_targetBodyId);
                 BRepAlgoAPI_Common common;
-                materializr::setBooleanShapes(common, m_previousTargetShape, extrudedShape);
+                materializr::setBooleanShapes(common, m_record.before, extrudedShape);
                 common.Build();
                 if (!common.IsDone()) {
                     return false;
@@ -982,6 +980,7 @@ bool ExtrudeOp::execute(Document& doc) {
                     return false;
                 }
                 doc.updateBody(m_targetBodyId, common.Shape());
+                m_record.changed();
                 publishBoolLineage(common, extrudedShape, doc.getBody(m_targetBodyId));
                 m_createdBodyId = -1;
                 break;
@@ -1008,22 +1007,10 @@ bool ExtrudeOp::execute(Document& doc) {
 
 bool ExtrudeOp::undo(Document& doc) {
     try {
-        if (m_mode == ExtrudeMode::NewBody) {
-            if (m_createdBodyId >= 0) {
-                doc.removeBody(m_createdBodyId);
-                // Keep m_createdBodyId set so a future redo's addOrPutBody
-                // reuses the same id and restores tombstone metadata.
-            }
-        } else {
-            // Restore previous target shape for boolean operations
-            if (m_targetBodyId >= 0 && !m_previousTargetShape.IsNull()) {
-                doc.updateBody(m_targetBodyId, m_previousTargetShape);
-                // And its face lineage - a partial replay (editStep starting
-                // after the map's producer) never re-runs the minters.
-                if (!m_prevFaceIds.empty())
-                    doc.setBodyFaceIds(m_targetBodyId, m_prevFaceIds);
-            }
-        }
+        // What THIS run did, not what the panel shows now: an unapplied mode
+        // or target change must not redirect the undo at another body. True
+        // even with nothing to undo - a refused-or-never-run step is done.
+        m_record.undo(doc);
         return true;
     } catch (...) {
         return false;
@@ -1157,16 +1144,25 @@ std::string ExtrudeOp::serializeForSave() const {
 }
 
 // Transactional edit-state rollback (see Operation::snapshotEditState): a
-// doomed replay may have overwritten the saved-outline record before failing.
+// doomed replay may have overwritten the saved-outline record before failing,
+// and execute() empties the body record at its start - both go back here.
 void ExtrudeOp::snapshotEditState() {
     m_editSnap.executed = m_executed;
+    m_editSnap.record = m_record;
+    m_editSnap.createdBodyId = m_createdBodyId;
+    m_editSnap.mintedIds = m_mintedIds;
     m_editSnap.valid = true;
 }
 
 void ExtrudeOp::restoreEditState() {
+    // The snapshot stays: a drag takes one and restores after every refused
+    // frame, so restore copies and never consumes it (SplitBodyOp does the
+    // same).
     if (!m_editSnap.valid) return;
     m_executed = m_editSnap.executed;
-    m_editSnap.valid = false;
+    m_record = m_editSnap.record;
+    m_createdBodyId = m_editSnap.createdBodyId;
+    m_mintedIds = m_editSnap.mintedIds;
 }
 
 bool ExtrudeOp::deserializeParams(const std::string& rawBlob) {
@@ -1292,6 +1288,10 @@ bool ExtrudeOp::rehydrateFromReload(const ReloadState& state, Document& doc) {
     // rebuild grabs every region of the sketch's final state, #53.)
     if (m_sketchId < 0 && m_profile.IsNull()) return false; // pre-fix save: no blob
 
+    // Boolean modes: the target's shape before this step (see the record
+    // written at the end) - also feeds the footprint-recovery delta cut.
+    TopoDS_Shape reloadBefore;
+
     if (m_mode == ExtrudeMode::NewBody) {
         // The body this step created is the extruded solid; adopt its id so
         // undo()/redo() and a distance edit recreate it under the same id
@@ -1350,9 +1350,9 @@ bool ExtrudeOp::rehydrateFromReload(const ReloadState& state, Document& doc) {
         // Boolean mode mutates the target in place; restore its pre-step shape
         // so undo() reverts and editStep can recompute from it.
         for (const auto& [id, shp] : state.modifiedBefore) {
-            if (id == m_targetBodyId) { m_previousTargetShape = shp; break; }
+            if (id == m_targetBodyId) { reloadBefore = shp; break; }
         }
-        if (m_previousTargetShape.IsNull()) return false;
+        if (reloadBefore.IsNull()) return false;
 
         // Footprint recovery, boolean modes: the swept material is the
         // before/after DELTA - added for Union, removed for Subtract/Intersect.
@@ -1386,8 +1386,8 @@ bool ExtrudeOp::rehydrateFromReload(const ReloadState& state, Document& doc) {
                     BRepAlgoAPI_Cut deltaCut;
                     TopoDS_Shape delta;
                     if (timedBooleanBuild(deltaCut,
-                                          isUnion ? after : m_previousTargetShape,
-                                          oneTool(isUnion ? m_previousTargetShape : after),
+                                          isUnion ? after : reloadBefore,
+                                          oneTool(isUnion ? reloadBefore : after),
                                           "footprint-recovery cut"))
                         delta = deltaCut.Shape();
                     const gp_Pln pln = sk->getPlane();
@@ -1420,6 +1420,12 @@ bool ExtrudeOp::rehydrateFromReload(const ReloadState& state, Document& doc) {
         if (!rebuildProfileFromSketch(doc)) return false;
         m_sketchAgreedOnLoad = m_matchedOutline;
     }
+    // A reloaded step is a run the file already holds: fill the record from
+    // the bodies ReloadState carried, so undo()/captureDiff() answer for IT
+    // whatever the panel does to the settings afterwards. Every refusal
+    // above returned early and left the record as it was.
+    if (m_mode == ExtrudeMode::NewBody) m_record.madeBody(m_createdBodyId);
+    else m_record.reloadedChange(m_targetBodyId, reloadBefore);
     return true;
 }
 
@@ -1462,11 +1468,6 @@ void ExtrudeOp::renderProperties() {
 }
 
 OperationDiff ExtrudeOp::captureDiff() const {
-    OperationDiff d;
-    if (m_mode == ExtrudeMode::NewBody) {
-        if (m_createdBodyId >= 0) d.created.push_back(m_createdBodyId);
-    } else if (m_targetBodyId >= 0 && !m_previousTargetShape.IsNull()) {
-        d.modifiedBefore.push_back({m_targetBodyId, m_previousTargetShape});
-    }
-    return d;
+    // What THIS run changed - not what the settings say now (see BodyRecord.h).
+    return m_record.diff();
 }

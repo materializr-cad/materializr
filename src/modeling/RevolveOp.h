@@ -1,6 +1,7 @@
 #pragma once
 #include "../core/Operation.h"
 #include "../core/Document.h"
+#include "BodyRecord.h"
 #include <TopoDS_Shape.hxx>
 #include <gp_Ax1.hxx>
 #include <gp_Pnt.hxx>
@@ -53,6 +54,8 @@ public:
     std::string serializeParams() const override;
     bool deserializeParams(const std::string& blob) override;
     bool rehydrateFromReload(const ReloadState& state, Document& doc) override;
+    void snapshotEditState() override;
+    void restoreEditState() override;
 
 private:
     TopoDS_Shape m_profile;
@@ -62,12 +65,25 @@ private:
     RevolveMode m_mode = RevolveMode::NewBody;
     int m_targetBodyId = -1;
 
-    // For undo
+    // For undo: what the LAST run did, so undo()/captureDiff() never read
+    // the settings the History panel has rewritten (see BodyRecord.h). The
+    // id to reuse on redo stays outside the record; undo leaves it set so a
+    // redo's addOrPutBody reuses it.
     int m_createdBodyId = -1;
-    TopoDS_Shape m_previousTargetShape;
+    BodyRecord m_record;
     // The last boolean needed the fuzzy retry: try fuzzy first next time (see
     // robustBoolean in RevolveOp.cpp). Not serialized - relearned on reload.
     bool m_preferFuzzy = false;
+
+    // Transactional edit-state rollback (see Operation::snapshotEditState):
+    // execute() overwrites the record and the id; both go back here when a
+    // replay is rolled back.
+    struct EditSnap {
+        BodyRecord record;
+        int createdBodyId = -1;
+        bool valid = false;
+    };
+    EditSnap m_editSnap;
 
     // Axis direction components for UI editing
     double m_axisDirX = 0.0;

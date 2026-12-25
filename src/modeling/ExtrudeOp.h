@@ -2,6 +2,7 @@
 #include <functional>
 #include "../core/Operation.h"
 #include "../core/Document.h"
+#include "BodyRecord.h"
 #include "GenerationLedger.h"
 #include "FaceLineage.h"
 #include "SketchScope.h"
@@ -111,17 +112,19 @@ private:
     int m_targetBodyId = -1;
     double m_draftAngle = 0.0;
 
-    // For undo
+    // For undo: what the LAST run did, so undo()/captureDiff() never read
+    // the settings the History panel has rewritten (see BodyRecord.h). The
+    // id to reuse on redo stays outside the record; undo leaves it set so a
+    // redo's addOrPutBody reuses it.
     int m_createdBodyId = -1;
-    TopoDS_Shape m_previousTargetShape; // for boolean undo
+    BodyRecord m_record;
     // Face lineage through the boolean modes: the target's ancestry must
     // survive an extrude-cut/union or every downstream lineage consumer
     // (chamfer/fillet edge pairs) goes blind past this step. Ledger feeds
-    // the gen naming scheme; m_prevFaceIds is restored by undo (partial
-    // replay never re-runs the upstream minters); m_mintedIds keeps the
-    // completion ids STABLE across re-executes.
+    // the gen naming scheme; the record's faceIds is restored by undo
+    // (partial replay never re-runs the upstream minters); m_mintedIds keeps
+    // the completion ids STABLE across re-executes.
     materializr::topo::GenerationLedger m_boolLedger;
-    materializr::topo::FaceIdMap m_prevFaceIds;
     std::vector<int> m_mintedIds;
     // Optional: id of the sketch this extrude was built from. Used by the
     // cascade-on-sketch-edit path to re-derive m_profile and re-execute.
@@ -186,6 +189,9 @@ private:
     // a doomed replay's execute() may have overwritten the outline record.
     struct EditSnap {
         ExecutedOutline executed;
+        BodyRecord record;
+        int createdBodyId = -1;
+        std::vector<int> mintedIds;
         bool valid = false;
     };
     EditSnap m_editSnap;

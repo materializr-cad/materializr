@@ -77,6 +77,10 @@ void TransformOp::setCenter(double cx, double cy, double cz) {
 }
 
 bool TransformOp::execute(Document& doc) {
+    // Emptied BEFORE any early return: a step can fail and stay enabled, and
+    // a later rollback calls its undo() - an old record would then write an
+    // old shape into a body this run never touched.
+    m_record.clear();
     // A body placed by a mate has its position owned by the mate solve. A
     // direct transform here would be silently undone the next time the solver
     // runs, which reads as the app ignoring the user, so refuse it and let the
@@ -92,12 +96,9 @@ bool TransformOp::execute(Document& doc) {
     }
 
     try {
-        // Store previous shape for undo
-        m_previousShape = doc.getBody(m_bodyId);
-        // And the input face lineage: updateBody wipes it, and a partial
-        // replay never re-runs the op that minted it - undo restores this.
-        m_prevFaceIds.clear();
-        if (const auto* im = doc.bodyFaceIds(m_bodyId)) m_prevFaceIds = *im;
+        // Shape and input face lineage, for undo: updateBody wipes the
+        // lineage, and a partial replay never re-runs the op that minted it.
+        m_record.willChange(doc, m_bodyId);
         // Same for sketch planes anchored to this body - they follow the
         // host face/body through Translate / Rotate so sketches drawn on it
         // stay registered to "where they were drawn" even after a move.
@@ -118,16 +119,20 @@ bool TransformOp::execute(Document& doc) {
 
         // De-link any sketches this body-only move broke from the body. Capture
         // their prior detached state once so undo can restore the link.
-        if (!m_detachSketchIds.empty()) {
-            if (!m_haveDetachBefore) {
-                for (int sid : m_detachSketchIds)
-                    if (auto sk = doc.getSketch(sid))
-                        m_detachBefore.push_back({sid, sk->isDetachedFromBody()});
-                m_haveDetachBefore = true;
-            }
+        if (!m_detachSketchIds.empty() && !m_haveDetachBefore) {
+            for (int sid : m_detachSketchIds)
+                if (auto sk = doc.getSketch(sid))
+                    m_detachBefore.push_back({sid, sk->isDetachedFromBody()});
+            m_haveDetachBefore = true;
+        }
+        // De-link together with the move, so a refused run leaves the link alone:
+        // undo() does nothing for a run that is not in the document.
+        auto commit = [&](const TopoDS_Shape& moved) {
+            doc.updateBody(m_bodyId, moved);
+            m_record.changed();
             for (int sid : m_detachSketchIds)
                 if (auto sk = doc.getSketch(sid)) sk->setDetachedFromBody(true);
-        }
+        };
 
         // Reloaded legacy step: apply the reconstructed rigid transform straight
         // to the LIVE body so any upstream edit (a fillet on this body) survives.
@@ -136,9 +141,9 @@ bool TransformOp::execute(Document& doc) {
         // build path below - without it a transform severs the ancestry chain
         // a downstream fillet/chamfer resolves its edges through.
         auto carryFaceIds = [&](const auto& tf) {
-            if (m_prevFaceIds.empty()) return;
+            if (m_record.faceIds.empty()) return;
             materializr::topo::FaceIdMap moved;
-            for (auto& e : m_prevFaceIds) {
+            for (auto& e : m_record.faceIds) {
                 try {
                     TopoDS_Shape nf = tf.ModifiedShape(e.face);
                     if (!nf.IsNull()) moved.push_back({nf, e.ids});
@@ -148,10 +153,10 @@ bool TransformOp::execute(Document& doc) {
         };
 
         if (m_useRawTrsf) {
-            BRepBuilderAPI_Transform tf(m_previousShape, m_rawTrsf, true);
+            BRepBuilderAPI_Transform tf(m_record.before, m_rawTrsf, true);
             tf.Build();
             if (!tf.IsDone()) return false;
-            doc.updateBody(m_bodyId, tf.Shape());
+            commit(tf.Shape());
             carryFaceIds(tf);
             for (const auto& [sid, prevPln] : m_previousSketchPlanes) {
                 auto sk = doc.getSketch(sid);
@@ -177,9 +182,9 @@ bool TransformOp::execute(Document& doc) {
             gt.SetTranslationPart(gp_XYZ(m_cx - m_sx * m_cx,
                                          m_cy - m_sy * m_cy,
                                          m_cz - m_sz * m_cz));
-            materializr::MeshFreeGTransform gtf(m_previousShape, gt);
+            materializr::MeshFreeGTransform gtf(m_record.before, gt);
             if (!gtf.IsDone()) return false;
-            doc.updateBody(m_bodyId, gtf.Shape());
+            commit(gtf.Shape());
             carryFaceIds(gtf);
             return true;
         }
@@ -202,13 +207,13 @@ bool TransformOp::execute(Document& doc) {
             }
         }
 
-        BRepBuilderAPI_Transform transform(m_previousShape, trsf, true);
+        BRepBuilderAPI_Transform transform(m_record.before, trsf, true);
         transform.Build();
         if (!transform.IsDone()) {
             return false;
         }
 
-        doc.updateBody(m_bodyId, transform.Shape());
+        commit(transform.Shape());
         carryFaceIds(transform);
 
         // Propagate the SAME gp_Trsf to every sketch anchored to this body
@@ -233,18 +238,14 @@ bool TransformOp::execute(Document& doc) {
 }
 
 bool TransformOp::undo(Document& doc) {
-    if (m_bodyId < 0 || m_previousShape.IsNull()) {
-        return false;
-    }
-
     try {
-        doc.updateBody(m_bodyId, m_previousShape);
-        // Restore the input face lineage captured at execute - updateBody
-        // just wiped it, and if this undo is part of a PARTIAL replay
-        // (editStep starting after the map's producer), nothing upstream
-        // will re-mint it.
-        if (!m_prevFaceIds.empty())
-            doc.setBodyFaceIds(m_bodyId, m_prevFaceIds);
+        // What THIS run did, not what the panel shows now: an unapplied body
+        // change must not redirect the undo at another body. True even with
+        // nothing to undo - false would stop History::undo mid-chain.
+        const bool hadRun = m_record.applied;
+        m_record.undo(doc);
+        if (!hadRun) return true;
+
         // Restore the sketch planes we snapshotted in execute(). Even if
         // some sketches have been removed since, we just skip the missing
         // ones - restoration is best-effort.
@@ -259,6 +260,27 @@ bool TransformOp::undo(Document& doc) {
     } catch (...) {
         return false;
     }
+}
+
+// Transactional edit-state rollback (see Operation::snapshotEditState): a
+// doomed replay's execute() may have written the record before failing.
+void TransformOp::snapshotEditState() {
+    m_editSnap.record              = m_record;
+    m_editSnap.previousSketchPlanes = m_previousSketchPlanes;
+    m_editSnap.detachBefore        = m_detachBefore;
+    m_editSnap.haveDetachBefore    = m_haveDetachBefore;
+    m_editSnap.valid               = true;
+}
+
+void TransformOp::restoreEditState() {
+    // The snapshot stays: a drag takes one and restores after every refused
+    // frame, so restore copies and never consumes it (SplitBodyOp does the
+    // same).
+    if (!m_editSnap.valid) return;
+    m_record               = m_editSnap.record;
+    m_previousSketchPlanes = m_editSnap.previousSketchPlanes;
+    m_detachBefore         = m_editSnap.detachBefore;
+    m_haveDetachBefore     = m_editSnap.haveDetachBefore;
 }
 
 std::string TransformOp::description() const {
@@ -324,10 +346,8 @@ void TransformOp::renderProperties() {
 }
 
 OperationDiff TransformOp::captureDiff() const {
-    OperationDiff d;
-    if (m_bodyId >= 0 && !m_previousShape.IsNull())
-        d.modifiedBefore.push_back({m_bodyId, m_previousShape});
-    return d;
+    // What THIS run changed - not what the settings say now (see BodyRecord.h).
+    return m_record.diff();
 }
 
 std::string TransformOp::serializeParams() const {
@@ -398,10 +418,17 @@ bool TransformOp::deserializeParams(const std::string& blob) {
 
 bool TransformOp::rehydrateFromReload(const ReloadState& state, Document& /*doc*/) {
     if (m_bodyId < 0) return false;
-    m_previousShape.Nullify();
+    TopoDS_Shape reloadBefore;
     for (const auto& [id, shp] : state.modifiedBefore)
-        if (id == m_bodyId) { m_previousShape = shp; break; }
-    return !m_previousShape.IsNull();
+        if (id == m_bodyId) { reloadBefore = shp; break; }
+    if (reloadBefore.IsNull()) return false;
+
+    // A reloaded step is a run the file already holds: fill the record from
+    // the body ReloadState carried, so undo()/captureDiff() answer for IT
+    // whatever the panel does to the settings afterwards. The refusals above
+    // returned early and left the record as it was.
+    m_record.reloadedChange(m_bodyId, reloadBefore);
+    return true;
 }
 
 bool TransformOp::rigidTrsfBetween(const TopoDS_Shape& before,

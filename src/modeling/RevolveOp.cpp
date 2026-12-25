@@ -123,6 +123,10 @@ void RevolveOp::setTargetBody(int bodyId) {
 }
 
 bool RevolveOp::execute(Document& doc) {
+    // Emptied BEFORE any early return: a step can fail and stay enabled, and
+    // a later rollback calls its undo() - an old record would then write an
+    // old shape into a body this run never touched.
+    m_record.clear();
     if (m_profile.IsNull()) {
         return false;
     }
@@ -173,20 +177,22 @@ bool RevolveOp::execute(Document& doc) {
                 // Reuse prior id on redo so folder/colour/etc. survive
                 // through undo+redo via Document's tombstone restore.
                 doc.addOrPutBody(m_createdBodyId, revolvedShape, "Lathe");
+                m_record.madeBody(m_createdBodyId);
                 break;
             }
             case RevolveMode::Union: {
                 if (m_targetBodyId < 0) {
                     return false;
                 }
-                m_previousTargetShape = doc.getBody(m_targetBodyId);
+                m_record.willChange(doc, m_targetBodyId);
                 BRepAlgoAPI_Fuse fuse;
-                TopoDS_Shape result = robustBoolean(fuse, m_previousTargetShape, revolvedShape, progress,
+                TopoDS_Shape result = robustBoolean(fuse, m_record.before, revolvedShape, progress,
                                                     m_preferFuzzy);
                 if (result.IsNull()) {
                     return false;
                 }
                 doc.updateBody(m_targetBodyId, result);
+                m_record.changed();
                 m_createdBodyId = -1;
                 break;
             }
@@ -194,14 +200,15 @@ bool RevolveOp::execute(Document& doc) {
                 if (m_targetBodyId < 0) {
                     return false;
                 }
-                m_previousTargetShape = doc.getBody(m_targetBodyId);
+                m_record.willChange(doc, m_targetBodyId);
                 BRepAlgoAPI_Cut cut;
-                TopoDS_Shape result = robustBoolean(cut, m_previousTargetShape, revolvedShape, progress,
+                TopoDS_Shape result = robustBoolean(cut, m_record.before, revolvedShape, progress,
                                                     m_preferFuzzy);
                 if (result.IsNull()) {
                     return false;
                 }
                 doc.updateBody(m_targetBodyId, result);
+                m_record.changed();
                 m_createdBodyId = -1;
                 break;
             }
@@ -209,14 +216,15 @@ bool RevolveOp::execute(Document& doc) {
                 if (m_targetBodyId < 0) {
                     return false;
                 }
-                m_previousTargetShape = doc.getBody(m_targetBodyId);
+                m_record.willChange(doc, m_targetBodyId);
                 BRepAlgoAPI_Common common;
-                TopoDS_Shape result = robustBoolean(common, m_previousTargetShape, revolvedShape, progress,
+                TopoDS_Shape result = robustBoolean(common, m_record.before, revolvedShape, progress,
                                                     m_preferFuzzy);
                 if (result.IsNull()) {
                     return false;
                 }
                 doc.updateBody(m_targetBodyId, result);
+                m_record.changed();
                 m_createdBodyId = -1;
                 break;
             }
@@ -230,17 +238,10 @@ bool RevolveOp::execute(Document& doc) {
 
 bool RevolveOp::undo(Document& doc) {
     try {
-        if (m_mode == RevolveMode::NewBody) {
-            if (m_createdBodyId >= 0) {
-                doc.removeBody(m_createdBodyId);
-                // Keep m_createdBodyId for tombstone-based restore on redo.
-            }
-        } else {
-            // Restore previous target shape for boolean operations
-            if (m_targetBodyId >= 0 && !m_previousTargetShape.IsNull()) {
-                doc.updateBody(m_targetBodyId, m_previousTargetShape);
-            }
-        }
+        // What THIS run did, not what the panel shows now: an unapplied mode
+        // or target change must not redirect the undo at another body. True
+        // even with nothing to undo - a refused-or-never-run step is done.
+        m_record.undo(doc);
         return true;
     } catch (...) {
         return false;
@@ -320,13 +321,8 @@ bool RevolveOp::rebuildProfileFromSketch(Document& doc) {
 }
 
 OperationDiff RevolveOp::captureDiff() const {
-    OperationDiff d;
-    if (m_mode == RevolveMode::NewBody) {
-        if (m_createdBodyId >= 0) d.created.push_back(m_createdBodyId);
-    } else if (m_targetBodyId >= 0 && !m_previousTargetShape.IsNull()) {
-        d.modifiedBefore.push_back({m_targetBodyId, m_previousTargetShape});
-    }
-    return d;
+    // What THIS run changed - not what the settings say now (see BodyRecord.h).
+    return m_record.diff();
 }
 
 std::string RevolveOp::serializeParams() const {
@@ -375,15 +371,26 @@ bool RevolveOp::rehydrateFromReload(const ReloadState& state, Document& doc) {
     if (m_sketchId < 0) return false;
     if (!rebuildProfileFromSketch(doc)) return false;
 
+    // The target's shape before this step, in a local: written to the record
+    // only at the end, once every refusal below has passed.
+    TopoDS_Shape reloadBefore;
+
     if (m_mode == RevolveMode::NewBody) {
         if (state.created.empty()) return false;
         m_createdBodyId = state.created.front();
     } else {
         for (const auto& [id, shp] : state.modifiedBefore) {
-            if (id == m_targetBodyId) { m_previousTargetShape = shp; break; }
+            if (id == m_targetBodyId) { reloadBefore = shp; break; }
         }
-        if (m_previousTargetShape.IsNull()) return false;
+        if (reloadBefore.IsNull()) return false;
     }
+
+    // A reloaded step is a run the file already holds: fill the record from
+    // the bodies ReloadState carried, so undo()/captureDiff() answer for IT
+    // whatever the panel does to the settings afterwards. Every refusal
+    // above returned early and left the record as it was.
+    if (m_mode == RevolveMode::NewBody) m_record.madeBody(m_createdBodyId);
+    else m_record.reloadedChange(m_targetBodyId, reloadBefore);
     return true;
 }
 
@@ -428,4 +435,22 @@ void RevolveOp::renderProperties() {
     if (m_mode != RevolveMode::NewBody) {
         materializr::inputNumberInt("Target Body ID", &m_targetBodyId);
     }
+}
+
+// Transactional edit-state rollback (see Operation::snapshotEditState): a
+// doomed replay's execute() empties the record at its start - it and the redo
+// id go back here.
+void RevolveOp::snapshotEditState() {
+    m_editSnap.record = m_record;
+    m_editSnap.createdBodyId = m_createdBodyId;
+    m_editSnap.valid = true;
+}
+
+void RevolveOp::restoreEditState() {
+    // The snapshot stays: a drag takes one and restores after every refused
+    // frame, so restore copies and never consumes it (SplitBodyOp does the
+    // same).
+    if (!m_editSnap.valid) return;
+    m_record = m_editSnap.record;
+    m_createdBodyId = m_editSnap.createdBodyId;
 }
