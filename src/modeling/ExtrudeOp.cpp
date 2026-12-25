@@ -105,15 +105,23 @@ int pointsInsideFace(const TopoDS_Face& face, std::vector<gp_Pnt>& out,
     return added;
 }
 
+GProp_GProps areaProps(const TopoDS_Shape& s) {
+    GProp_GProps g;
+    BRepGProp::SurfaceProperties(s, g);
+    return g;
+}
+
 // Footprint of `shape` on (or parallel to) the sketch plane, as 2D points.
-// Parallel planar faces are grouped by signed offset from the plane; the
+// Parallel planar faces are grouped by their distance from the plane; the
 // nearest group wins - a both-ways extrude has caps at ±distance and no
 // face ON the plane at all (#53). Interior points project along the normal.
 // The min-offset group of planar faces parallel to `pln`, TRANSLATED onto
 // it (a both-ways extrude's caps sit at ±distance, never on the plane).
+// Caps on both sides with the same area and centre are one outline twice: only
+// one side is used, or a sweep of the result would have double the volume.
 std::vector<TopoDS_Face> footprintFacesOnPlane(const TopoDS_Shape& shape,
                                                const gp_Pln& pln) {
-    struct Cand { double off; TopoDS_Face f; };
+    struct Cand { double off; bool above; TopoDS_Face f; };
     std::vector<Cand> cands;
     for (TopExp_Explorer fx(shape, TopAbs_FACE); fx.More(); fx.Next()) {
         const TopoDS_Face& f = TopoDS::Face(fx.Current());
@@ -123,15 +131,31 @@ std::vector<TopoDS_Face> footprintFacesOnPlane(const TopoDS_Shape& shape,
             gp_Pln fp = bs.Plane();
             if (!fp.Axis().Direction().IsParallel(pln.Axis().Direction(), 1e-4))
                 continue;
-            cands.push_back({pln.Distance(fp.Location()), f});
+            const double s = gp_Vec(pln.Location(), fp.Location())
+                                 .Dot(gp_Vec(pln.Axis().Direction()));
+            cands.push_back({std::abs(s), s > 0.0, f});
         } catch (...) {}
     }
     std::vector<TopoDS_Face> out;
     if (cands.empty()) return out;
     double best = 1e100;
     for (const auto& c : cands) best = std::min(best, c.off);
+    const bool offPlane = best > 1e-4;
+    bool sameOutlineTwice = false;
+    if (offPlane) {
+        GProp_GProps above, below;
+        for (const auto& c : cands)
+            if (c.off <= best + 1e-4) (c.above ? above : below).Add(areaProps(c.f));
+        const double a = above.Mass(), b = below.Mass();
+        if (a > 1e-9 && b > 1e-9 && std::abs(a - b) <= 1e-3 * a) {
+            const gp_Vec between(below.CentreOfMass(), above.CentreOfMass());
+            const gp_Vec n(pln.Axis().Direction());
+            sameOutlineTwice = (between - n * between.Dot(n)).Magnitude() <= 1e-3 * std::sqrt(a);
+        }
+    }
     for (const auto& c : cands) {
         if (c.off > best + 1e-4) continue;
+        if (sameOutlineTwice && !c.above) continue;
         TopoDS_Face f = c.f;
         if (best > 1e-6) {
             try {
@@ -253,6 +277,7 @@ TopoDS_Shape ExtrudeOp::recoveredOnSketch(const gp_Pln& now) const {
 }
 
 bool ExtrudeOp::rebuildProfileFromSketch(Document& doc, bool adoptNewRegions, bool isLatest) {
+    m_matchedOutline = false;
     if (m_sketchId < 0) return false;
     auto sk = doc.getSketch(m_sketchId);
     if (!sk) return false;
@@ -382,12 +407,13 @@ bool ExtrudeOp::rebuildProfileFromSketch(Document& doc, bool adoptNewRegions, bo
         // one on the flat top), so comparing the whole selection to the
         // footprint's total made every other hole look like ballooning and
         // swapped them all out for the one.
+        // Only for a file whose sketch and body ALREADY differed when it was
+        // loaded. If they agreed then (m_sketchAgreedOnLoad), a bigger region is
+        // an edit the user made since, and is followed as in a project that was
+        // never closed.
         if (kept > 0 && !recovered.IsNull()) {
-            auto areaOf = [](const TopoDS_Shape& s) {
-                GProp_GProps g;
-                BRepGProp::SurfaceProperties(s, g);
-                return g.Mass();
-            };
+            GProp_GProps nowCovered, outline;     // compared as a whole, below
+            std::vector<TopoDS_Face> counted;     // one outline face can lie under two regions
             for (size_t k = 0; k < keptFaces.size(); ++k) {
                 double aOrig = 0.0;
                 std::vector<TopoDS_Face> sharedFaces;
@@ -400,14 +426,24 @@ bool ExtrudeOp::rebuildProfileFromSketch(Document& doc, bool adoptNewRegions, bo
                         BRepClass_FaceClassifier cls(of, p, 1e-4);
                         if (cls.State() == TopAbs_IN) { shares = true; break; }
                     }
-                    if (shares) { aOrig += areaOf(of); sharedFaces.push_back(of); }
+                    if (!shares) continue;
+                    const GProp_GProps g = areaProps(of);
+                    aOrig += g.Mass();
+                    sharedFaces.push_back(of);
+                    if (std::none_of(counted.begin(), counted.end(),
+                                     [&](const TopoDS_Face& c) { return c.IsSame(of); })) {
+                        counted.push_back(of);
+                        outline.Add(g);
+                    }
                 }
-                const double aNow = areaOf(keptFaces[k]);
+                const GProp_GProps nowProps = areaProps(keptFaces[k]);
+                const double aNow = nowProps.Mass();
+                if (!sharedFaces.empty()) nowCovered.Add(nowProps);
                 // A bigger face only counts as ballooning when it still shares
                 // part of the old boundary (see sharesBoundary): a hole resized
                 // from 8 to 10 mm is 1.56x the area and must be FOLLOWED.
                 bool merged = false;
-                if (aOrig > 1e-9 && aNow > aOrig * 1.5)
+                if (!m_sketchAgreedOnLoad && aOrig > 1e-9 && aNow > aOrig * 1.5)
                     for (const auto& of : sharedFaces)
                         if (sharesBoundary(of, keptFaces[k])) { merged = true; break; }
                 if (merged) {
@@ -418,6 +454,11 @@ bool ExtrudeOp::rebuildProfileFromSketch(Document& doc, bool adoptNewRegions, bo
                     return true;
                 }
             }
+            // Same area AND same centre: a region that was moved, or changed on
+            // two sides, can keep its area.
+            const double a = outline.Mass();
+            m_matchedOutline = a > 1e-9 && std::abs(nowCovered.Mass() - a) <= 1e-3 * a &&
+                nowCovered.CentreOfMass().Distance(outline.CentreOfMass()) <= 1e-3 * std::sqrt(a);
         }
         // A PARTIAL match (some recorded points no longer inside any face) is
         // followed, not refused: the surviving faces ARE the sketch's answer.
@@ -1155,7 +1196,12 @@ bool ExtrudeOp::rehydrateFromReload(const ReloadState& state, Document& doc) {
             if (sk && !made.IsNull()) {
                 const gp_Pln pln = sk->getPlane();
                 auto faces = footprintFacesOnPlane(made, pln);
-                if (!faces.empty() && m_recoveredProfile.IsNull()) {
+                // On EVERY load, over what the file holds: that text is from
+                // the load before, so it misses an edit made in between. Not for
+                // a drafted body: its end face can be tapered already, and would
+                // be tapered again.
+                if (!faces.empty() &&
+                    (m_recoveredProfile.IsNull() || std::abs(m_draftAngle) < 1e-9)) {
                     BRep_Builder rb;
                     TopoDS_Compound rc;
                     rb.MakeCompound(rc);
@@ -1246,7 +1292,9 @@ bool ExtrudeOp::rehydrateFromReload(const ReloadState& state, Document& doc) {
         }
     }
     if (m_sketchId >= 0) {
+        m_sketchAgreedOnLoad = false;
         if (!rebuildProfileFromSketch(doc)) return false;
+        m_sketchAgreedOnLoad = m_matchedOutline;
     }
     return true;
 }
