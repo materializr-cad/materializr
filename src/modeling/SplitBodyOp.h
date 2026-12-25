@@ -39,7 +39,10 @@ private:
     int m_bodyId = -1;
     gp_Pln m_splitPlane;
     TopoDS_Shape m_previousShape;
-    int m_secondBodyId = -1;
+    int m_secondBodyId = -1;   // kept across undo, so the same body comes back
+    // The side of the plane that m_bodyId keeps: 1 is along the normal, -1
+    // against it, 0 is not known yet (before the first run).
+    int m_keptSide = 0;
 
     // Transactional edit-state rollback (see Operation::snapshotEditState, #257).
     struct EditSnap {

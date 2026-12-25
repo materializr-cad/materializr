@@ -3,12 +3,33 @@
 #include <cstdio>
 #include <BRepAlgoAPI_Splitter.hxx>
 #include <BRepBuilderAPI_MakeFace.hxx>
+#include <BRepGProp.hxx>
+#include <GProp_GProps.hxx>
 #include <TopExp_Explorer.hxx>
 #include <TopoDS.hxx>
 #include <TopoDS_Solid.hxx>
 #include <TopTools_ListOfShape.hxx>
+#include <gp_Vec.hxx>
 #include <imgui.h>
+#include <utility>
 #include "../i18n.h"
+
+namespace {
+// How far the middle of a solid is from the plane, along the plane's normal.
+double distanceAlong(const gp_Pln& plane, const TopoDS_Shape& solid) {
+    GProp_GProps g;
+    BRepGProp::VolumeProperties(solid, g);
+    return gp_Vec(plane.Location(), g.CentreOfMass())
+        .Dot(gp_Vec(plane.Axis().Direction()));
+}
+
+// The side of the plane that `half` is on, next to `other`: 1 is along the
+// normal, -1 against it. Compared with each other and not with zero, so two
+// lumps on one side of the plane get an answer too.
+int sideOf(const gp_Pln& plane, const TopoDS_Shape& half, const TopoDS_Shape& other) {
+    return distanceAlong(plane, half) > distanceAlong(plane, other) ? 1 : -1;
+}
+} // namespace
 
 SplitBodyOp::SplitBodyOp() = default;
 
@@ -83,11 +104,18 @@ bool SplitBodyOp::execute(Document& doc) {
             return false;
         }
 
+        // The order of the two solids can change when the body changes. The side
+        // of the plane cannot, so that decides which half is which body.
+        const int side = sideOf(m_splitPlane, solids[0], solids[1]);
+        if (m_keptSide == 0) m_keptSide = side;
+        if (m_keptSide != side) std::swap(solids[0], solids[1]);
+
         // Update the original body with the first solid
         doc.updateBody(m_bodyId, solids[0]);
 
-        // Add the second solid as a new body
-        m_secondBodyId = doc.addBody(solids[1], "Split Body");
+        // The second solid is a new body on the first run, and the same body again
+        // on every later one.
+        doc.addOrPutBody(m_secondBodyId, solids[1], "Split Body");
 
         return true;
     } catch (...) {
@@ -97,11 +125,9 @@ bool SplitBodyOp::execute(Document& doc) {
 
 bool SplitBodyOp::undo(Document& doc) {
     try {
-        // Remove the second body that was created
-        if (m_secondBodyId >= 0) {
-            doc.removeBody(m_secondBodyId);
-            m_secondBodyId = -1;
-        }
+        // Remove the second body that was created. Its id is kept: the next run
+        // brings the same body back, with its name, colour and folder.
+        if (m_secondBodyId >= 0) doc.removeBody(m_secondBodyId);
 
         // Restore the original body
         if (m_bodyId >= 0 && !m_previousShape.IsNull()) {
@@ -121,10 +147,10 @@ void SplitBodyOp::snapshotEditState() {
 }
 
 void SplitBodyOp::restoreEditState() {
+    // The snapshot stays: a drag takes one and restores after every refused frame.
     if (!m_editSnap.valid) return;
-    m_previousShape  = m_editSnap.previousShape;
-    m_secondBodyId   = m_editSnap.secondBodyId;
-    m_editSnap.valid = false;
+    m_previousShape = m_editSnap.previousShape;
+    m_secondBodyId  = m_editSnap.secondBodyId;
 }
 
 std::string SplitBodyOp::description() const {
@@ -167,7 +193,9 @@ std::string SplitBodyOp::serializeParams() const {
                   a.Location().X(), a.Location().Y(), a.Location().Z(),
                   a.Direction().X(), a.Direction().Y(), a.Direction().Z(),
                   a.XDirection().X(), a.XDirection().Y(), a.XDirection().Z());
-    return buf;
+    std::string out = buf;
+    if (m_keptSide != 0) out += ";side=" + std::to_string(m_keptSide);
+    return out;
 }
 
 bool SplitBodyOp::deserializeParams(const std::string& blob) {
@@ -183,6 +211,7 @@ bool SplitBodyOp::deserializeParams(const std::string& blob) {
         double d = std::atof(blob.substr(eq + 1, end - eq - 1).c_str());
         if      (key == "body")   { m_bodyId = static_cast<int>(d); any = true; }
         else if (key == "second") { m_secondBodyId = static_cast<int>(d); any = true; }
+        else if (key == "side") { if (d == 1.0 || d == -1.0) m_keptSide = static_cast<int>(d); }
         else if (key == "ox") v[0] = d; else if (key == "oy") v[1] = d;
         else if (key == "oz") v[2] = d; else if (key == "nx") v[3] = d;
         else if (key == "ny") v[4] = d; else if (key == "nz") v[5] = d;
@@ -205,5 +234,16 @@ bool SplitBodyOp::rehydrateFromReload(const ReloadState& state, Document&) {
         if (id == m_bodyId) { m_previousShape = shp; break; }
     if (m_secondBodyId < 0 && !state.created.empty())
         m_secondBodyId = state.created.front();
+    // A file from before the side was saved: read it from the saved halves. A
+    // mate can have moved one of them since, which is why the side is saved.
+    if (m_keptSide == 0) {
+        TopoDS_Shape kept, second;
+        for (const auto& [id, shp] : state.modifiedAfter) if (id == m_bodyId) kept = shp;
+        for (const auto& [id, shp] : state.createdAfter) if (id == m_secondBodyId) second = shp;
+        try {
+            if (!kept.IsNull() && !second.IsNull())
+                m_keptSide = sideOf(m_splitPlane, kept, second);
+        } catch (...) {}   // a damaged half must not stop the open; the next run sets it
+    }
     return !m_previousShape.IsNull();
 }

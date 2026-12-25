@@ -615,6 +615,12 @@ add_executable(test_split_offset test_split_offset.cpp)
 target_link_libraries(test_split_offset PRIVATE materializr_core gtest gtest_main)
 add_test(NAME test_split_offset COMMAND test_split_offset)
 
+# test_split_on_edit - the second half of a split survives an edit of an earlier step
+add_executable(test_split_on_edit test_split_on_edit.cpp
+    ${CMAKE_SOURCE_DIR}/src/app/HistoryEditPreview.cpp)
+target_link_libraries(test_split_on_edit PRIVATE materializr_core gtest gtest_main)
+add_test(NAME test_split_on_edit COMMAND test_split_on_edit)
+
 # Merge Faces: whole-body vs face-scoped repair of split coplanar faces (#81)
 add_executable(test_merge_faces test_merge_faces.cpp)
 target_link_libraries(test_merge_faces PRIVATE materializr_core gtest gtest_main)
