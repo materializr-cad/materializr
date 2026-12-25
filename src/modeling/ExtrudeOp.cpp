@@ -561,13 +561,13 @@ protected:
     }
 };
 template <class OP>
-bool timedBooleanBuild(OP& op, const TopoDS_Shape& a, const TopoDS_Shape& b,
+bool timedBooleanBuild(OP& op, const TopoDS_Shape& a, const TopTools_ListOfShape& tools,
                        const char* what,
                        std::function<bool(float, const char*)> sink = {}) {
-    TopTools_ListOfShape la, lb;
-    la.Append(a); lb.Append(b);
+    TopTools_ListOfShape la;
+    la.Append(a);
     op.SetArguments(la);
-    op.SetTools(lb);
+    op.SetTools(tools);
     op.SetRunParallel(Standard_True);
     Handle(ExtrudeTimeBox) tb = new ExtrudeTimeBox(45.0, std::move(sink),
                                                    materializr::tr("Extrude"));
@@ -579,6 +579,30 @@ bool timedBooleanBuild(OP& op, const TopoDS_Shape& a, const TopoDS_Shape& b,
         return false;
     }
     return op.IsDone();
+}
+
+TopTools_ListOfShape oneTool(const TopoDS_Shape& shape) {
+    TopTools_ListOfShape tools;
+    tools.Append(shape);
+    return tools;
+}
+
+// The solids of a sweep as separate boolean tools, in the order of the sweep. A
+// boolean compares its tools with each other but never the parts INSIDE one
+// tool, so regions that touch without a shared edge (Sketch::buildProfileShape
+// makes each region on its own) gave an invalid result as one compound.
+TopTools_ListOfShape sweptTools(const TopoDS_Shape& swept) {
+    TopTools_ListOfShape solids;
+    for (TopExp_Explorer ex(swept, TopAbs_SOLID); ex.More(); ex.Next())
+        solids.Append(ex.Current());
+    if (solids.Extent() < 2) return oneTool(swept);
+    if (TopExp_Explorer(swept, TopAbs_FACE, TopAbs_SOLID).More()) {
+        // Taking only the solids would drop this part without a word.
+        std::fprintf(stderr, "[Extrude] the sweep has a face outside its solids - "
+                     "using it as one tool\n");
+        return oneTool(swept);
+    }
+    return solids;
 }
 } // namespace
 
@@ -777,6 +801,12 @@ bool ExtrudeOp::execute(Document& doc) {
             doc.setBodyFaceIds(m_targetBodyId, std::move(next));
         };
 
+        // A symmetric sweep is already one fused shape.
+        auto booleanTools = [&] {
+            return m_direction == ExtrudeDirection::Symmetric ? oneTool(extrudedShape)
+                                                              : sweptTools(extrudedShape);
+        };
+
         // Validate-or-refuse (same gate as BooleanOp/FilletOp/ShellOp): OCCT
         // booleans can report IsDone() yet hand back a null, empty, or
         // topologically invalid shape (a subtract that consumed the whole
@@ -809,7 +839,7 @@ bool ExtrudeOp::execute(Document& doc) {
                 if (const auto* im = doc.bodyFaceIds(m_targetBodyId))
                     m_prevFaceIds = *im;
                 BRepAlgoAPI_Fuse fuse;
-                if (!timedBooleanBuild(fuse, m_previousTargetShape, extrudedShape,
+                if (!timedBooleanBuild(fuse, m_previousTargetShape, booleanTools(),
                                        "fuse", progressSink())) return false;
                 TopoDS_Shape fused = fuse.Shape();
                 fused = materializr::unifySameDomain(fused, "Extrude fuse");
@@ -830,7 +860,7 @@ bool ExtrudeOp::execute(Document& doc) {
                 if (const auto* im = doc.bodyFaceIds(m_targetBodyId))
                     m_prevFaceIds = *im;
                 BRepAlgoAPI_Cut cut;
-                if (!timedBooleanBuild(cut, m_previousTargetShape, extrudedShape,
+                if (!timedBooleanBuild(cut, m_previousTargetShape, booleanTools(),
                                        "cut", progressSink())) return false;
                 if (!commitGuard(cut.Shape())) {
                     return false;
@@ -1263,7 +1293,7 @@ bool ExtrudeOp::rehydrateFromReload(const ReloadState& state, Document& doc) {
                     TopoDS_Shape delta;
                     if (timedBooleanBuild(deltaCut,
                                           isUnion ? after : m_previousTargetShape,
-                                          isUnion ? m_previousTargetShape : after,
+                                          oneTool(isUnion ? m_previousTargetShape : after),
                                           "footprint-recovery cut"))
                         delta = deltaCut.Shape();
                     const gp_Pln pln = sk->getPlane();
