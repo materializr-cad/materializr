@@ -55,6 +55,8 @@ void ExtrudeOp::setProfile(const TopoDS_Shape& wire) {
     // A freshly handed profile has no known plane frame until the sketch
     // path fills one (see m_profileFrame / profileStorable).
     m_hasProfileFrame = false;
+    m_profileIsPicked = true;
+    m_pickRebuilt.Nullify();
 }
 
 // Rebuild m_profile from the currently-live source sketch, using the same
@@ -293,6 +295,8 @@ bool ExtrudeOp::rebuildProfileFromSketch(Document& doc, bool adoptNewRegions, bo
         m_profile = p;
         m_profileFrame = planeFrame;
         m_hasProfileFrame = true;
+        m_profileIsPicked = false;
+        m_pickRebuilt.Nullify();
     };
 
     // Contours drawn since this extrude was made are part of the feature now: it
@@ -561,13 +565,13 @@ protected:
     }
 };
 template <class OP>
-bool timedBooleanBuild(OP& op, const TopoDS_Shape& a, const TopoDS_Shape& b,
+bool timedBooleanBuild(OP& op, const TopoDS_Shape& a, const TopTools_ListOfShape& tools,
                        const char* what,
                        std::function<bool(float, const char*)> sink = {}) {
-    TopTools_ListOfShape la, lb;
-    la.Append(a); lb.Append(b);
+    TopTools_ListOfShape la;
+    la.Append(a);
     op.SetArguments(la);
-    op.SetTools(lb);
+    op.SetTools(tools);
     op.SetRunParallel(Standard_True);
     Handle(ExtrudeTimeBox) tb = new ExtrudeTimeBox(45.0, std::move(sink),
                                                    materializr::tr("Extrude"));
@@ -580,7 +584,119 @@ bool timedBooleanBuild(OP& op, const TopoDS_Shape& a, const TopoDS_Shape& b,
     }
     return op.IsDone();
 }
+
+TopTools_ListOfShape oneTool(const TopoDS_Shape& shape) {
+    TopTools_ListOfShape tools;
+    tools.Append(shape);
+    return tools;
+}
+
+// The solids of a sweep as separate boolean tools, in the order of the sweep. A
+// boolean compares its tools with each other but never the parts INSIDE one
+// tool, so regions that touch without a shared edge (Sketch::buildProfileShape
+// makes each region on its own) gave an invalid result as one compound.
+TopTools_ListOfShape sweptTools(const TopoDS_Shape& swept) {
+    TopTools_ListOfShape solids;
+    for (TopExp_Explorer ex(swept, TopAbs_SOLID); ex.More(); ex.Next())
+        solids.Append(ex.Current());
+    if (solids.Extent() < 2) return oneTool(swept);
+    if (TopExp_Explorer(swept, TopAbs_FACE, TopAbs_SOLID).More()) {
+        // Taking only the solids would drop this part without a word.
+        std::fprintf(stderr, "[Extrude] the sweep has a face outside its solids - "
+                     "using it as one tool\n");
+        return oneTool(swept);
+    }
+    return solids;
+}
+
+// One face of a profile, as sameProfileFaces compares it.
+struct ProfileFace {
+    TopoDS_Face face;
+    gp_Pnt centre;
+    gp_Vec normal;
+    double area = 0.0;
+
+    explicit ProfileFace(const TopoDS_Face& f) : face(f) {
+        const GProp_GProps g = areaProps(f);
+        area = std::abs(g.Mass());
+        centre = g.CentreOfMass();
+        BRepGProp_Face prop(f);
+        double u0, u1, v0, v1;
+        gp_Pnt at;
+        prop.Bounds(u0, u1, v0, v1);
+        prop.Normal((u0 + u1) * 0.5, (v0 + v1) * 0.5, at, normal);
+        normal.Normalize();
+    }
+};
+
+// True when every picked face has a rebuilt face of its own that covers the same
+// area. Face by face, never by totals: of three circles in each other, the
+// innermost disc and the ring around the middle one can have the same area and
+// the same centre. The tolerances follow the 0.001 mm Sketch::buildRegions
+// works with.
+bool sameProfileFaces(const TopoDS_Shape& picked, const TopoDS_Shape& rebuilt) {
+    std::vector<ProfileFace> want, have;
+    for (TopExp_Explorer ex(picked, TopAbs_FACE); ex.More(); ex.Next())
+        want.emplace_back(TopoDS::Face(ex.Current()));
+    for (TopExp_Explorer ex(rebuilt, TopAbs_FACE); ex.More(); ex.Next())
+        have.emplace_back(TopoDS::Face(ex.Current()));
+    if (want.empty() || want.size() != have.size()) return false;
+
+    std::vector<bool> taken(have.size(), false);
+    for (const ProfileFace& w : want) {
+        std::vector<gp_Pnt> inside;
+        if (pointsInsideFace(w.face, inside) == 0) return false;
+        GProp_GProps outline;
+        BRepGProp::LinearProperties(w.face, outline);
+        const double areaTol = 1e-3 * outline.Mass();
+        bool found = false;
+        for (size_t i = 0; i < have.size() && !found; ++i) {
+            const ProfileFace& h = have[i];
+            if (taken[i] || std::abs(h.area - w.area) > areaTol ||
+                h.centre.Distance(w.centre) > 2e-3 || h.normal.Dot(w.normal) < 0.999)
+                continue;
+            found = std::all_of(inside.begin(), inside.end(), [&](const gp_Pnt& p) {
+                return BRepClass_FaceClassifier(h.face, p, 1e-4).State() == TopAbs_IN;
+            });
+            if (found) taken[i] = true;
+        }
+        if (!found) return false;
+    }
+    return true;
+}
 } // namespace
+
+// The picked regions and the profile a rebuild makes hold the same faces in
+// another order, and only the picked ones share edges. Sweeping the pick now and
+// a rebuild at the next sketch edit moved the face ids (a fillet jumped to
+// another edge) and lost the draft, which fails on solids that share a wall. So a
+// join or a cut sweeps the rebuilt form from its first run, unless it is not the
+// same area: a ring picked with the disc inside it, or a profile that is not on
+// the sketch plane.
+TopoDS_Shape ExtrudeOp::profileToSweep(Document& doc) {
+    if (!m_profileIsPicked || m_sketchId < 0 ||
+        (m_mode != ExtrudeMode::Union && m_mode != ExtrudeMode::Subtract))
+        return m_profile;
+    if (!m_pickRebuilt.IsNull()) return m_pickRebuilt;
+
+    const TopoDS_Shape picked = m_profile;
+    const gp_Ax3 pickedFrame = m_profileFrame;
+    const bool pickedHasFrame = m_hasProfileFrame;
+    TopoDS_Shape rebuilt;
+    try {
+        if (rebuildProfileFromSketch(doc) && sameProfileFaces(picked, m_profile))
+            rebuilt = m_profile;
+    } catch (...) {}
+    m_profile = picked;
+    m_profileFrame = pickedFrame;
+    m_hasProfileFrame = pickedHasFrame;
+    m_profileIsPicked = true;
+    m_pickRebuilt = rebuilt;
+    if (!rebuilt.IsNull()) return rebuilt;
+    std::fprintf(stderr, "[Extrude] the sketch does not give the picked regions again - "
+                 "using them as picked\n");
+    return picked;
+}
 
 bool ExtrudeOp::execute(Document& doc) {
     if (m_profile.IsNull()) {
@@ -658,6 +774,7 @@ bool ExtrudeOp::execute(Document& doc) {
             }
         }
 
+        const TopoDS_Shape profile = profileToSweep(doc);
         TopoDS_Shape extrudedShape;
 
         // Compute extrude direction from the profile face's normal. A
@@ -666,7 +783,7 @@ bool ExtrudeOp::execute(Document& doc) {
         // old default-Z here swept sketches whose plane contains Z along
         // their own plane: flat "2D projection" bodies.
         gp_Vec faceNormal(0, 0, 1); // default Z
-        TopoDS_Shape normShape = m_profile;
+        TopoDS_Shape normShape = profile;
         if (normShape.ShapeType() != TopAbs_FACE) {
             TopExp_Explorer fx(normShape, TopAbs_FACE);
             if (fx.More()) normShape = fx.Current();
@@ -685,7 +802,7 @@ bool ExtrudeOp::execute(Document& doc) {
 
         // Own TShapes for this extrusion - same TShape-sharing hazard as
         // PushPullOp (see comment there).
-        TopoDS_Shape ownProfile = BRepBuilderAPI_Copy(m_profile).Shape();
+        TopoDS_Shape ownProfile = BRepBuilderAPI_Copy(profile).Shape();
 
         if (m_direction == ExtrudeDirection::Symmetric) {
             double halfDist = m_distance / 2.0;
@@ -777,6 +894,13 @@ bool ExtrudeOp::execute(Document& doc) {
             doc.setBodyFaceIds(m_targetBodyId, std::move(next));
         };
 
+        // For a join and a cut. A symmetric sweep is already one fused shape, and
+        // an intersection never refused touching regions.
+        auto booleanTools = [&] {
+            return m_direction == ExtrudeDirection::Symmetric ? oneTool(extrudedShape)
+                                                              : sweptTools(extrudedShape);
+        };
+
         // Validate-or-refuse (same gate as BooleanOp/FilletOp/ShellOp): OCCT
         // booleans can report IsDone() yet hand back a null, empty, or
         // topologically invalid shape (a subtract that consumed the whole
@@ -809,7 +933,7 @@ bool ExtrudeOp::execute(Document& doc) {
                 if (const auto* im = doc.bodyFaceIds(m_targetBodyId))
                     m_prevFaceIds = *im;
                 BRepAlgoAPI_Fuse fuse;
-                if (!timedBooleanBuild(fuse, m_previousTargetShape, extrudedShape,
+                if (!timedBooleanBuild(fuse, m_previousTargetShape, booleanTools(),
                                        "fuse", progressSink())) return false;
                 TopoDS_Shape fused = fuse.Shape();
                 fused = materializr::unifySameDomain(fused, "Extrude fuse");
@@ -830,7 +954,7 @@ bool ExtrudeOp::execute(Document& doc) {
                 if (const auto* im = doc.bodyFaceIds(m_targetBodyId))
                     m_prevFaceIds = *im;
                 BRepAlgoAPI_Cut cut;
-                if (!timedBooleanBuild(cut, m_previousTargetShape, extrudedShape,
+                if (!timedBooleanBuild(cut, m_previousTargetShape, booleanTools(),
                                        "cut", progressSink())) return false;
                 if (!commitGuard(cut.Shape())) {
                     return false;
@@ -869,10 +993,10 @@ bool ExtrudeOp::execute(Document& doc) {
         // carry - its reload path derives the footprint from the created
         // body itself. Failures above returned early and never got here, so
         // a failed execute leaves the previous record untouched.
-        if (m_mode == ExtrudeMode::NewBody || !profileStorable()) {
+        if (m_mode == ExtrudeMode::NewBody || !profileStorable(profile)) {
             m_executed = ExecutedOutline{};
         } else {
-            m_executed.shape = m_profile;
+            m_executed.shape = profile;
             m_executed.frame = m_profileFrame;
         }
 
@@ -912,13 +1036,13 @@ bool ExtrudeOp::undo(Document& doc) {
 // within 1e-4 mm of the frame plane. Anything else (a curved face, a tilted
 // or offset plane) cannot stand as fp/fpf, so the save writes what
 // serializeParams() would and the reload recovers the old way.
-bool ExtrudeOp::profileStorable() const {
+bool ExtrudeOp::profileStorable(const TopoDS_Shape& profile) const {
     if (m_sketchId < 0 || !m_hasProfileFrame) return false;
     if (m_regionPts.empty()) return false;
-    if (m_profile.IsNull()) return false;
+    if (profile.IsNull()) return false;
     const gp_Pln pln(m_profileFrame);
     bool any = false;
-    for (TopExp_Explorer fx(m_profile, TopAbs_FACE); fx.More(); fx.Next()) {
+    for (TopExp_Explorer fx(profile, TopAbs_FACE); fx.More(); fx.Next()) {
         const TopoDS_Face& f = TopoDS::Face(fx.Current());
         try {
             BRepAdaptor_Surface bs(f);
@@ -1263,7 +1387,7 @@ bool ExtrudeOp::rehydrateFromReload(const ReloadState& state, Document& doc) {
                     TopoDS_Shape delta;
                     if (timedBooleanBuild(deltaCut,
                                           isUnion ? after : m_previousTargetShape,
-                                          isUnion ? m_previousTargetShape : after,
+                                          oneTool(isUnion ? m_previousTargetShape : after),
                                           "footprint-recovery cut"))
                         delta = deltaCut.Shape();
                     const gp_Pln pln = sk->getPlane();

@@ -20,6 +20,7 @@ All notable changes to Materializr are documented here. Format loosely follows
 - **Push/Pull:** when Apply Changes refuses a value in the History panel, the step can still be edited. Later values were often refused too.
 - **Boxes, cylinders and other basic shapes** keep their name, colour and folder when they are edited, and a later step that uses one follows the edit.
 - **Split Body:** changing an earlier step, such as dragging a fillet, no longer deletes one of the two halves. Both halves keep their name, colour and folder, and a later step that uses one follows the edit.
+- **Extrude, join and cut over regions that touch:** the step no longer switches itself off when the sketch is edited, and joining or cutting with a whole sketch that has such regions works. A fillet on the result stays on its edge. A draft angle now also works on such regions; before, the walls stayed straight without a message, so an older step with a draft angle gets its slope the next time it is rebuilt.
 
 ## [1.8.1-beta.2] - 2026-12-19
 
