@@ -300,6 +300,11 @@ add_executable(test_extrude_recovered_profile test_extrude_recovered_profile.cpp
 target_link_libraries(test_extrude_recovered_profile PRIVATE materializr_core gtest gtest_main)
 add_test(NAME test_extrude_recovered_profile COMMAND test_extrude_recovered_profile)
 
+# test_extrude_touching_regions - one join / cut over two regions with a shared line
+add_executable(test_extrude_touching_regions test_extrude_touching_regions.cpp)
+target_link_libraries(test_extrude_touching_regions PRIVATE materializr_core gtest gtest_main)
+add_test(NAME test_extrude_touching_regions COMMAND test_extrude_touching_regions)
+
 # test_project_wrap_orientation - sketch wrapped on a cylinder is not mirrored
 add_executable(test_project_wrap_orientation test_project_wrap_orientation.cpp)
 target_link_libraries(test_project_wrap_orientation PRIVATE materializr_core gtest gtest_main)
