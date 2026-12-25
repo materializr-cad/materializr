@@ -902,10 +902,11 @@ std::vector<int> bodyIdsInParams(const std::string& params) {
         const size_t eq = params.find('=', pos);
         if (eq < end) {
             const std::string key = params.substr(pos, eq - pos);
-            // Push/pull: b0, b1, ... are the bodies its targets sit on.
-            const bool host = key.size() > 1 && key[0] == 'b' &&
-                              key.find_first_not_of("0123456789", 1) == std::string::npos;
-            if (host || keys.count(key)) {
+            // Push/pull: b0, b1, ... are the bodies its targets sit on, and
+            // o0, o1, ... the ones they made.
+            const bool perTarget = key.size() > 1 && (key[0] == 'b' || key[0] == 'o') &&
+                                   key.find_first_not_of("0123456789", 1) == std::string::npos;
+            if (perTarget || keys.count(key)) {
                 std::istringstream list(params.substr(eq + 1, end - eq - 1));
                 for (int id; list >> id; list.ignore()) out.push_back(id);
             }

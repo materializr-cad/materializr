@@ -485,6 +485,127 @@ INSTANTIATE_TEST_SUITE_P(Steps, BodyNameOneBodyStep,
 
 // ---- Push/pull of two contours ----------------------------------------------
 
+// Two squares pushed into two bodies in one step. The first body is renamed and
+// coloured, then its square is deleted: the second body must not take over.
+static void deleteFirstContour(bool reopened) {
+    Document doc, doc2;
+    History hist, hist2;
+    auto sk = std::make_shared<Sketch>();
+    sk->setPlane(gp_Pln(gp_Ax3(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1), gp_Dir(1, 0, 0))));
+    const std::vector<int> first = addSquare(*sk, 0, 0, 10);
+    addSquare(*sk, 30, 0, 10);
+    const int sid = doc.addSketch(sk);
+    const auto regions = sk->buildRegions();
+    ASSERT_EQ(regions.size(), 2u);
+    auto op = std::make_unique<PushPullOp>();
+    // The square at x=0 is always target 0, however the regions are ordered.
+    const int left = regions[0].representativePoint.x < 20 ? 0 : 1;
+    op->setTargets({{regions[left].face, -1}, {regions[1 - left].face, -1}});
+    op->setSketchSource(0, sid, left, regions[left].representativePoint);
+    op->setSketchSource(1, sid, 1 - left, regions[1 - left].representativePoint);
+    op->setDistance(5);
+    ASSERT_TRUE(hist.pushOperation(std::move(op), doc));
+    const int plate = bodyAt(doc, 0, 0);
+    const int other = bodyAt(doc, 30, 0);
+    ASSERT_GE(plate, 0);
+    ASSERT_GE(other, 0);
+    doc.setBodyName(plate, "Plate");
+    doc.setBodyColor(plate, kRed);
+    if (reopened) ASSERT_TRUE(reopen(doc, hist, doc2, hist2));
+    Document& d = reopened ? doc2 : doc;
+    History& h = reopened ? hist2 : hist;
+
+    d.getSketch(sid)->removeElements(first);
+    auto* push = stepAs<PushPullOp>(h, 0);
+    ASSERT_TRUE(push->rebuildProfileFromSketch(d, sid));
+    push->setDistance(8);
+    ASSERT_TRUE(h.editStep(0, d, /*transactional=*/true));
+    ASSERT_EQ(d.getAllBodyIds().size(), 1u);
+    EXPECT_EQ(bodyAt(d, 30, 0), other);
+    EXPECT_EQ(d.getBodyName(d.getAllBodyIds().front()), "Push");
+    EXPECT_FALSE(d.getBodyColor(d.getAllBodyIds().front()) == kRed);
+}
+
+TEST(BodyNameOnEdit, PushOfTwoContoursOneDeleted) { deleteFirstContour(false); }
+TEST(BodyNameOnEdit, PushOfTwoContoursOneDeletedAfterReopen) { deleteFirstContour(true); }
+
+// One step that cuts a block with its first contour and makes a body with its
+// second. After a reopen the file must still say which contour made the body.
+static void cutAndCreate(bool reopened) {
+    Document doc, doc2;
+    History hist, hist2;
+    const int block =
+        doc.addBody(BRepPrimAPI_MakeBox(gp_Pnt(0, 0, 0), 20, 20, 20).Shape(), "Block");
+    auto sk = std::make_shared<Sketch>();
+    sk->setPlane(gp_Pln(gp_Ax3(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1), gp_Dir(1, 0, 0))));
+    addSquare(*sk, 5, 5, 5);
+    addSquare(*sk, 50, 0, 10);
+    const int sid = doc.addSketch(sk);
+    const auto regions = sk->buildRegions();
+    ASSERT_EQ(regions.size(), 2u);
+    const int in = regions[0].representativePoint.x < 30 ? 0 : 1;
+    auto op = std::make_unique<PushPullOp>();
+    op->setTargets({{regions[in].face, -1}, {regions[1 - in].face, -1}});
+    op->setSketchSource(0, sid, in, regions[in].representativePoint);
+    op->setSketchSource(1, sid, 1 - in, regions[1 - in].representativePoint);
+    op->setDistance(5);
+    op->setCutIntersecting(true);
+    ASSERT_TRUE(hist.pushOperation(std::move(op), doc));
+    const int plate = bodyAt(doc, 50, 0);
+    ASSERT_GE(plate, 0);
+    ASSERT_EQ(doc.getAllBodyIds().size(), 2u);
+    const double cutVolume = volumeOf(doc, block);
+    ASSERT_LT(cutVolume, 8000 - 1);
+    doc.setBodyName(plate, "Plate");
+    if (reopened) ASSERT_TRUE(reopen(doc, hist, doc2, hist2));
+    Document& d = reopened ? doc2 : doc;
+    History& h = reopened ? hist2 : hist;
+    stepAs<PushPullOp>(h, 0)->setDistance(8);
+    ASSERT_TRUE(h.editStep(0, d, /*transactional=*/true));
+    EXPECT_EQ(d.getAllBodyIds().size(), 2u);
+    EXPECT_NEAR(volumeOf(d, block), 8000 - 5 * 5 * 8, 0.1) << "the block is still cut";
+    EXPECT_EQ(bodyAt(d, 50, 0), plate);
+    EXPECT_EQ(d.getBodyName(plate), "Plate");
+}
+
+TEST(BodyNameOnEdit, PushThatCutsAndCreates) { cutAndCreate(false); }
+TEST(BodyNameOnEdit, PushThatCutsAndCreatesAfterReopen) { cutAndCreate(true); }
+
+// A damaged file that names one body for two contours must not lose a body.
+TEST(BodyNameGuard, OneBodyNamedForTwoContours) {
+    Document doc, doc2;
+    History hist, hist2;
+    auto sk = std::make_shared<Sketch>();
+    sk->setPlane(gp_Pln(gp_Ax3(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1), gp_Dir(1, 0, 0))));
+    addSquare(*sk, 0, 0, 10);
+    addSquare(*sk, 30, 0, 10);
+    const int sid = doc.addSketch(sk);
+    const auto regions = sk->buildRegions();
+    ASSERT_EQ(regions.size(), 2u);
+    auto op = std::make_unique<PushPullOp>();
+    op->setTargets({{regions[0].face, -1}, {regions[1].face, -1}});
+    for (int i = 0; i < 2; ++i)
+        op->setSketchSource(i, sid, i, regions[i].representativePoint);
+    op->setDistance(5);
+    ASSERT_TRUE(hist.pushOperation(std::move(op), doc));
+    const std::vector<int> ids = stepAs<PushPullOp>(hist, 0)->captureDiff().created;
+    ASSERT_EQ(ids.size(), 2u);
+    bool damaged = false;
+    ASSERT_TRUE(reopen(doc, hist, doc2, hist2, [&](std::string& params) {
+        const std::string key = "o1=" + std::to_string(ids[1]);
+        const size_t at = params.find(key);
+        if (at == std::string::npos) return;
+        params.replace(at, key.size(), "o1=" + std::to_string(ids[0]));
+        damaged = true;
+    }));
+    ASSERT_TRUE(damaged);
+    stepAs<PushPullOp>(hist2, 0)->setDistance(8);
+    ASSERT_TRUE(hist2.editStep(0, doc2, /*transactional=*/true));
+    EXPECT_EQ(doc2.getAllBodyIds().size(), 2u);
+    EXPECT_GE(bodyAt(doc2, 0, 0), 0);
+    EXPECT_GE(bodyAt(doc2, 30, 0), 0);
+}
+
 // ---- Primitives -------------------------------------------------------------
 
 static int addBox(Document& doc, History& hist, double x, double y, double z) {

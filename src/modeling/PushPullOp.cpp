@@ -426,13 +426,9 @@ void PushPullOp::publishLineage(Document& doc, int bodyId,
 
 bool PushPullOp::execute(Document& doc) {
     // Direct re-execute support (e.g. cascade after a sketch constraint
-    // edit): fold the previously-created body ids back into the reuse pool
-    // so addOrPutBody re-uses the same ids and updates the existing bodies
-    // in place. Without this each re-execute would allocate fresh body ids
-    // and pile up duplicate bodies at the same coordinates.
-    if (m_reuseBodyIds.empty() && !m_createdBodyIds.empty()) {
-        m_reuseBodyIds = std::move(m_createdBodyIds);
-    }
+    // edit): m_outputIds is KEPT, so addOrPutBody re-uses the same ids and
+    // updates the existing bodies in place. Without this each re-execute would
+    // allocate fresh body ids and pile up duplicate bodies at the same place.
     m_previousBodies.clear();
     m_createdBodyIds.clear();
     // Fresh undo snapshot each execute (m_mintedIds is KEPT - reusing it gives
@@ -441,7 +437,6 @@ bool PushPullOp::execute(Document& doc) {
     // op touched, and clearing would free those nodes (dangling for any body a
     // later re-execute no longer touches). captureLedger overwrites per body.
     m_prevFaceIds.clear();
-    m_reuseIdx = 0; // walks m_reuseBodyIds as each free-floating output is emitted
     if (m_targets.empty() || std::abs(m_distance) < 1e-6) return false;
 
     // What the source sketch(es) held when this op first ran - so a contour
@@ -487,11 +482,16 @@ bool PushPullOp::execute(Document& doc) {
             doc.updateBody(id, shape);
             any = true;
         }
+        const std::vector<size_t> free = freeTargets();
+        size_t k = 0;
         for (const TopoDS_Shape& shape : m_precomputed.created) {
-            int id = m_reuseIdx < m_reuseBodyIds.size() ? m_reuseBodyIds[m_reuseIdx] : -1;
+            const bool keyed = k < free.size();
+            const auto had = keyed ? m_outputIds.find(free[k]) : m_outputIds.end();
+            int id = had != m_outputIds.end() ? had->second : -1;
             doc.addOrPutBody(id, shape, m_distance > 0 ? "Push" : "Pull");
             m_createdBodyIds.push_back(id);
-            ++m_reuseIdx;
+            if (keyed) m_outputIds[free[k]] = id;
+            ++k;
             any = true;
         }
         m_precomputed = Precomputed{};
@@ -864,19 +864,20 @@ bool PushPullOp::execute(Document& doc) {
             // instead of creating its body - and the downstream boolean that
             // consumes the missing body then hard-fails, stranding the whole
             // replay (the "editing the box deletes its floor" bug).
-            bool willReuse = m_reuseIdx < m_reuseBodyIds.size();
+            const auto had = m_outputIds.find(ti);
+            const bool willReuse = had != m_outputIds.end();
             bool cutAny = m_cutIntersecting && !willReuse &&
                           (cutVisibleBodies(prism, -1, tgtScope.Next()) > 0);
             if (cutAny) anyChange = true;
             if (!cutAny) {
-                // Free-floating: create a new body. On redo, m_reuseBodyIds holds
-                // the ids from the previous execute so addOrPutBody picks the
+                // Free-floating: create a new body. On redo, m_outputIds holds
+                // the id from the previous execute so addOrPutBody picks the
                 // same one back up (Document's tombstone restore then brings the
                 // folder/colour/visibility/name back).
-                int id = willReuse ? m_reuseBodyIds[m_reuseIdx] : -1;
+                int id = willReuse ? had->second : -1;
                 doc.addOrPutBody(id, prism, m_distance > 0 ? "Push" : "Pull");
                 m_createdBodyIds.push_back(id);
-                ++m_reuseIdx;
+                m_outputIds[ti] = id;
                 anyChange = true;
             }
         }
@@ -1025,15 +1026,9 @@ bool PushPullOp::undo(Document& doc) {
         for (int id : m_createdBodyIds) {
             doc.removeBody(id);
         }
-        // Move the just-removed ids into the reuse pool so the next execute
-        // (redo) reinserts each free-floating result under the same id and
-        // recovers the tombstoned metadata. Guard against overwriting a
-        // populated pool if undo() is ever invoked without created bodies.
-        if (!m_createdBodyIds.empty()) {
-            m_reuseBodyIds = std::move(m_createdBodyIds);
-            m_createdBodyIds.clear();
-        }
-        m_reuseIdx = 0;
+        // m_outputIds stays, so the next execute (redo) reinserts each
+        // free-floating result under the same id with its tombstoned metadata.
+        m_createdBodyIds.clear();
         // Restore mutated bodies - and their pre-op face lineage, so a partial
         // replay that rolls back to here still has ancestry for the ops it
         // re-runs (updateBody clears the map; the minters never re-run).
@@ -1050,12 +1045,18 @@ bool PushPullOp::undo(Document& doc) {
     }
 }
 
+std::vector<size_t> PushPullOp::freeTargets() const {
+    std::vector<size_t> out;
+    for (size_t i = 0; i < m_targets.size(); ++i)
+        if (m_targets[i].sourceBodyId < 0 && !m_targets[i].profile.IsNull()) out.push_back(i);
+    return out;
+}
+
 void PushPullOp::snapshotEditState() {
     m_editSnap.targets        = m_targets;
     m_editSnap.previousBodies = m_previousBodies;
     m_editSnap.createdBodyIds = m_createdBodyIds;
-    m_editSnap.reuseBodyIds   = m_reuseBodyIds;
-    m_editSnap.reuseIdx       = m_reuseIdx;
+    m_editSnap.outputIds      = m_outputIds;
     m_editSnap.prevFaceIds    = m_prevFaceIds;
     m_editSnap.mintedIds      = m_mintedIds;
     m_editSnap.targetRefs     = m_targetRefs;
@@ -1067,8 +1068,7 @@ void PushPullOp::restoreEditState() {
     m_targets        = std::move(m_editSnap.targets);
     m_previousBodies = std::move(m_editSnap.previousBodies);
     m_createdBodyIds = std::move(m_editSnap.createdBodyIds);
-    m_reuseBodyIds   = std::move(m_editSnap.reuseBodyIds);
-    m_reuseIdx       = m_editSnap.reuseIdx;
+    m_outputIds      = std::move(m_editSnap.outputIds);
     m_prevFaceIds    = std::move(m_editSnap.prevFaceIds);
     m_mintedIds      = std::move(m_editSnap.mintedIds);
     m_targetRefs     = std::move(m_editSnap.targetRefs);
@@ -1120,6 +1120,12 @@ std::string PushPullOp::serializeParams() const {
                           m_sketchSourceAnchors[i].x, m_sketchSourceAnchors[i].y);
             blob += buf;
         }
+        // The body this target made. Only one that exists: an old id may be given out again.
+        if (const auto it = m_outputIds.find(i);
+            it != m_outputIds.end() &&
+            std::find(m_createdBodyIds.begin(), m_createdBodyIds.end(), it->second) !=
+                m_createdBodyIds.end())
+            blob += ";o" + std::to_string(i) + "=" + std::to_string(it->second);
         // Face-driven target (no sketch source): persist the profile face as
         // an ordinal index into the source body's PRE-OP shape (the face was
         // picked off the body before this op mutated it).
@@ -1243,6 +1249,10 @@ bool PushPullOp::deserializeParams(const std::string& blob) {
                 any = true;
             }
         }
+        else if (key.size() >= 2 && key[0] == 'o') {
+            const int idx = std::atoi(key.c_str() + 1);
+            if (idx >= 0 && idx < count) m_outputIds[idx] = std::atoi(val.c_str());
+        }
         else if (key.size() >= 2 && (key[0] == 's' || key[0] == 'r' ||
                                 key[0] == 'b' || key[0] == 'f')) {
             int idx = std::atoi(key.c_str() + 1);
@@ -1317,7 +1327,15 @@ bool PushPullOp::rehydrateFromReload(const ReloadState& state, Document& doc) {
     // under the same ids (tombstone metadata included).
     m_createdBodyIds = state.created;
     m_previousBodies = state.modifiedBefore;
-    m_reuseBodyIds.clear();
-    m_reuseIdx = 0;
+    std::set<int> unclaimed(m_createdBodyIds.begin(), m_createdBodyIds.end());
+    for (auto it = m_outputIds.begin(); it != m_outputIds.end();) {
+        const bool made = unclaimed.erase(it->second) > 0;   // one target per body
+        it = made ? std::next(it) : m_outputIds.erase(it);
+    }
+    if (m_outputIds.empty()) {   // a file from before the key: by order
+        const std::vector<size_t> free = freeTargets();
+        for (size_t k = 0; k < free.size() && k < m_createdBodyIds.size(); ++k)
+            m_outputIds[free[k]] = m_createdBodyIds[k];
+    }
     return true;
 }

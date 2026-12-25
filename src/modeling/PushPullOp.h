@@ -148,8 +148,9 @@ private:
     // Persisted across undo so the next execute (redo) reinserts free-floating
     // bodies under their previous ids, letting Document's tombstone restore
     // bring folder / colour / visibility / name back.
-    std::vector<int> m_reuseBodyIds;
-    size_t m_reuseIdx = 0;
+    std::map<size_t, int> m_outputIds;   // target index -> body it created
+    // Targets that can create a body: no host, and a region to push.
+    std::vector<size_t> freeTargets() const;
 
     // Cascade plumbing - see setSketchSource() in the public section.
     std::vector<int> m_sketchSourceIds;     // sketch id per target (-1 = none)
@@ -218,13 +219,12 @@ private:
     // Transactional edit-state rollback (see Operation::snapshotEditState):
     // without this, a failed editStep that rolls back Document bodies leaves
     // m_createdBodyIds / m_previousBodies cleared from the undo pass, so a
-    // subsequent undo() leaves orphan bodies and wipes m_reuseBodyIds (#257).
+    // subsequent undo() leaves orphan bodies and loses their ids (#257).
     struct EditSnap {
         std::vector<Target> targets;
         std::vector<std::pair<int, TopoDS_Shape>> previousBodies;
         std::vector<int> createdBodyIds;
-        std::vector<int> reuseBodyIds;
-        size_t reuseIdx = 0;
+        std::map<size_t, int> outputIds;
         std::unordered_map<int, materializr::topo::FaceIdMap> prevFaceIds;
         std::unordered_map<int, std::vector<int>> mintedIds;
         std::vector<materializr::topo::Ref> targetRefs;
