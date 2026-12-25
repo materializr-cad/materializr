@@ -98,9 +98,13 @@ private:
     gp_Ax3 m_profileFrame;
     bool m_hasProfileFrame = false;
     // m_profile came through setProfile and no rebuild has replaced it since.
-    // A join or a cut swaps such a profile for the one a rebuild makes, so its
-    // first run and every replay sweep the same faces in the same order. Not saved.
+    // m_pickRebuilt is then the same area as a rebuild makes it, once a join or a
+    // cut has asked for it. m_profile itself stays the pick: a step changed back
+    // to New Body must sweep that. Neither is saved.
     bool m_profileIsPicked = false;
+    TopoDS_Shape m_pickRebuilt;
+    // What this run sweeps: m_profile, or m_pickRebuilt for a join or a cut.
+    TopoDS_Shape profileToSweep(Document& doc);
     double m_distance = 10.0;
     ExtrudeDirection m_direction = ExtrudeDirection::Normal;
     ExtrudeMode m_mode = ExtrudeMode::NewBody;
@@ -173,10 +177,10 @@ private:
     struct ExecutedOutline { TopoDS_Shape shape; gp_Ax3 frame; };
     ExecutedOutline m_executed;
 
-    // True when the present m_profile can stand as the saved outline: a
+    // True when `profile`, on m_profileFrame, can stand as the saved outline: a
     // sketch-sourced profile on a known frame, with region points, whose
     // every face is planar and agrees with the frame plane.
-    bool profileStorable() const;
+    bool profileStorable(const TopoDS_Shape& profile) const;
 
     // Transactional edit-state rollback (see Operation::snapshotEditState):
     // a doomed replay's execute() may have overwritten the outline record.
