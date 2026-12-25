@@ -2,6 +2,8 @@
 #include "../core/Operation.h"
 #include "../core/Document.h"
 #include <TopoDS_Shape.hxx>
+#include <map>
+#include <utility>
 #include <vector>
 #include <string>
 #include <cstddef>   // size_t
@@ -71,17 +73,14 @@ private:
     double m_totalAngle = 360.0;
 
     std::vector<int> m_createdBodyIds;
-    // Persisted across undo so a redo reinserts each pattern copy under its
-    // previous id, letting Document's tombstone restore re-supply folder /
-    // colour / visibility / name.
-    std::vector<int> m_reuseBodyIds;
-    size_t m_reuseIdx = 0;
+    // Body id of each copy, by (position of its source, copy index). Kept across
+    // undo and count edits, so a copy gets its own id back.
+    std::map<std::pair<size_t, int>, int> m_copyIds;
 
     // Transactional edit-state rollback (see Operation::snapshotEditState, #257).
     struct EditSnap {
         std::vector<int> createdBodyIds;
-        std::vector<int> reuseBodyIds;
-        size_t reuseIdx = 0;
+        std::map<std::pair<size_t, int>, int> copyIds;
         bool valid = false;
     };
     EditSnap m_editSnap;

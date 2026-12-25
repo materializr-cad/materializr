@@ -73,13 +73,13 @@ bool PatternOp::execute(Document& doc) {
 
     try {
         m_createdBodyIds.clear();
-        m_reuseIdx = 0; // walks m_reuseBodyIds as each pattern copy is emitted
 
         const std::vector<int> sources = getBodyIds();
         const bool multi = sources.size() > 1;
         bool anySource = false;
 
-        for (int srcId : sources) {
+        for (size_t src = 0; src < sources.size(); ++src) {
+            const int srcId = sources[src];
             TopoDS_Shape sourceShape = doc.getBody(srcId);
             if (sourceShape.IsNull()) continue;
             anySource = true;
@@ -115,23 +115,21 @@ bool PatternOp::execute(Document& doc) {
                     return false;
                 }
 
-                // Reuse the prior id for this slot on redo so the body's folder
-                // / colour / visibility / name come back via Document's tombstone
-                // restore. On first execute m_reuseBodyIds is empty so addOrPutBody
-                // allocates a fresh id.
-                int newId = (m_reuseIdx < m_reuseBodyIds.size())
-                              ? m_reuseBodyIds[m_reuseIdx] : -1;
+                // The same copy gets the same id again, so its folder / colour /
+                // visibility / name come back via Document's tombstone restore.
+                const auto had = m_copyIds.find({src, i});
+                int newId = had != m_copyIds.end() ? had->second : -1;
                 // One source keeps the long-standing "Pattern N" names; with
                 // several, "Pattern 3" would repeat per source, so lead with the
                 // source's own name.
                 std::string label = "Pattern " + std::to_string(i);
                 if (multi) {
-                    const std::string src = doc.getBodyName(srcId);
-                    if (!src.empty()) label = src + " " + std::to_string(i);
+                    const std::string srcName = doc.getBodyName(srcId);
+                    if (!srcName.empty()) label = srcName + " " + std::to_string(i);
                 }
                 doc.addOrPutBody(newId, transform.Shape(), label);
                 m_createdBodyIds.push_back(newId);
-                ++m_reuseIdx;
+                m_copyIds[{src, i}] = newId;
             }
         }
 
@@ -152,14 +150,7 @@ bool PatternOp::undo(Document& doc) {
         for (int createdId : m_createdBodyIds) {
             doc.removeBody(createdId);
         }
-        // Save the ids for the next redo so addOrPutBody picks up the
-        // tombstoned folder / colour / visibility / name per copy. Guard
-        // against overwriting a populated pool if undo() runs with none.
-        if (!m_createdBodyIds.empty()) {
-            m_reuseBodyIds = std::move(m_createdBodyIds);
-            m_createdBodyIds.clear();
-        }
-        m_reuseIdx = 0;
+        m_createdBodyIds.clear();
         return true;
     } catch (...) {
         return false;
@@ -168,16 +159,14 @@ bool PatternOp::undo(Document& doc) {
 
 void PatternOp::snapshotEditState() {
     m_editSnap.createdBodyIds = m_createdBodyIds;
-    m_editSnap.reuseBodyIds   = m_reuseBodyIds;
-    m_editSnap.reuseIdx       = m_reuseIdx;
+    m_editSnap.copyIds        = m_copyIds;
     m_editSnap.valid          = true;
 }
 
 void PatternOp::restoreEditState() {
     if (!m_editSnap.valid) return;
     m_createdBodyIds = std::move(m_editSnap.createdBodyIds);
-    m_reuseBodyIds   = std::move(m_editSnap.reuseBodyIds);
-    m_reuseIdx       = m_editSnap.reuseIdx;
+    m_copyIds        = std::move(m_editSnap.copyIds);
     m_editSnap.valid = false;
 }
 
@@ -264,10 +253,13 @@ bool PatternOp::rehydrateFromReload(const ReloadState& state, Document& /*doc*/)
     // copy 0 is the original source, which the op never creates). Adopt them
     // as our post-execution state so undo() removes exactly these and a redo
     // / parameter-edit reuses their ids. Order matches execution order
-    // (preserved through save/load), so m_reuseBodyIds lines up on redo.
+    // (preserved through save/load), so each id goes back to its own copy.
     m_createdBodyIds = state.created;
-    m_reuseBodyIds.clear();
-    m_reuseIdx = 0;
+    m_copyIds.clear();
+    // Not from m_count: a count that was typed but not applied is saved too.
+    const size_t perSource = m_createdBodyIds.size() / getBodyIds().size();
+    for (size_t k = 0; perSource > 0 && k < perSource * getBodyIds().size(); ++k)
+        m_copyIds[{k / perSource, static_cast<int>(k % perSource) + 1}] = m_createdBodyIds[k];
     return true;
 }
 

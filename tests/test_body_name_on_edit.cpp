@@ -295,6 +295,62 @@ TEST(BodyNameOnEdit, RefusedEdit) {
 
 // ---- Pattern over two bodies ------------------------------------------------
 
+TEST(BodyNameOnEdit, PatternTwoSourcesCountUp) {
+    Document doc;
+    History hist;
+    ASSERT_NO_FATAL_FAILURE(buildPattern(doc, hist, 3));
+    ASSERT_TRUE(editCount(doc, hist, 4));
+    expectBracketOnlyOnFirstCopyOfB(doc, 4);
+}
+
+TEST(BodyNameOnEdit, PatternTwoSourcesCountDown) {
+    Document doc;
+    History hist;
+    ASSERT_NO_FATAL_FAILURE(buildPattern(doc, hist, 4));
+    ASSERT_TRUE(editCount(doc, hist, 3));
+    expectBracketOnlyOnFirstCopyOfB(doc, 3);
+}
+
+// Down until the renamed copy is gone, then up again: it comes back as it was.
+TEST(BodyNameOnEdit, PatternTwoSourcesDownThenUp) {
+    Document doc;
+    History hist;
+    ASSERT_NO_FATAL_FAILURE(buildPattern(doc, hist, 3));
+    const int last = bodyAt(doc, 20, 20);
+    ASSERT_GE(last, 0);
+    doc.setBodyName(last, "End stop");
+    ASSERT_TRUE(editCount(doc, hist, 2));
+    ASSERT_TRUE(editCount(doc, hist, 3));
+    expectBracketOnlyOnFirstCopyOfB(doc, 3);
+    const int again = bodyAt(doc, 20, 20);
+    ASSERT_GE(again, 0);
+    EXPECT_EQ(doc.getBodyName(again), "End stop");
+}
+
+// The first edit mixes old and new ids, so after the reopen the ids of the
+// copies are no longer in rising order.
+TEST(BodyNameOnEdit, PatternTwoSourcesAcrossReopen) {
+    Document doc, doc2;
+    History hist, hist2;
+    ASSERT_NO_FATAL_FAILURE(buildPattern(doc, hist, 3));
+    ASSERT_TRUE(editCount(doc, hist, 4));
+    ASSERT_TRUE(reopen(doc, hist, doc2, hist2));
+    ASSERT_TRUE(editCount(doc2, hist2, 5));
+    expectBracketOnlyOnFirstCopyOfB(doc2, 5);
+}
+
+// A count that was typed but not applied is saved with the step, so the file says
+// 4 while it holds the copies for 3.
+TEST(BodyNameOnEdit, PatternCountTypedButNotAppliedThenReopen) {
+    Document doc, doc2;
+    History hist, hist2;
+    ASSERT_NO_FATAL_FAILURE(buildPattern(doc, hist, 3));
+    stepAs<PatternOp>(hist, 0)->setCount(4);
+    ASSERT_TRUE(reopen(doc, hist, doc2, hist2));
+    ASSERT_TRUE(editCount(doc2, hist2, 4));
+    expectBracketOnlyOnFirstCopyOfB(doc2, 4);
+}
+
 // ---- Upstream of a boolean --------------------------------------------------
 
 // ---- The other steps that make one body --------------------------------------
