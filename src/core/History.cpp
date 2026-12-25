@@ -306,7 +306,7 @@ bool History::editStep(int index, Document& doc, bool transactional,
 
     // Snapshot the body IDs BEFORE any undo/replay. Used at the end to detect
     // and prune orphan bodies created when a downstream op has lost its
-    // reuseBodyIds (e.g., a push/pull op whose created-body tracking was
+    // output ids (e.g., a push/pull op whose created-body tracking was
     // corrupted in the saved file). Only applied in non-transactional (preview)
     // mode - transactional failures are already handled by restoreSnapshot.
     const std::vector<int> preEditBodyIds = doc.getAllBodyIds();
@@ -461,7 +461,7 @@ bool History::editStep(int index, Document& doc, bool transactional,
     // Problem: if a push/pull op's body-ID state was lost when the project
     // file was saved mid-undo (m_createdBodyIds was empty at save time so the
     // body ended up in HISTORY_INITIAL_COUNT instead of the op's diff), then
-    // on reload the op has empty m_reuseBodyIds. Its undo() is a no-op (leaves
+    // on reload the op has empty m_outputIds. Its undo() is a no-op (leaves
     // the phantom initialState body in the doc) and its execute() creates a
     // FRESH body with a new ID rather than reusing the original. The phantom
     // stays AND a duplicate appears - causing missing or misplaced geometry.
@@ -469,7 +469,7 @@ bool History::editStep(int index, Document& doc, bool transactional,
     // Fix: any body ID that wasn't in the document before this editStep but IS
     // there now is an orphan created by a stateless op. Remove it so only the
     // correctly-managed bodies remain. The op retains its m_createdBodyIds =
-    // {new_id} and m_reuseBodyIds will be set to {new_id} on the next undo(),
+    // {new_id} and m_outputIds keeps it across the next undo(),
     // so subsequent preview frames recreate and re-clean the same orphan via the
     // tombstone mechanism - cosmetically invisible to the user.
     //

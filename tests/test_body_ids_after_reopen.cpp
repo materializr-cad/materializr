@@ -306,6 +306,7 @@ INSTANTIATE_TEST_SUITE_P(Steps, BodyIdsInParams, ::testing::Values(
     HeldId{"pushpull_host", "pushpull", "dist=5;sym=0;cut=0;count=1;s0=1;r0=0;b0=7", true},
     HeldId{"extrude_target", "extrude", "sketch=1;dist=5;mode=1;target=7", true},
     HeldId{"revolve_target", "revolve", "sketch=1;angle=90;mode=1;target=7", true},
+    HeldId{"pushpull_made", "pushpull", "dist=5;sym=0;cut=0;count=1;s0=1;r0=0;b0=-1;o0=7", false},
     HeldId{"sweep", "sweep", "created=7;perp=0", false},
     HeldId{"loft", "loft", "solid=1;ruled=0;created=7;np=0", false},
     HeldId{"guided_loft", "guided_loft", "solid=1;created=7", false},

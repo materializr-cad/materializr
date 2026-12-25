@@ -395,7 +395,7 @@ bool BooleanOp::undo(Document& doc) {
         // boolean's own re-execute looks the tool up by m_toolBodyId. putBody
         // also pulls folder/colour/visibility back from the tombstone.
         if (m_removedToolId >= 0 && !m_previousToolShape.IsNull()) {
-            doc.putBody(m_toolBodyId, m_previousToolShape, "Boolean Tool (restored)");
+            doc.putBody(m_toolBodyId, m_previousToolShape);
             if (!m_prevToolFaceIds.empty())
                 doc.setBodyFaceIds(m_toolBodyId, m_prevToolFaceIds);
             m_removedToolId = -1;

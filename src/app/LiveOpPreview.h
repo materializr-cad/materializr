@@ -30,7 +30,7 @@ namespace materializr {
 //      history - resyncing without undo" bail-out for exactly this; these
 //      five never had one.
 //   2. A fresh op instance per frame throws away the id-reuse pool that
-//      PatternOp/LoftOp keep across undo (m_reuseBodyIds / m_createdBodyId),
+//      PatternOp/LoftOp keep across undo (m_copyIds / m_createdBodyId),
 //      so every created body changes id on every frame. Downstream references
 //      and the renderer's per-body slots both churn.
 //   3. The preview is a real, visible, undoable history step while the popup
