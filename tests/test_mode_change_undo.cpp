@@ -771,3 +771,181 @@ TEST(ModeChangeUndo, UndoAfterAnAppliedModeChangeAndReopen) {
     EXPECT_EQ(doc2.getAllBodyIds().size(), 2u);
     EXPECT_NEAR(volumeOf(doc2, s.a), kA, 1e-3);
 }
+
+// ---- editStep and the breakpoint --------------------------------------------
+
+// setBreakpoint only stores a number: the steps above it stay in the model. An edit
+// must take them back before it runs them again.
+TEST(EditStepBreakpoint, EditAboveTheBreakpointTakesTheOldRunBack) {
+    Scene s;
+    ASSERT_TRUE(s.hist.pushOperation(std::make_unique<LaterStep>(), s.doc));
+    auto* ex = s.extrude(ExtrudeMode::Subtract);
+    ASSERT_TRUE(ex);
+    ASSERT_TRUE(s.hist.pushOperation(std::make_unique<LaterStep>(), s.doc));
+    s.hist.setBreakpoint(0);
+    ex->setMode(ExtrudeMode::NewBody);
+    ASSERT_TRUE(s.apply(1));
+    EXPECT_NEAR(volumeOf(s.doc, s.a), kA, 1e-3) << "A keeps the pocket";
+    EXPECT_EQ(s.bodies(), 3u);
+    EXPECT_EQ(s.hist.currentStep(), 2) << "the step above the edited one fell out";
+}
+
+TEST(EditStepBreakpoint, EditBelowTheBreakpointKeepsTheStepsAbove) {
+    Scene s;
+    auto* ex = s.extrude(ExtrudeMode::Subtract);
+    ASSERT_TRUE(ex);
+    auto move = std::make_unique<TransformOp>();
+    move->setBodyId(s.a);
+    move->setType(TransformType::Translate);
+    move->setTranslation(100, 0, 0);
+    ASSERT_TRUE(s.hist.pushOperation(std::move(move), s.doc));
+    s.hist.setBreakpoint(0);
+    ex->setDistance(5);
+    ASSERT_TRUE(s.apply(0));
+    EXPECT_NEAR(volumeOf(s.doc, s.a), kA - kCut / 2, 1e-3);
+    EXPECT_GT(centreX(s.doc, s.a), 100) << "the move above the breakpoint is lost";
+    ASSERT_TRUE(s.hist.undo(s.doc));
+    ASSERT_TRUE(s.hist.undo(s.doc));
+    EXPECT_NEAR(volumeOf(s.doc, s.a), kA, 1e-3);
+    EXPECT_NEAR(centreX(s.doc, s.a), 10, 1e-6);
+}
+
+// Four steps; step 2 fails when step 0 is edited, so 2 and 3 wait above the tip.
+static void twoStepsAndTwoThatWait(Scene& s) {
+    for (int i = 0; i < 4; ++i)
+        ASSERT_TRUE(s.hist.pushOperation(std::make_unique<LaterStep>(), s.doc));
+    stepAs<LaterStep>(s.hist, 2)->fail = true;
+    ASSERT_FALSE(s.hist.editStep(0, s.doc, /*transactional=*/false));
+    ASSERT_EQ(s.hist.lastReplayFailure(), 2);
+}
+
+TEST(EditStepBreakpoint, TheFailedStepIsStillNamedAfterADelete) {
+    {
+        Scene s;
+        ASSERT_NO_FATAL_FAILURE(twoStepsAndTwoThatWait(s));
+        ASSERT_TRUE(s.hist.removeStep(3, s.doc));  // above it
+        EXPECT_EQ(s.hist.lastReplayFailure(), 2);
+        ASSERT_TRUE(s.hist.removeStep(2, s.doc));  // the failed step, now the last
+        EXPECT_EQ(s.hist.lastReplayFailure(), -1) << "names a step that is gone";
+    }
+    Scene s;
+    ASSERT_NO_FATAL_FAILURE(twoStepsAndTwoThatWait(s));
+    ASSERT_TRUE(s.hist.removeStep(0, s.doc));  // below it
+    EXPECT_EQ(s.hist.lastReplayFailure(), 1) << "names the wrong step";
+}
+
+// Step 2 failed and waits above the tip. An edit with the breakpoint below the tip
+// does not run it, so History must still say that it is out.
+TEST(EditStepBreakpoint, AStepThatWaitsAboveTheBreakpointIsNotForgotten) {
+    Scene s;
+    for (int i = 0; i < 3; ++i)
+        ASSERT_TRUE(s.hist.pushOperation(std::make_unique<LaterStep>(), s.doc));
+    stepAs<LaterStep>(s.hist, 2)->fail = true;
+    ASSERT_FALSE(s.hist.editStep(0, s.doc, /*transactional=*/false));
+    ASSERT_EQ(s.hist.lastReplayFailure(), 2);
+    ASSERT_EQ(s.hist.currentStep(), 1);
+    s.hist.setBreakpoint(0);
+    ASSERT_TRUE(s.apply(0));
+    EXPECT_EQ(s.hist.currentStep(), 1);
+    EXPECT_EQ(s.hist.lastReplayFailure(), 2);
+}
+
+// Step 1 cannot follow when step 0 is switched off. It is skipped, and the steps above
+// it stay applied. An edit of a LATER step does not run step 1, so it is still out. An
+// edit at or below it does run it.
+TEST(EditStepBreakpoint, AnEditAboveTheFailedStepDoesNotClearIt) {
+    Scene s;
+    for (int i = 0; i < 4; ++i)
+        ASSERT_TRUE(s.hist.pushOperation(std::make_unique<LaterStep>(), s.doc));
+    stepAs<LaterStep>(s.hist, 1)->fail = true;
+    ASSERT_FALSE(s.hist.setStepEnabled(0, false, s.doc));
+    ASSERT_EQ(s.hist.lastReplayFailure(), 1);
+    ASSERT_EQ(s.hist.currentStep(), 3);
+    ASSERT_TRUE(s.apply(2));
+    EXPECT_EQ(s.hist.lastReplayFailure(), 1) << "step 1 did not run, but the warning is gone";
+    ASSERT_TRUE(s.hist.undo(s.doc));  // Undo takes the warning away on purpose
+    s.hist.suspendStep(1);
+    ASSERT_TRUE(s.apply(3));          // rolls forward to step 3
+    EXPECT_EQ(s.hist.lastReplayFailure(), 1) << "the same, on the way forward";
+    stepAs<LaterStep>(s.hist, 1)->fail = false;
+    ASSERT_TRUE(s.apply(0));
+    EXPECT_EQ(s.hist.lastReplayFailure(), -1);
+}
+
+// A new step erases the steps that wait. The warning must not move to the new step.
+TEST(EditStepBreakpoint, ANewStepEndsTheWarningOfTheStepsItErases) {
+    Scene s;
+    ASSERT_NO_FATAL_FAILURE(twoStepsAndTwoThatWait(s));
+    ASSERT_TRUE(s.hist.pushOperation(std::make_unique<LaterStep>(), s.doc));
+    ASSERT_EQ(s.hist.stepCount(), 3);  // the new step is number 2, as the failed one was
+    EXPECT_EQ(s.hist.lastReplayFailure(), -1) << "names the new step";
+    auto failTheLast = [&] {
+        stepAs<LaterStep>(s.hist, 2)->fail = true;
+        ASSERT_FALSE(s.hist.editStep(0, s.doc, /*transactional=*/false));
+        ASSERT_EQ(s.hist.lastReplayFailure(), 2);
+    };
+    ASSERT_NO_FATAL_FAILURE(failTheLast());
+    s.hist.pushExecuted(std::make_unique<LaterStep>(), s.doc);
+    EXPECT_EQ(s.hist.lastReplayFailure(), -1) << "names the step that was recorded";
+    ASSERT_NO_FATAL_FAILURE(failTheLast());
+    s.hist.dropRedoTail();
+    EXPECT_EQ(s.hist.lastReplayFailure(), -1) << "names a step that is gone";
+}
+
+// Step 2 is skipped while step 1 is on. Deleting step 1 runs step 2 again, and it works.
+TEST(EditStepBreakpoint, ADeleteThatRunsTheFailedStepAgainEndsTheWarning) {
+    Scene s;
+    for (int i = 0; i < 4; ++i)
+        ASSERT_TRUE(s.hist.pushOperation(std::make_unique<LaterStep>(), s.doc));
+    ASSERT_TRUE(s.hist.setStepEnabled(1, false, s.doc));
+    stepAs<LaterStep>(s.hist, 2)->fail = true;
+    ASSERT_FALSE(s.hist.setStepEnabled(1, true, s.doc));
+    ASSERT_EQ(s.hist.lastReplayFailure(), 2);
+    ASSERT_EQ(s.hist.currentStep(), 3);
+    stepAs<LaterStep>(s.hist, 2)->fail = false;
+    ASSERT_TRUE(s.hist.removeStep(1, s.doc));
+    EXPECT_EQ(s.hist.lastReplayFailure(), -1) << "the step is back, the warning is not true";
+
+    // The marked step is the tip, and the step above it was undone, it did not fail.
+    ASSERT_TRUE(s.hist.undo(s.doc));
+    s.hist.suspendStep(1);
+    ASSERT_TRUE(s.hist.removeStep(1, s.doc));
+    EXPECT_EQ(s.hist.lastReplayFailure(), -1) << "names the step that was undone";
+
+    // Deleting an undone step runs nothing, so a mark below it stays.
+    s.hist.suspendStep(0);
+    ASSERT_TRUE(s.hist.removeStep(1, s.doc));
+    EXPECT_EQ(s.hist.lastReplayFailure(), 0);
+}
+
+// A new step goes below a Thread on the same body, and the Thread is cut again.
+TEST(EditStepBreakpoint, TheWarningFollowsItsStepWhenAStepGoesBelowAThread) {
+    struct OnA : LaterStep {
+        int body = -1;
+        const char* type = "test_later";
+        std::string typeId() const override { return type; }
+        std::vector<int> plannedBodyIds() const override { return {body}; }
+        OperationDiff captureDiff() const override {
+            OperationDiff d;
+            d.modifiedBefore.push_back({body, TopoDS_Shape()});
+            return d;
+        }
+    };
+    auto onBody = [](int body, const char* type) {
+        auto op = std::make_unique<OnA>();
+        op->body = body;
+        op->type = type;
+        return op;
+    };
+    for (int marked : {0, 1}) {
+        Scene s;
+        ASSERT_TRUE(s.hist.pushOperation(onBody(s.a, "thread"), s.doc));
+        ASSERT_TRUE(s.hist.pushOperation(onBody(s.b, "test_later"), s.doc));
+        s.hist.suspendStep(marked);
+        ASSERT_TRUE(s.hist.pushOperation(onBody(s.a, "test_later"), s.doc));
+        ASSERT_EQ(s.hist.stepCount(), 3);
+        ASSERT_EQ(s.hist.getStep(1)->typeId(), "thread") << "the new step is not below it";
+        // The Thread ran again. The step on B did not: it is number 2 now.
+        EXPECT_EQ(s.hist.lastReplayFailure(), marked == 0 ? -1 : 2);
+    }
+}
