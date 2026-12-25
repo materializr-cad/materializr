@@ -156,7 +156,7 @@ private:
     bool m_recoveryTried = false;
 
     // Outline of the last SUCCESSFUL execute: the profile that was swept and
-    // the sketch plane frame it lies on. Carried by the FIRST save (fp/fpf)
+    // the sketch plane frame it lies on. Written by every save (fp/fpf)
     // so a reload skips the recovery boolean outright. Cleared by a NewBody
     // success or by a boolean success whose profile is not storable; left
     // untouched when an execute fails.

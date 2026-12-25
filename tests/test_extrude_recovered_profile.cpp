@@ -362,10 +362,10 @@ struct Rig {
         ASSERT_NEAR(std::abs(v), volume, 0.5);
         gp_XYZ m = now.CentreOfMass().XYZ() * now.Mass();
         if (!whole) m -= was.CentreOfMass().XYZ() * was.Mass();
-        const gp_Pnt at = local(gp_Pnt(m / v));
-        EXPECT_NEAR(at.X(), x, 0.05);
-        EXPECT_NEAR(at.Y(), y, 0.05);
-        EXPECT_NEAR(at.Z(), z, 0.05);
+        const gp_Pnt centre = local(gp_Pnt(m / v));
+        EXPECT_NEAR(centre.X(), x, 0.05);
+        EXPECT_NEAR(centre.Y(), y, 0.05);
+        EXPECT_NEAR(centre.Z(), z, 0.05);
     }
 };
 

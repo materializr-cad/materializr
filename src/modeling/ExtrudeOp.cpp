@@ -823,8 +823,8 @@ bool ExtrudeOp::execute(Document& doc) {
             }
         }
 
-        // Outline of THIS successful execute, for the first save's fp/fpf
-        // records (see serializeStepText). A NewBody step has nothing to
+        // Outline of THIS successful execute, for the fp/fpf records of a save
+        // (see serializeStepText). A NewBody step has nothing to
         // carry - its reload path derives the footprint from the created
         // body itself. Failures above returned early and never got here, so
         // a failed execute leaves the previous record untouched.
@@ -869,8 +869,8 @@ bool ExtrudeOp::undo(Document& doc) {
 // region points present, at least one face, and EVERY face planar with its
 // oriented normal equal to the frame direction (1e-4 rad) and its plane
 // within 1e-4 mm of the frame plane. Anything else (a curved face, a tilted
-// or offset plane) makes the outline unrepresentable as fp/fpf, so the save
-// simply carries nothing and the reload recovers the old way.
+// or offset plane) cannot stand as fp/fpf, so the save writes what
+// serializeParams() would and the reload recovers the old way.
 bool ExtrudeOp::profileStorable() const {
     if (m_sketchId < 0 || !m_hasProfileFrame) return false;
     if (m_regionPts.empty()) return false;
@@ -889,10 +889,7 @@ bool ExtrudeOp::profileStorable() const {
             // with the plane (faceToPlane), so a profile facing the other way
             // would come back sweeping in the opposite direction.
             if (!nd.IsEqual(pln.Axis().Direction(), 1e-4)) return false;
-            // Signed offset of the face plane along the frame normal.
-            const gp_Vec d(pln.Axis().Direction());
-            double s = std::abs(gp_Vec(pln.Location(), fp.Location()).Dot(d));
-            if (s > 1e-4) return false;
+            if (pln.Distance(fp.Location()) > 1e-4) return false;
             any = true;
         } catch (...) {
             return false;
