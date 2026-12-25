@@ -250,7 +250,7 @@ namespace {
 constexpr double kDist = 5.0;
 
 // Everything below is in the sketch's own coordinates at the start of the test:
-// region A is 10 x 10 at the origin, B is 10 x 10 at x = 40, and the optional
+// region A is 10 x 10 at the origin, B is 10 x 10 at x = 70, and the optional
 // neighbour of A shares the line x = 10 with it.
 struct Rig {
     Document doc;
@@ -260,7 +260,9 @@ struct Rig {
     TopoDS_Shape uncut;
     ExtrudeMode mode;
     int sid = -1, body = -1, divider = -1;
+    int made = -1;                        // the body of a New Body step
     int a = -1, b = -1, c = -1, d = -1;   // corners of A
+    int e = -1, f = -1;                   // far corners of the neighbour
 
     explicit Rig(ExtrudeMode m, bool neighbour = false,
                  const gp_Pln& pln = gp_Pln(gp_Ax3(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1), gp_Dir(1, 0, 0))))
@@ -270,10 +272,10 @@ struct Rig {
         c = sk->addPoint({10, 10}); d = sk->addPoint({0, 10});
         sk->addLine(a, b); divider = sk->addLine(b, c); sk->addLine(c, d); sk->addLine(d, a);
         if (neighbour) {
-            const int e = sk->addPoint({20, 0}), f = sk->addPoint({20, 10});
+            e = sk->addPoint({20, 0}); f = sk->addPoint({20, 10});
             sk->addLine(b, e); sk->addLine(e, f); sk->addLine(f, c);
         }
-        sk->addRectangle({40, 0}, {50, 10});
+        sk->addRectangle({70, 0}, {80, 10});
         sid = doc.addSketch(sk, "Sketch");
         // The block has a face on the sketch plane; a join grows out of it, a
         // cut or an intersection goes into it.
@@ -294,22 +296,28 @@ struct Rig {
         return gp_Pnt(v.Dot(ax.XDirection()), v.Dot(ax.YDirection()), v.Dot(ax.Direction()));
     }
 
-    TopoDS_Shape regionA() const {
+    TopoDS_Shape regionAt(glm::vec2 p) const {
         for (const auto& r : sk->buildRegions())
-            if (sk->isPointInRegion(r, {5, 5})) return r.face;
+            if (sk->isPointInRegion(r, p)) return r.face;
         return {};
     }
+    TopoDS_Shape regionA() const { return regionAt({5, 5}); }
 
     // Region A, applied the way a pick in the viewport does it.
-    ExtrudeOp* extrudeA() {
+    ExtrudeOp* extrudeA() { return extrude(regionA()); }
+    ExtrudeOp* extrude(const TopoDS_Shape& profile,
+                       ExtrudeDirection dir = ExtrudeDirection::Normal) {
         auto op = std::make_unique<ExtrudeOp>();
-        op->setProfile(regionA());
+        ExtrudeOp* raw = op.get();
+        op->setProfile(profile);
         op->setSketchSource(sid);
         op->setDistance(kDist);
+        op->setDirection(dir);
         op->setMode(mode);
-        op->setTargetBody(body);
+        if (mode != ExtrudeMode::NewBody) op->setTargetBody(body);
         if (!hist.pushOperation(std::move(op), doc)) return nullptr;
-        return extrude();
+        if (mode == ExtrudeMode::NewBody) made = raw->createdBodyId();
+        return raw;
     }
     ExtrudeOp* extrude() {
         for (int i = 0; i < hist.stepCount(); ++i)
@@ -342,6 +350,21 @@ struct Rig {
         EXPECT_TRUE(op->rehydrateFromReload(rs, doc));
         return op;
     }
+    // Save, close, open: the real bodies before and after the step.
+    std::unique_ptr<ExtrudeOp> reopen(const ExtrudeOp& saved) { return reopen(saved.serializeForSave()); }
+    std::unique_ptr<ExtrudeOp> reopen(const std::string& text) {
+        if (mode != ExtrudeMode::NewBody) return reload(text, uncut, doc.getBody(body));
+        return reopenNewBody(text, made);
+    }
+    std::unique_ptr<ExtrudeOp> reopenNewBody(const std::string& text, int id) {
+        auto op = std::make_unique<ExtrudeOp>();
+        EXPECT_TRUE(op->deserializeParams(text));
+        Operation::ReloadState rs;
+        rs.created.push_back(id);
+        rs.createdAfter.push_back({id, doc.getBody(id)});
+        EXPECT_TRUE(op->rehydrateFromReload(rs, doc));
+        return op;
+    }
     std::unique_ptr<ExtrudeOp> reloadNothingToRecover(const std::string& text) {
         return reload(text, uncut, uncut);
     }
@@ -355,9 +378,10 @@ struct Rig {
     // Volume and centre (sketch coordinates) of what the step added, removed or kept.
     void expectMade(double volume, double x, double y, double z = kDist / 2) const {
         GProp_GProps now, was;
-        BRepGProp::VolumeProperties(doc.getBody(body), now);
+        const bool newBody = mode == ExtrudeMode::NewBody;
+        BRepGProp::VolumeProperties(doc.getBody(newBody ? made : body), now);
         BRepGProp::VolumeProperties(uncut, was);
-        const bool whole = mode == ExtrudeMode::Intersect;
+        const bool whole = newBody || mode == ExtrudeMode::Intersect;
         const double v = whole ? now.Mass() : now.Mass() - was.Mass();
         ASSERT_NEAR(std::abs(v), volume, 0.5);
         gp_XYZ m = now.CentreOfMass().XYZ() * now.Mass();
@@ -411,6 +435,8 @@ public:
     std::string typeId() const override { return "failondemand"; }
 };
 
+const ExtrudeMode kAllModes[] = {ExtrudeMode::NewBody, ExtrudeMode::Union, ExtrudeMode::Subtract,
+                                 ExtrudeMode::Intersect};
 const ExtrudeMode kBooleanModes[] = {ExtrudeMode::Union, ExtrudeMode::Subtract, ExtrudeMode::Intersect};
 
 gp_Pln tiltedPlane() {
@@ -514,9 +540,11 @@ TEST(ExtrudeStoredOutline, SameResultAsTheRecoveredOne) {
                 std::string text = op->serializeForSave();
                 ASSERT_NEAR(storedOutlineArea(text), 100.0, 1e-3);
                 if (!stored) text = withoutOutline(text);
-                auto re = rig.reload(text, rig.uncut, rig.doc.getBody(rig.body));
-                if (merge) rig.sk->removeElement(rig.divider);   // 10 x 10 becomes 20 x 10
-                else rig.moveRegionAAway();
+                // 10 x 10 becomes 20 x 10 before the load: the file does not agree
+                // with its own sketch, which is what the outline is for (#53).
+                if (merge) rig.sk->removeElement(rig.divider);
+                auto re = rig.reopen(text);
+                if (!merge) rig.moveRegionAAway();
                 rig.rerun(*re);
                 rig.expectMade(500, 5, 5);
             }
@@ -540,6 +568,10 @@ TEST(ExtrudeStoredOutline, EditAfterAReloadIsStored) {
     rig.rerun(*re);
     rig.expectMade(700, 7, 5);
     EXPECT_NEAR(storedOutlineArea(re->serializeForSave()), 140.0, 1e-3);
+    rig.widenA(16);
+    rig.rerun(*re);
+    rig.expectMade(800, 8, 5);
+    EXPECT_NEAR(storedOutlineArea(re->serializeForSave()), 160.0, 1e-3);
 }
 
 // A later step fails, so the edit is rolled back: the outline goes back with the
@@ -630,4 +662,298 @@ TEST(ExtrudeStoredOutline, ReadingTheLiveParamsBackChangesNothing) {
     rig.sk->removeElement(rig.divider);
     rig.rerun(*op);
     rig.expectMade(1000, 10, 5);
+}
+
+// ── A region stretched after a reopen is followed ───────────────────────────
+// The saved outline stands in when the sketch no longer matches the body (#53).
+// Only a load knows the outline, so a project that was reopened refused an edit
+// that the same project followed before it was closed: a 10 x 10 pocket pulled
+// to 16 x 10 went back to 10 x 10. When sketch and body agree on load, a later
+// difference is an edit and must be followed.
+
+TEST(ExtrudeStretchAfterReopen, StretchIsFollowed) {
+    for (ExtrudeMode m : kAllModes) {
+        SCOPED_TRACE(static_cast<int>(m));
+        Rig rig(m);
+        ExtrudeOp* op = rig.extrudeA();
+        ASSERT_NE(op, nullptr);
+        auto re = rig.reopen(*op);
+        rig.widenA(16);
+        rig.rerun(*re);
+        rig.expectMade(800, 8, 5);
+    }
+}
+
+// Also what undoing a saved step that drew the dividing line comes down to.
+TEST(ExtrudeStretchAfterReopen, DeletedDividerIsFollowed) {
+    for (ExtrudeMode m : kAllModes) {
+        SCOPED_TRACE(static_cast<int>(m));
+        Rig rig(m, /*neighbour=*/true);
+        ExtrudeOp* op = rig.extrudeA();
+        ASSERT_NE(op, nullptr);
+        auto re = rig.reopen(*op);
+        rig.sk->removeElement(rig.divider);
+        rig.rerun(*re);
+        rig.expectMade(1000, 10, 5);
+    }
+}
+
+TEST(ExtrudeStretchAfterReopen, StretchSurvivesASecondReopen) {
+    for (ExtrudeMode m : kAllModes) {
+        SCOPED_TRACE(static_cast<int>(m));
+        Rig rig(m);
+        ExtrudeOp* op = rig.extrudeA();
+        ASSERT_NE(op, nullptr);
+        auto first = rig.reopen(*op);
+        rig.widenA(16);
+        rig.rerun(*first);
+        rig.expectMade(800, 8, 5);
+        auto second = rig.reopen(*first);
+        rig.rerun(*second);
+        rig.expectMade(800, 8, 5);
+        rig.widenA(26);
+        rig.rerun(*second);
+        rig.expectMade(1300, 13, 5);
+    }
+}
+
+// The next four hold the protection of old files: sketch and body differ on load.
+TEST(ExtrudeStretchAfterReopen, SketchChangedBeforeTheLoadKeepsTheBody) {
+    for (ExtrudeMode m : kAllModes) {
+        SCOPED_TRACE(static_cast<int>(m));
+        Rig rig(m, /*neighbour=*/true);
+        ExtrudeOp* op = rig.extrudeA();
+        ASSERT_NE(op, nullptr);
+        rig.sk->removeElement(rig.divider);
+        auto re = rig.reopen(*op);
+        rig.rerun(*re);
+        rig.expectMade(500, 5, 5);
+        rig.rerun(*re);
+        rig.expectMade(500, 5, 5);
+    }
+}
+
+TEST(ExtrudeStretchAfterReopen, SlightlyChangedBeforeTheLoadIsNotAgreement) {
+    for (ExtrudeMode m : kAllModes) {
+        SCOPED_TRACE(static_cast<int>(m));
+        Rig rig(m);
+        ExtrudeOp* op = rig.extrudeA();
+        ASSERT_NE(op, nullptr);
+        rig.widenA(14);
+        auto re = rig.reopen(*op);
+        rig.widenA(20);
+        rig.rerun(*re);
+        rig.expectMade(500, 5, 5);
+    }
+}
+
+TEST(ExtrudeStretchAfterReopen, RegionGoneOnLoadIsNotAgreement) {
+    for (ExtrudeMode m : kAllModes) {
+        SCOPED_TRACE(static_cast<int>(m));
+        Rig rig(m, /*neighbour=*/true);
+        ExtrudeOp* op = rig.extrudeA();
+        ASSERT_NE(op, nullptr);
+        rig.moveRegionAAway();
+        auto re = rig.reopen(*op);
+        rig.sk->movePoint(rig.a, {0, 0});
+        rig.sk->movePoint(rig.b, {10, 0});
+        rig.sk->movePoint(rig.c, {10, 10});
+        rig.sk->movePoint(rig.d, {0, 10});
+        rig.sk->removeElement(rig.divider);
+        rig.rerun(*re);
+        rig.expectMade(500, 5, 5);
+    }
+}
+
+TEST(ExtrudeStretchAfterReopen, SameAreaInAnotherPlaceIsNotAgreement) {
+    for (ExtrudeMode m : kAllModes) {
+        SCOPED_TRACE(static_cast<int>(m));
+        Rig rig(m);
+        ExtrudeOp* op = rig.extrudeA();
+        ASSERT_NE(op, nullptr);
+        for (int id : {rig.a, rig.b, rig.c, rig.d}) {
+            const glm::vec2 p = rig.sk->getPoint(id)->pos;
+            rig.sk->movePoint(id, {p.x + 3, p.y});
+        }
+        auto re = rig.reopen(*op);
+        rig.widenA(23);   // 3 to 23: twice the width
+        rig.rerun(*re);
+        rig.expectMade(500, 5, 5);
+    }
+}
+
+TEST(ExtrudeStretchAfterReopen, OutlineStillStandsInWhenTheRegionIsGone) {
+    for (ExtrudeMode m : kAllModes) {
+        SCOPED_TRACE(static_cast<int>(m));
+        Rig rig(m);
+        ExtrudeOp* op = rig.extrudeA();
+        ASSERT_NE(op, nullptr);
+        auto re = rig.reopen(*op);
+        rig.moveRegionAAway();
+        rig.rerun(*re);
+        rig.expectMade(500, 5, 5);
+    }
+}
+
+// Two steps on the two sides of the divider: both take the whole, as they do in
+// a project that was never closed.
+TEST(ExtrudeStretchAfterReopen, TwoStepsBehaveAsInAnOpenProject) {
+    auto run = [](bool reopened) {
+        Rig rig(ExtrudeMode::NewBody, /*neighbour=*/true);
+        ExtrudeOp* one = rig.extrude(rig.regionAt({5, 5}));
+        const int idOne = rig.made;
+        ExtrudeOp* two = rig.extrude(rig.regionAt({15, 5}));
+        const int idTwo = rig.made;
+        std::unique_ptr<ExtrudeOp> reOne, reTwo;
+        if (reopened) {
+            reOne = rig.reopenNewBody(one->serializeForSave(), idOne);
+            reTwo = rig.reopenNewBody(two->serializeForSave(), idTwo);
+            one = reOne.get();
+            two = reTwo.get();
+        }
+        rig.sk->removeElement(rig.divider);
+        rig.rerun(*one);
+        rig.rerun(*two);
+        rig.made = idOne;
+        rig.expectMade(1000, 10, 5);
+        rig.made = idTwo;
+        rig.expectMade(1000, 10, 5);
+    };
+    { SCOPED_TRACE("open"); run(false); }
+    { SCOPED_TRACE("reopened"); run(true); }
+}
+
+// A body extruded to both sides has an end face on each side of the sketch. Its
+// outline is one of them, not both on top of each other.
+TEST(ExtrudeStretchAfterReopen, BothSidesStretchIsFollowed) {
+    Rig rig(ExtrudeMode::NewBody);
+    ExtrudeOp* op = rig.extrude(rig.regionA(), ExtrudeDirection::Symmetric);
+    ASSERT_NE(op, nullptr);
+    GProp_GProps g;
+    BRepGProp::VolumeProperties(rig.doc.getBody(rig.made), g);
+    auto re = rig.reopen(*op);
+    rig.widenA(40);
+    rig.rerun(*re);
+    rig.expectMade(4 * g.Mass(), 20, 5, 0);
+}
+
+TEST(ExtrudeStretchAfterReopen, BothSidesOutlineIsNotDoubled) {
+    Rig rig(ExtrudeMode::NewBody);
+    ExtrudeOp* op = rig.extrude(rig.regionA(), ExtrudeDirection::Symmetric);
+    ASSERT_NE(op, nullptr);
+    GProp_GProps g;
+    BRepGProp::VolumeProperties(rig.doc.getBody(rig.made), g);
+    auto re = rig.reopen(*op);
+    rig.moveRegionAAway();
+    rig.rerun(*re);
+    rig.expectMade(g.Mass(), 5, 5, 0);
+}
+
+// But a cut can reach different regions on the two sides: here the body is above
+// region A and below region B, at the same distance. Both are the outline.
+TEST(ExtrudeStretchAfterReopen, BothSidesWithDifferentRegionsKeepsBoth) {
+    Rig rig(ExtrudeMode::Subtract);
+    BRep_Builder bb;
+    TopoDS_Compound body;
+    bb.MakeCompound(body);
+    bb.Add(body, BRepPrimAPI_MakeBox(gp_Pnt(-5, -5, 1), 20, 60, 19).Shape());
+    bb.Add(body, BRepPrimAPI_MakeBox(gp_Pnt(65, -5, -20), 20, 60, 19).Shape());
+    rig.uncut = body;
+    rig.doc.updateBody(rig.body, body);
+    TopoDS_Compound both;
+    bb.MakeCompound(both);
+    bb.Add(both, rig.regionAt({5, 5}));
+    bb.Add(both, rig.regionAt({75, 5}));
+    ExtrudeOp* op = rig.extrude(both, ExtrudeDirection::Symmetric);
+    ASSERT_NE(op, nullptr);
+    GProp_GProps was, now;
+    BRepGProp::VolumeProperties(rig.uncut, was);
+    BRepGProp::VolumeProperties(rig.doc.getBody(rig.body), now);
+    const double removed = was.Mass() - now.Mass();
+    ASSERT_GT(removed, 1.0);
+    auto re = rig.reopen(withoutOutline(op->serializeForSave()));
+    for (const auto& pt : rig.sk->getPoints())
+        rig.sk->movePoint(pt.id, {pt.pos.x, pt.pos.y + 30});
+    rig.rerun(*re);
+    rig.expectMade(removed, 40, 5, 0);
+}
+
+// A draft away from the origin tapers the end face on the sketch plane as well.
+TEST(ExtrudeStretchAfterReopen, DraftedBodyDoesNotDriftWithEveryReopen) {
+    Rig rig(ExtrudeMode::NewBody, false,
+            gp_Pln(gp_Ax3(gp_Pnt(0, 0, 30), gp_Dir(0, 0, 1), gp_Dir(1, 0, 0))));
+    auto drafted = std::make_unique<ExtrudeOp>();
+    drafted->setProfile(rig.regionA());
+    drafted->setSketchSource(rig.sid);
+    drafted->setDistance(kDist);
+    drafted->setMode(ExtrudeMode::NewBody);
+    drafted->setDraftAngle(3.0);
+    ASSERT_TRUE(drafted->execute(rig.doc));
+    rig.made = drafted->createdBodyId();
+    rig.moveRegionAAway();
+    std::unique_ptr<ExtrudeOp> last = std::move(drafted);
+    double volume[3];
+    for (double& v : volume) {
+        last = rig.reopen(*last);
+        rig.rerun(*last);
+        GProp_GProps g;
+        BRepGProp::VolumeProperties(rig.doc.getBody(rig.made), g);
+        v = g.Mass();
+    }
+    EXPECT_NEAR(volume[1], volume[0], 1e-3);
+    EXPECT_NEAR(volume[2], volume[0], 1e-3);
+}
+
+// The outline of a new body is read from the body on every load, together with
+// the plane it lies on.
+TEST(ExtrudeStretchAfterReopen, NewBodyOutlineFollowsAMovedSketch) {
+    Rig rig(ExtrudeMode::NewBody);
+    ExtrudeOp* op = rig.extrudeA();
+    ASSERT_NE(op, nullptr);
+    auto first = rig.reopen(*op);
+    rig.sk->setPlane(rig.start.Translated(gp_Vec(20, 0, 0)));
+    rig.rerun(*first);
+    rig.expectMade(500, 25, 5);
+    auto second = rig.reopen(*first);
+    rig.moveRegionAAway();
+    rig.rerun(*second);
+    rig.expectMade(500, 25, 5);
+}
+
+// Two adjacent regions leave ONE outline face, which must not be counted twice.
+// (Not for a join or a cut: those refuse two touching regions after any sketch
+// edit, also in a project that was never closed.)
+TEST(ExtrudeStretchAfterReopen, TwoAdjacentRegionsInOneStep) {
+    for (ExtrudeMode m : {ExtrudeMode::NewBody, ExtrudeMode::Intersect}) {
+        SCOPED_TRACE(static_cast<int>(m));
+        Rig rig(m, /*neighbour=*/true);
+        BRep_Builder bb;
+        TopoDS_Compound both;
+        bb.MakeCompound(both);
+        bb.Add(both, rig.regionAt({5, 5}));
+        bb.Add(both, rig.regionAt({15, 5}));
+        ExtrudeOp* op = rig.extrude(both);
+        ASSERT_NE(op, nullptr);
+        rig.expectMade(1000, 10, 5);
+        auto re = rig.reopen(*op);
+        rig.sk->movePoint(rig.e, {50, 0});
+        rig.sk->movePoint(rig.f, {50, 10});
+        rig.rerun(*re);
+        rig.expectMade(2500, 25, 5);
+    }
+}
+
+// The limit: a cut that was half over air, from a file without its outline. Only
+// the half inside the body can be recovered, so sketch and outline never agree.
+TEST(ExtrudeStretchAfterReopen, CutHalfOverAirWithoutAStoredOutlineKeepsTheBody) {
+    Rig rig(ExtrudeMode::Subtract);
+    rig.uncut = BRepPrimAPI_MakeBox(gp_Pnt(5, -60, 0), 115, 120, 20).Shape();
+    rig.doc.updateBody(rig.body, rig.uncut);
+    ExtrudeOp* op = rig.extrudeA();
+    ASSERT_NE(op, nullptr);
+    rig.expectMade(250, 7.5, 5);
+    auto re = rig.reopen(withoutOutline(op->serializeForSave()));
+    rig.widenA(16);
+    rig.rerun(*re);
+    rig.expectMade(250, 7.5, 5);
 }

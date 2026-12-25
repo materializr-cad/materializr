@@ -154,6 +154,12 @@ private:
     // The boolean-mode footprint recovery has run (or a save recorded its
     // outcome), so a reload must not pay for the cut again.
     bool m_recoveryTried = false;
+    // The last rebuildProfileFromSketch found regions that cover the same area
+    // in the same place as their recovered outline.
+    bool m_matchedOutline = false;
+    // That was so when the step was loaded: sketch and body agreed, so a later
+    // difference is an edit to follow. Not saved; every load decides again.
+    bool m_sketchAgreedOnLoad = false;
 
     // Outline of the last SUCCESSFUL execute: the profile that was swept and
     // the sketch plane frame it lies on. Written by every save (fp/fpf)
