@@ -103,9 +103,7 @@ bool History::pushOperationImpl(std::unique_ptr<Operation> op, Document& doc) {
     op->rememberGoodParams();
 
     // Clear any redo stack (operations beyond current index)
-    if (m_currentIndex + 1 < static_cast<int>(m_operations.size())) {
-        m_operations.erase(m_operations.begin() + m_currentIndex + 1, m_operations.end());
-    }
+    dropRedoTail();
 
     // Push the operation
     m_operations.push_back(std::move(op));
@@ -125,9 +123,7 @@ void History::pushExecuted(std::unique_ptr<Operation> op) {
     ++m_revision;
     if (!op) return;
     op->rememberGoodParams(); // already-applied params are by definition good
-    if (m_currentIndex + 1 < static_cast<int>(m_operations.size())) {
-        m_operations.erase(m_operations.begin() + m_currentIndex + 1, m_operations.end());
-    }
+    dropRedoTail();
     m_operations.push_back(std::move(op));
     m_currentIndex = static_cast<int>(m_operations.size()) - 1;
     if (m_eventBus) m_eventBus->publish(materializr::HistoryStepEvent{m_currentIndex, false});
@@ -340,10 +336,9 @@ bool History::editStep(int index, Document& doc, bool transactional,
         m_currentIndex = savedIndex;
     };
 
-    int limit = m_currentIndex;
-    if (m_breakpoint >= 0 && m_breakpoint < limit) {
-        limit = m_breakpoint;
-    }
+    // The last step that is in the model. Not the breakpoint: setBreakpoint only
+    // stores a number, the steps above it stay applied.
+    const int limit = m_currentIndex;
 
     if (index > limit) {
         // The step isn't currently applied - e.g. it was suspended by an
@@ -362,9 +357,7 @@ bool History::editStep(int index, Document& doc, bool transactional,
             }
             m_currentIndex = i;
         }
-        if (m_failedReplayAt >= 0 && m_currentIndex >= m_failedReplayAt) {
-            m_failedReplayAt = -1;
-        }
+        clearReplayFailureIfRan(limit + 1, index);
         resolveMates(doc, /*regenerated=*/true);
         return true;
     }
@@ -453,7 +446,9 @@ bool History::editStep(int index, Document& doc, bool transactional,
             }
             m_currentIndex = i;
         }
-        if (cleared) m_failedReplayAt = -1;
+        // Not when the breakpoint stopped the retry below the failed step, or when
+        // the failed step is below `index` and so did not run.
+        if (cleared) clearReplayFailureIfRan(index, m_currentIndex);
     }
 
     // Orphan-body cleanup (non-transactional / preview mode only).
@@ -498,6 +493,12 @@ bool History::editStep(int index, Document& doc, bool transactional,
     return true;
 }
 
+void History::clearReplayFailureIfRan(int first, int last) {
+    const bool ran = m_failedReplayAt >= first && m_failedReplayAt <= last;
+    if (ran || m_failedReplayAt >= static_cast<int>(m_operations.size()))
+        m_failedReplayAt = -1;
+}
+
 bool History::removeStep(int index, Document& doc) {
     // Save-and-restore, not set-and-clear: the moment one guarded path reaches
     // another, an inner destructor clearing the flag outright would drop the
@@ -515,6 +516,9 @@ bool History::removeStep(int index, Document& doc) {
         m_operations.erase(m_operations.begin() + index);
         if (m_breakpoint > index) m_breakpoint--;
         else if (m_breakpoint == index) m_breakpoint = -1;
+        // Removing the failed step itself: the next one that waits takes its index.
+        if (m_failedReplayAt > index) --m_failedReplayAt;
+        else if (m_failedReplayAt == static_cast<int>(m_operations.size())) m_failedReplayAt = -1;
         resolveMates(doc, /*regenerated=*/true);
         return true;
     }
@@ -562,6 +566,9 @@ bool History::removeStep(int index, Document& doc) {
     // The removed step is gone for good: no op may keep naming it as one of the
     // steps it switches off (its address could be reused by a later op).
     for (auto& o : m_operations) o->dropSuppressedStep(removed.get());
+    // Every step from `index` to the old tip was removed or just ran without a failure.
+    if (m_failedReplayAt > savedCurrent) --m_failedReplayAt;
+    else if (m_failedReplayAt >= index) m_failedReplayAt = -1;
 
     if (m_eventBus) m_eventBus->publish(materializr::HistoryStepEvent{m_currentIndex, true});
     resolveMates(doc, /*regenerated=*/true);
@@ -780,6 +787,8 @@ void History::clear() {
 
 void History::dropRedoTail() {
     ++m_revision;
+    // A failed step that waits up there goes too. Its index would name the next new step.
+    if (m_failedReplayAt > m_currentIndex) m_failedReplayAt = -1;
     if (m_currentIndex + 1 < static_cast<int>(m_operations.size()))
         m_operations.erase(m_operations.begin() + m_currentIndex + 1,
                            m_operations.end());
@@ -944,6 +953,11 @@ bool History::insertStepAndReplay(int index, std::unique_ptr<Operation> op,
         touched.push_back(i);
     }
 
+    // The failed-step mark follows its step, or goes when that step runs again below.
+    const Operation* marked = getStep(m_failedReplayAt);
+    const bool markedRuns =
+        std::find(touched.begin(), touched.end(), m_failedReplayAt) != touched.end();
+
     // Roll back the touched steps (deepest last).
     for (int k = static_cast<int>(touched.size()) - 1; k >= 0; --k) {
         m_operations[touched[k]]->undo(doc);
@@ -1047,6 +1061,7 @@ bool History::insertStepAndReplay(int index, std::unique_ptr<Operation> op,
     // outcome - a stale m_failedReplayAt from an earlier suspension must
     // not silently skip propagation.
     if (!replayFailed) {
+        m_failedReplayAt = marked && !markedRuns ? indexOf(marked) : -1;
         OperationDiff nd = m_operations[opPos]->captureDiff();
         for (int createdId : nd.created) {
             for (int t = 0; t < static_cast<int>(thIdx.size()); ++t) {
@@ -1063,6 +1078,7 @@ bool History::insertStepAndReplay(int index, std::unique_ptr<Operation> op,
                 m_operations.insert(m_operations.begin() + m_currentIndex + 1,
                                     std::move(clone));
                 m_currentIndex++;
+                if (m_failedReplayAt >= m_currentIndex) m_failedReplayAt++;
             }
         }
     }

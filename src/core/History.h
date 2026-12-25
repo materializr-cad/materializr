@@ -231,6 +231,10 @@ private:
     // so cached bases are stale and must be dropped.
     void resolveMates(Document& doc, bool regenerated);
 
+    // Drop the failed-step mark when steps [first, last] just ran without a failure
+    // and it is one of them, or when it is past the last step.
+    void clearReplayFailureIfRan(int first, int last);
+
     // Switch several steps on or off in ONE rebuild: roll back to the earliest
     // applied one, flip the flags, re-execute forward in place. The batch form
     // of setStepEnabled, for an op that owns a set of steps (see
