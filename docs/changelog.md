@@ -17,6 +17,7 @@ All notable changes to Materializr are documented here. Format loosely follows
 - **Steps switched off or undone after reopening a project:** a new body could get the internal number of a body that an earlier step still used, such as the tool of a boolean. Switching that boolean off, or a copy back on, then lost one of the two bodies. Both now stay.
 - **Body names:** a name you typed stays when the step that made the body is edited, undone or redone. It used to go back to a default such as "Extrude". When the count of a pattern over several bodies changes, each copy also keeps its own colour.
 - **Push/Pull:** a push that cuts one body and makes another no longer loses its cut when it is edited.
+- **Push/Pull:** when Apply Changes refuses a value in the History panel, the step can still be edited. Later values were often refused too.
 - **Boxes, cylinders and other basic shapes** keep their name, colour and folder when they are edited, and a later step that uses one follows the edit.
 - **Split Body:** changing an earlier step, such as dragging a fillet, no longer deletes one of the two halves. Both halves keep their name, colour and folder, and a later step that uses one follows the edit.
 

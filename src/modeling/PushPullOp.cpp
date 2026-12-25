@@ -1191,6 +1191,11 @@ bool PushPullOp::deserializeParams(const std::string& blob) {
     // that happens far too late: "count=2000000000" allocates first. Bound it here.
     if (count <= 0) return any;
     if (count > materializr::kMaxProfiles) return false;
+    // A step in use (a refused edit puts its old values back this way) keeps
+    // WHAT it pushes: the profile faces are not in the text, and nothing
+    // rebuilds them after this call. The text can also be older than the last
+    // sketch edit.
+    if (!m_targets.empty()) return any;
     m_targets.assign(count, Target{});          // profiles rebuilt on rehydrate
     m_sketchSourceIds.assign(count, -1);
     m_sketchSourceRegions.assign(count, -1);
