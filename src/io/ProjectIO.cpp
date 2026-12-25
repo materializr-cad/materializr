@@ -27,6 +27,7 @@
 #include <set>
 #include <string>
 #include <vector>
+#include <limits>
 #include <map>
 #include <algorithm>
 #include <glm/glm.hpp>
@@ -655,6 +656,9 @@ ProjectSaveResult ProjectIO::save(const std::string& filePath, const Document& d
         }
     }
 
+    // Additive; older readers skip it.
+    ofs << "BODYID_NEXT " << doc.bodyIdCounter() << "\n";
+
     ofs << "END\n";
 
     if (!ofs.good()) {
@@ -884,6 +888,32 @@ void readSketch(std::istream& ifs, const std::string& startLine, Document& doc) 
 } // namespace
 
 namespace {
+
+// The body ids in a step's "key=value;..." params. The keys of all step types are
+// in one list: an id that is kept without need only makes the next number higher.
+// A new op that saves a body id under another key must add the key here.
+std::vector<int> bodyIdsInParams(const std::string& params) {
+    static const std::set<std::string> keys = {
+        "body", "target", "tool", "src", "created", "mirrored", "second",
+        "new", "ids", "bodies", "extra"};
+    std::vector<int> out;
+    for (size_t pos = 0; pos < params.size();) {
+        const size_t end = std::min(params.find(';', pos), params.size());
+        const size_t eq = params.find('=', pos);
+        if (eq < end) {
+            const std::string key = params.substr(pos, eq - pos);
+            // Push/pull: b0, b1, ... are the bodies its targets sit on.
+            const bool host = key.size() > 1 && key[0] == 'b' &&
+                              key.find_first_not_of("0123456789", 1) == std::string::npos;
+            if (host || keys.count(key)) {
+                std::istringstream list(params.substr(eq + 1, end - eq - 1));
+                for (int id; list >> id; list.ignore()) out.push_back(id);
+            }
+        }
+        pos = end + 1;
+    }
+    return out;
+}
 
 ProjectLoadResult loadImpl(const std::string& filePath, Document& doc,
                            ProjectHistory* historyOut) {
@@ -1432,6 +1462,9 @@ ProjectLoadResult loadImpl(const std::string& filePath, Document& doc,
         } else if (tok == "FACEID_NEXT") {
             int n = 0; iss >> n;
             doc.setFaceIdCounter(n);
+        } else if (tok == "BODYID_NEXT") {
+            int n = 0;
+            if (iss >> n) doc.setBodyIdCounter(n);
         } else if (tok == "FACEIDS") {
             // Face lineage for one body (see the save side). Bodies were read
             // earlier in the file, so resolving ordinals here is exact.
@@ -1530,6 +1563,21 @@ ProjectLoadResult loadImpl(const std::string& filePath, Document& doc,
             }
         }
         // Unknown sections are ignored for forward compatibility.
+    }
+
+    // Files without BODYID_NEXT, also those an older version saved again: keep new
+    // bodies off every id the history names. A step that is off has no entry in
+    // changed or deleted, so its params are read too.
+    if (historyOut) {
+        const auto keep = [&doc](int id) {
+            if (id < std::numeric_limits<int>::max()) doc.setBodyIdCounter(id + 1);
+        };
+        for (const auto& entry : historyOut->initialState) keep(entry.first);
+        for (const auto& st : historyOut->steps) {
+            for (const auto& entry : st.changed) keep(entry.first);
+            for (int id : st.deleted) keep(id);
+            for (int id : bodyIdsInParams(st.params)) keep(id);
+        }
     }
 
     // A sketch can outlive the body it was drawn on: delete that body (or have

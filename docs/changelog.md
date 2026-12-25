@@ -14,6 +14,7 @@ All notable changes to Materializr are documented here. Format loosely follows
 - **im-touch, Modern:** the floating buttons stay under an open tool window. A tap on one used to lift it over the window, where it covered the window's buttons and took their taps (#228).
 - **im-touch:** a tool's hint line starts below the top buttons instead of partly behind them.
 - **Fillet, chamfer:** after a project was reopened, applying a change to an earlier step could move a fillet or chamfer to another edge. It now stays where it was.
+- **Steps switched off or undone after reopening a project:** a new body could get the internal number of a body that an earlier step still used, such as the tool of a boolean. Switching that boolean off, or a copy back on, then lost one of the two bodies. Both now stay.
 
 ## [1.8.1-beta.2] - 2026-12-19
 
