@@ -1474,6 +1474,12 @@ target_include_directories(test_tool_dialog_width PRIVATE ${CMAKE_SOURCE_DIR}/sr
 target_link_libraries(test_tool_dialog_width PRIVATE materializr_core imgui_lib gtest gtest_main)
 add_test(NAME test_tool_dialog_width COMMAND test_tool_dialog_width)
 
+# test_window_order - buttons over the 3D view stay above it and under tool windows (#228)
+add_executable(test_window_order test_window_order.cpp)
+target_include_directories(test_window_order PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_window_order PRIVATE imgui_lib gtest gtest_main)
+add_test(NAME test_window_order COMMAND test_window_order)
+
 # test_user_axes - the app's X/Y/Z match exported files (right-handed, Z up)
 add_executable(test_user_axes test_user_axes.cpp)
 target_include_directories(test_user_axes PRIVATE ${CMAKE_SOURCE_DIR}/src)

@@ -2996,11 +2996,8 @@ void Application::renderViewport() {
                             continue;
                         // The dockspace host spans the whole work area, is
                         // transparent and only ever holds docked panels. In
-                        // modern / im-touch it is empty yet still "active", and
-                        // whether it sits in front of the viewport depends on
-                        // focus history - so after a fresh start it covered every
-                        // label (and a layout switch, which reshuffles the order,
-                        // briefly uncovered them). It never hides anything.
+                        // modern / im-touch it is empty yet still "active". It
+                        // never hides anything.
                         if (std::strcmp(w->Name, "DockHost") == 0) continue;
                         if (w->Rect().Overlaps(r)) return true;
                     }
@@ -7750,7 +7747,9 @@ void Application::renderViewport() {
             ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoScrollbar |
             ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_AlwaysAutoResize |
             ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing |
-            ImGuiWindowFlags_NoNavInputs | ImGuiWindowFlags_NoNavFocus;
+            ImGuiWindowFlags_NoNavInputs | ImGuiWindowFlags_NoNavFocus |
+            // Under the tool windows, like the layouts' own floating buttons (#228).
+            (classicLayout() ? 0 : ImGuiWindowFlags_NoBringToFrontOnFocus);
         auto wideButton = [&](const char* label) -> bool {
             return ImGui::Button(label, ImVec2(ImGui::CalcTextSize(label).x + pad * 5.0f, btnH));
         };

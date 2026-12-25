@@ -1,5 +1,6 @@
 #include "ui/UiTheme.h"
 #include "ui/ToolDialog.h"
+#include "ui/WindowOrder.h"
 #include "gl_common.h"
 #include "platform_sdl.h"
 
@@ -3668,10 +3669,10 @@ void Application::run() {
 
         if (m_renderersReady) {
             renderViewport();
-            // Modern's panel pop-in/out edge tabs go on top of the viewport -
-            // submit them AFTER it (they'd otherwise render under the
-            // NoBringToFrontOnFocus Viewport window until a focus reorder).
+            // Modern's panel pop-in/out edge tabs go on top of the viewport.
             if (m_uiLayout == UiLayout::Modern) renderModernEdgeTabs();
+            // Modern and im-touch: keep the floating buttons above the viewport.
+            if (!classicLayout()) materializr::keepViewportAtBack();
 
             saveRememberedUiStateIfChanged();
             m_toolbar->setGridStep(m_sketchGridStep);
