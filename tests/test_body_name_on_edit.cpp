@@ -616,6 +616,66 @@ static int addBox(Document& doc, History& hist, double x, double y, double z) {
     return doc.getAllBodyIds().back();
 }
 
+TEST(BodyNameOnEdit, PrimitiveSize) {
+    Document doc;
+    History hist;
+    const int box = addBox(doc, hist, 30, 30, 30);
+    ASSERT_GE(box, 0);
+    doc.setBodyName(box, "Plate");
+    stepAs<PrimitiveOp>(hist, 0)->setBoxExtents(40, 40, 40);
+    ASSERT_TRUE(hist.editStep(0, doc, /*transactional=*/true));
+    ASSERT_EQ(doc.getAllBodyIds(), std::vector<int>{box});
+    EXPECT_NEAR(heightOf(doc, box), 40, 0.01);
+    EXPECT_EQ(doc.getBodyName(box), "Plate");
+}
+
+TEST(BodyNameOnEdit, PrimitiveKeepsColourAndFolder) {
+    Document doc;
+    History hist;
+    const int box = addBox(doc, hist, 30, 30, 30);
+    ASSERT_GE(box, 0);
+    const int folder = doc.addFolder("Parts");
+    doc.setBodyColor(box, kRed);
+    doc.setBodyFolder(box, folder);
+    stepAs<PrimitiveOp>(hist, 0)->setBoxExtents(40, 40, 40);
+    ASSERT_TRUE(hist.editStep(0, doc, /*transactional=*/true));
+    ASSERT_EQ(doc.getAllBodyIds().size(), 1u);
+    const int now = doc.getAllBodyIds().front();
+    EXPECT_TRUE(doc.getBodyColor(now) == kRed);
+    EXPECT_EQ(doc.getBodyFolder(now), folder);
+}
+
+TEST(BodyNameOnEdit, PrimitiveUpstreamOfBoolean) {
+    Document doc;
+    History hist;
+    const int box = addBox(doc, hist, 30, 30, 30);
+    const int cutter = addExtrude(doc, hist, 10, 10, 5, 60);
+    ASSERT_GE(box, 0);
+    ASSERT_GE(cutter, 0);
+    doc.setBodyName(box, "Plate");
+    ASSERT_TRUE(addSubtract(doc, hist, box, cutter));
+    stepAs<PrimitiveOp>(hist, 0)->setBoxExtents(40, 40, 40);
+    ASSERT_TRUE(hist.editStep(0, doc, /*transactional=*/true));
+    EXPECT_NEAR(heightOf(doc, box), 40, 0.01);
+    EXPECT_EQ(doc.getBodyName(box), "Plate");
+}
+
+// After a refused edit the step must still own its body: undo removes it.
+TEST(BodyNameOnEdit, PrimitiveRefusedEditThenUndo) {
+    Document doc;
+    History hist;
+    const int box = addBox(doc, hist, 30, 30, 30);
+    ASSERT_GE(box, 0);
+    doc.setBodyName(box, "Plate");
+    ASSERT_TRUE(hist.pushOperation(std::make_unique<RunsOnceOp>(), doc));
+    stepAs<PrimitiveOp>(hist, 0)->setBoxExtents(40, 40, 40);
+    ASSERT_FALSE(hist.editStep(0, doc, /*transactional=*/true));
+    EXPECT_EQ(doc.getBodyName(box), "Plate");
+    ASSERT_TRUE(hist.undo(doc));
+    ASSERT_TRUE(hist.undo(doc));
+    EXPECT_TRUE(doc.getAllBodyIds().empty());
+}
+
 // ---- Guards -----------------------------------------------------------------
 
 // After a reopen the name of a consumed tool is not in the file, so undo of the

@@ -104,7 +104,7 @@ bool PrimitiveOp::execute(Document& doc) {
         if (s.IsNull()) return false;
         m_createdShape  = s;
         std::string nm  = m_name.empty() ? std::string(kindLabel(m_kind)) : m_name;
-        m_createdBodyId = doc.addBody(s, nm);
+        doc.addOrPutBody(m_createdBodyId, s, nm);
         return m_createdBodyId >= 0;
     } catch (...) {
         return false;
