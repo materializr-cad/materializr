@@ -97,6 +97,10 @@ private:
     // with m_profile wherever the profile is built from the sketch.
     gp_Ax3 m_profileFrame;
     bool m_hasProfileFrame = false;
+    // m_profile came through setProfile and no rebuild has replaced it since.
+    // A join or a cut swaps such a profile for the one a rebuild makes, so its
+    // first run and every replay sweep the same faces in the same order. Not saved.
+    bool m_profileIsPicked = false;
     double m_distance = 10.0;
     ExtrudeDirection m_direction = ExtrudeDirection::Normal;
     ExtrudeMode m_mode = ExtrudeMode::NewBody;

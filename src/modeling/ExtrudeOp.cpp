@@ -55,6 +55,7 @@ void ExtrudeOp::setProfile(const TopoDS_Shape& wire) {
     // A freshly handed profile has no known plane frame until the sketch
     // path fills one (see m_profileFrame / profileStorable).
     m_hasProfileFrame = false;
+    m_profileIsPicked = true;
 }
 
 // Rebuild m_profile from the currently-live source sketch, using the same
@@ -293,6 +294,7 @@ bool ExtrudeOp::rebuildProfileFromSketch(Document& doc, bool adoptNewRegions, bo
         m_profile = p;
         m_profileFrame = planeFrame;
         m_hasProfileFrame = true;
+        m_profileIsPicked = false;
     };
 
     // Contours drawn since this extrude was made are part of the feature now: it
@@ -604,6 +606,62 @@ TopTools_ListOfShape sweptTools(const TopoDS_Shape& swept) {
     }
     return solids;
 }
+
+// One face of a profile, as sameProfileFaces compares it.
+struct ProfileFace {
+    TopoDS_Face face;
+    gp_Pnt centre;
+    gp_Vec normal;
+    double area = 0.0;
+
+    explicit ProfileFace(const TopoDS_Face& f) : face(f) {
+        const GProp_GProps g = areaProps(f);
+        area = std::abs(g.Mass());
+        centre = g.CentreOfMass();
+        BRepGProp_Face prop(f);
+        double u0, u1, v0, v1;
+        gp_Pnt at;
+        prop.Bounds(u0, u1, v0, v1);
+        prop.Normal((u0 + u1) * 0.5, (v0 + v1) * 0.5, at, normal);
+        normal.Normalize();
+    }
+};
+
+// True when every picked face has a rebuilt face of its own that covers the same
+// area. Face by face, never by totals: of three circles in each other, the
+// innermost disc and the ring around the middle one can have the same area and
+// the same centre. The tolerances follow the 0.001 mm Sketch::buildRegions
+// works with.
+bool sameProfileFaces(const TopoDS_Shape& picked, const TopoDS_Shape& rebuilt) {
+    std::vector<ProfileFace> want, have;
+    for (TopExp_Explorer ex(picked, TopAbs_FACE); ex.More(); ex.Next())
+        want.emplace_back(TopoDS::Face(ex.Current()));
+    for (TopExp_Explorer ex(rebuilt, TopAbs_FACE); ex.More(); ex.Next())
+        have.emplace_back(TopoDS::Face(ex.Current()));
+    if (want.empty() || want.size() != have.size()) return false;
+
+    std::vector<bool> taken(have.size(), false);
+    for (const ProfileFace& w : want) {
+        std::vector<gp_Pnt> inside;
+        if (pointsInsideFace(w.face, inside) == 0) return false;
+        GProp_GProps outline;
+        BRepGProp::LinearProperties(w.face, outline);
+        const double areaTol = 1e-3 * outline.Mass();
+        bool found = false;
+        for (size_t i = 0; i < have.size() && !found; ++i) {
+            const ProfileFace& h = have[i];
+            if (taken[i] || std::abs(h.area - w.area) > areaTol ||
+                h.centre.Distance(w.centre) > 2e-3 || h.normal.Dot(w.normal) < 0.999)
+                continue;
+            found = std::all_of(inside.begin(), inside.end(), [&](const gp_Pnt& p) {
+                return BRepClass_FaceClassifier(h.face, p, 1e-4).State() == TopAbs_IN;
+            });
+            if (found) taken[i] = true;
+        }
+        if (!found) return false;
+    }
+    return true;
+}
 } // namespace
 
 bool ExtrudeOp::execute(Document& doc) {
@@ -679,6 +737,32 @@ bool ExtrudeOp::execute(Document& doc) {
                         std::find(m_usedSigs.begin(), m_usedSigs.end(), sig) == m_usedSigs.end())
                         m_usedSigs.push_back(std::move(sig));
                 }
+            }
+        }
+
+        // The picked regions and the profile a rebuild makes hold the same faces
+        // in another order, and only the picked ones share edges. Sweeping the
+        // pick now and a rebuild at the next sketch edit moved the face ids (a
+        // fillet jumped to another edge) and lost the draft, which fails on
+        // solids that share a wall. So use the rebuilt profile from the first
+        // run, unless it is not the same area: a ring picked with the disc
+        // inside it, or a profile that is not on the sketch plane.
+        if (m_profileIsPicked && m_sketchId >= 0 &&
+            (m_mode == ExtrudeMode::Union || m_mode == ExtrudeMode::Subtract)) {
+            const TopoDS_Shape picked = m_profile;
+            const gp_Ax3 pickedFrame = m_profileFrame;
+            const bool pickedHasFrame = m_hasProfileFrame;
+            bool same = false;
+            try {
+                same = rebuildProfileFromSketch(doc) && sameProfileFaces(picked, m_profile);
+            } catch (...) {}
+            if (!same) {
+                std::fprintf(stderr, "[Extrude] the sketch does not give the picked "
+                             "regions again - using them as picked\n");
+                m_profile = picked;
+                m_profileFrame = pickedFrame;
+                m_hasProfileFrame = pickedHasFrame;
+                m_profileIsPicked = true;
             }
         }
 
