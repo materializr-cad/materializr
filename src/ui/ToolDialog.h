@@ -211,6 +211,17 @@ inline void toolDialogResize(float s) {
     }
 }
 
+// Right before Begin(), with the same `id`.
+//  - Never scroll sideways: focusing a field wider than the window (a long translated label)
+//    scrolled the whole dialog left, cutting off the first characters of every row.
+//  - Open at the top: ImGui keeps a closed window's scroll, so a tall dialog scrolled down to
+//    Create came back with its title and grip out of sight. Not touched while it stays open.
+inline void toolDialogScroll(const char* id) {
+    const ImGuiWindow* win = ImGui::FindWindowByName(id);
+    const bool opening = !win || !win->WasActive;
+    ImGui::SetNextWindowScroll(ImVec2(0.0f, opening ? 0.0f : -1.0f));
+}
+
 // Begin() for a tool dialog, framed the way the layout frames them - the same for every
 // tool, so none looks like a one-off:
 //  - Classic: ImGui's own title bar (no collapse arrow - a tool dialog has nothing to fold).
@@ -221,9 +232,6 @@ inline void toolDialogResize(float s) {
 // the dialog's own first line to say what it is.
 inline bool toolDialogBegin(const char* name, bool* open, ImGuiWindowFlags flags,
                             const char* classicTitle = nullptr) {
-    // Never scroll sideways: focusing a field wider than the window (a long translated
-    // label) scrolled the whole dialog left, cutting off the first characters of every row.
-    ImGui::SetNextWindowScroll(ImVec2(0.0f, -1.0f));
     {   // Resizing (#234): see toolDialogResize.
         ToolDialogResizeState& rs = toolDialogResizeState();
         rs.resizable = (flags & (ImGuiWindowFlags_NoResize | ImGuiWindowFlags_AlwaysAutoResize)) != 0;
@@ -262,10 +270,12 @@ inline bool toolDialogBegin(const char* name, bool* open, ImGuiWindowFlags flags
                                          : std::string(tr(name)) + "###" + name;
         if (hidden && classicTitle) id = std::string(classicTitle) + "###" + (name + 2);
         flags = (flags & ~ImGuiWindowFlags_NoTitleBar) | ImGuiWindowFlags_NoCollapse;
+        toolDialogScroll(id.c_str());
         return ImGui::Begin(id.c_str(), open, flags);
     }
     const float s = uiScale();
     if (toolDialogDragScrolls(name, s)) flags |= ImGuiWindowFlags_NoMove;
+    toolDialogScroll(name);
     if (!ImGui::Begin(name, nullptr, flags | ImGuiWindowFlags_NoTitleBar)) return false;
     opDialogDragGrip(s);
     if (!hidden) {

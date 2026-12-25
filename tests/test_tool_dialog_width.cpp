@@ -240,6 +240,39 @@ TEST(ToolDialogOnScreen, TallerThanTheViewScrolls) {
         }
 }
 
+// ImGui keeps the scroll of a closed window: a tall dialog scrolled down to Create opened at the
+// bottom the next time. It must open at the top, and keep its scroll for as long as it is open.
+TEST(ToolDialogOnScreen, TallDialogOpensAtTheTopAgain) {
+    for (bool grip : {false, true})
+        for (const char* name : {"New Box", "Lathe###RevolvePopup"}) {
+            Dialog d;
+            materializr::toolDialogHost().grip = grip;
+            float whileOpen = 0, scrollMax = 0, reopened = -1, settled = -1;
+            for (int f = 0; f < 50; ++f) {
+                ImGui::GetIO().DeltaTime = 1.0f / 60.0f;
+                ImGui::NewFrame();
+                if (f < 20 || f >= 30) {   // closed for ten frames
+                    materializr::toolDialogPlace(1.0f);
+                    materializr::toolDialogBegin(name, nullptr, ImGuiWindowFlags_NoResize |
+                        ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_AlwaysAutoResize);
+                    materializr::toolDialogRemember(1.0f);
+                    if (f == 10) ImGui::SetScrollY(ImGui::GetScrollMaxY());
+                    for (int i = 0; i < 40; ++i) ImGui::Button("+10", ImVec2(120, 30));
+                    if (f == 19) { whileOpen = ImGui::GetScrollY(); scrollMax = ImGui::GetScrollMaxY(); }
+                    if (f == 30) reopened = ImGui::GetScrollY();
+                    if (f == 49) settled = ImGui::GetScrollY();
+                    ImGui::End();
+                }
+                ImGui::Render();
+            }
+            SCOPED_TRACE(testing::Message() << "grip=" << grip << " name=" << name);
+            EXPECT_GT(scrollMax, 0.0f);
+            EXPECT_FLOAT_EQ(whileOpen, scrollMax) << "scrolled back while open";
+            EXPECT_FLOAT_EQ(reopened, 0.0f);
+            EXPECT_FLOAT_EQ(settled, 0.0f);
+        }
+}
+
 // Touch: a drag on the empty space of a dialog that scrolls must not move it (the app turns that
 // drag into scrolling); a drag on the grip still does, and so does one on a dialog that fits.
 TEST(ToolDialogOnScreen, TouchDragScrollsATallDialogAndMovesAShortOne) {
