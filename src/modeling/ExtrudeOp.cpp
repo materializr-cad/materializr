@@ -6,6 +6,7 @@
 #include <functional>
 #include "ExtrudeOp.h"
 #include <BRepTools.hxx>
+#include <TopTools_FormatVersion.hxx>
 #include <BRep_Builder.hxx>
 #include <sstream>
 #include "Sketch.h"
@@ -51,6 +52,9 @@ ExtrudeOp::ExtrudeOp() = default;
 
 void ExtrudeOp::setProfile(const TopoDS_Shape& wire) {
     m_profile = wire;
+    // A freshly handed profile has no known plane frame until the sketch
+    // path fills one (see m_profileFrame / profileStorable).
+    m_hasProfileFrame = false;
 }
 
 // Rebuild m_profile from the currently-live source sketch, using the same
@@ -256,6 +260,16 @@ bool ExtrudeOp::rebuildProfileFromSketch(Document& doc, bool adoptNewRegions, bo
     TopoDS_Shape profile = sk->buildProfileShape();
     if (profile.IsNull()) return false;
 
+    // Every successful exit below sets m_profile AND the plane frame it lies
+    // on through this one lambda, so the two can never drift apart (the saved
+    // outline record pairs them - see serializeStepText / profileStorable).
+    const gp_Ax3 planeFrame = sk->getPlane().Position();
+    auto commitProfile = [&](const TopoDS_Shape& p) {
+        m_profile = p;
+        m_profileFrame = planeFrame;
+        m_hasProfileFrame = true;
+    };
+
     // Contours drawn since this extrude was made are part of the feature now: it
     // sweeps every region that held one of its recorded points PLUS every region
     // holding none of the points recorded at the start. Worked out per REGION,
@@ -317,8 +331,8 @@ bool ExtrudeOp::rebuildProfileFromSketch(Document& doc, bool adoptNewRegions, bo
             if (usedRegions > 0 && taken > 0) {
                 std::fprintf(stderr, "[Extrude] adopted %zu contour(s) drawn since the "
                              "extrude\n", fresh.size());
-                m_profile = taken == 1 ? TopoDS_Shape(TopExp_Explorer(all, TopAbs_FACE).Current())
-                                       : unifyProfile(all);
+                commitProfile(taken == 1 ? TopoDS_Shape(TopExp_Explorer(all, TopAbs_FACE).Current())
+                                         : unifyProfile(all));
                 return true;
             }
         }
@@ -400,7 +414,7 @@ bool ExtrudeOp::rebuildProfileFromSketch(Document& doc, bool adoptNewRegions, bo
                     std::fprintf(stderr, "[Extrude] matched region area %.0f far "
                                  "exceeds the original footprint %.0f - using the "
                                  "saved footprint profile\n", aNow, aOrig);
-                    m_profile = recovered;
+                    commitProfile(recovered);
                     return true;
                 }
             }
@@ -419,8 +433,8 @@ bool ExtrudeOp::rebuildProfileFromSketch(Document& doc, bool adoptNewRegions, bo
                          "still inside the sketch - following its current "
                          "regions\n", matched, m_regionPts.size());
         if (kept > 0) {
-            m_profile = kept == 1 ? TopoDS_Shape(TopExp_Explorer(keep, TopAbs_FACE).Current())
-                                  : TopoDS_Shape(keep);
+            commitProfile(kept == 1 ? TopoDS_Shape(TopExp_Explorer(keep, TopAbs_FACE).Current())
+                                    : TopoDS_Shape(keep));
             return true;
         }
         if (!recovered.IsNull()) {
@@ -429,7 +443,7 @@ bool ExtrudeOp::rebuildProfileFromSketch(Document& doc, bool adoptNewRegions, bo
             // every region the sketch now has.
             std::fprintf(stderr, "[Extrude] recorded regions missing from the "
                          "sketch - using the saved footprint profile\n");
-            m_profile = recovered;
+            commitProfile(recovered);
             return true;
         }
         std::fprintf(stderr, "[Extrude] recorded regions not found in the "
@@ -439,12 +453,12 @@ bool ExtrudeOp::rebuildProfileFromSketch(Document& doc, bool adoptNewRegions, bo
         // No recorded points at all (old file whose footprint faces were
         // recovered but couldn't be point-sampled) - the recovered faces are
         // still the exact historical profile; sweep them, never ALL regions.
-        m_profile = recovered;
+        commitProfile(recovered);
         std::fprintf(stderr, "[Extrude] no region points - using the saved "
                      "footprint profile directly\n");
         return true;
     }
-    m_profile = profile;
+    commitProfile(profile);
     return true;
 }
 
@@ -539,6 +553,18 @@ bool ExtrudeOp::execute(Document& doc) {
     }
 
     try {
+        // The sketch plane frame the present profile lies on, filled ONCE.
+        // Never re-read from the live sketch at each execute: after a Move
+        // Sketch a replay undoes the move before this step runs, so the live
+        // sketch holds the OLD plane while m_profile already holds the new
+        // one - re-reading here would pair them wrongly.
+        if (!m_hasProfileFrame && m_sketchId >= 0) {
+            if (auto sk = doc.getSketch(m_sketchId)) {
+                m_profileFrame = sk->getPlane().Position();
+                m_hasProfileFrame = true;
+            }
+        }
+
         // Record WHICH regions this extrude uses (#53): one interior point
         // per profile face, in sketch-2D. Captured once from the picked
         // profile; refreshed only if the face count changed (a re-derive
@@ -797,6 +823,18 @@ bool ExtrudeOp::execute(Document& doc) {
             }
         }
 
+        // Outline of THIS successful execute, for the first save's fp/fpf
+        // records (see serializeStepText). A NewBody step has nothing to
+        // carry - its reload path derives the footprint from the created
+        // body itself. Failures above returned early and never got here, so
+        // a failed execute leaves the previous record untouched.
+        if (m_mode == ExtrudeMode::NewBody || !profileStorable()) {
+            m_executed = ExecutedOutline{};
+        } else {
+            m_executed.shape = m_profile;
+            m_executed.frame = m_profileFrame;
+        }
+
         return true;
     } catch (...) {
         return false;
@@ -827,7 +865,52 @@ bool ExtrudeOp::undo(Document& doc) {
     }
 }
 
+// Storable as the saved outline (see m_executed): sketch-sourced, frame set,
+// region points present, at least one face, and EVERY face planar with its
+// oriented normal equal to the frame direction (1e-4 rad) and its plane
+// within 1e-4 mm of the frame plane. Anything else (a curved face, a tilted
+// or offset plane) makes the outline unrepresentable as fp/fpf, so the save
+// simply carries nothing and the reload recovers the old way.
+bool ExtrudeOp::profileStorable() const {
+    if (m_sketchId < 0 || !m_hasProfileFrame) return false;
+    if (m_regionPts.empty()) return false;
+    if (m_profile.IsNull()) return false;
+    const gp_Pln pln(m_profileFrame);
+    bool any = false;
+    for (TopExp_Explorer fx(m_profile, TopAbs_FACE); fx.More(); fx.Next()) {
+        const TopoDS_Face& f = TopoDS::Face(fx.Current());
+        try {
+            BRepAdaptor_Surface bs(f);
+            if (bs.GetType() != GeomAbs_Plane) return false;
+            const gp_Pln fp = bs.Plane();
+            gp_Dir nd = fp.Axis().Direction();
+            if (f.Orientation() == TopAbs_REVERSED) nd.Reverse();
+            // IsEqual, not IsParallel: a load turns every stored face to agree
+            // with the plane (faceToPlane), so a profile facing the other way
+            // would come back sweeping in the opposite direction.
+            if (!nd.IsEqual(pln.Axis().Direction(), 1e-4)) return false;
+            // Signed offset of the face plane along the frame normal.
+            const gp_Vec d(pln.Axis().Direction());
+            double s = std::abs(gp_Vec(pln.Location(), fp.Location()).Dot(d));
+            if (s > 1e-4) return false;
+            any = true;
+        } catch (...) {
+            return false;
+        }
+    }
+    return any;
+}
+
 std::string ExtrudeOp::serializeParams() const {
+    return serializeStepText(false);
+}
+
+// The project-file text. fromExecuted=true (save) lets the fp/fpf records
+// come from the last successful execute's outline - written WITHOUT display
+// triangulation/normals, the overload used by ProjectIO's body blocks - so a
+// reload skips the recovery boolean. Live-step text (fromExecuted=false)
+// keeps the old recovered-footprint records byte-for-byte as before.
+std::string ExtrudeOp::serializeStepText(bool fromExecuted) const {
     // Sketch-sourced profiles are re-derived from the sketch on reload. A
     // face-driven extrude has no sketch to rebuild from, so its picked
     // profile persists as an ASCII BREP blob (length-prefixed, LAST - the
@@ -869,17 +952,29 @@ std::string ExtrudeOp::serializeParams() const {
     // whole 45 s CPU budget (4 s wall on 32 cores, far longer on a laptop)
     // just to arrive at no profile again. Length-prefixed, ahead of any brep
     // blob; deserializeParams lifts it out before parsing the rest.
-    if (m_sketchId >= 0 && (m_recoveryTried || !m_recoveredProfile.IsNull())) {
+    //
+    // On save the outline of the last SUCCESSFUL execute carries these records
+    // instead (already in hand - no recovery cut needed at all); with no such
+    // outline the result equals serializeParams().
+    const bool useExecuted = fromExecuted && !m_executed.shape.IsNull();
+    const TopoDS_Shape& outline = useExecuted ? m_executed.shape : m_recoveredProfile;
+    if (m_sketchId >= 0 && (useExecuted || m_recoveryTried || !m_recoveredProfile.IsNull())) {
         std::string fp;
-        if (!m_recoveredProfile.IsNull()) {
+        if (!outline.IsNull()) {
             std::ostringstream os;
-            BRepTools::Write(m_recoveredProfile, os);
+            if (useExecuted) {
+                BRepTools::Write(outline, os, Standard_False, Standard_False,
+                                 TopTools_FormatVersion_CURRENT);
+            } else {
+                BRepTools::Write(outline, os);
+            }
             fp = os.str();
         }
         blob += ";fp=" + std::to_string(fp.size()) + ":" + fp;
-        if (m_hasRecoveredFrame) {
-            const gp_Pnt o = m_recoveredFrame.Location();
-            const gp_Dir n = m_recoveredFrame.Direction(), x = m_recoveredFrame.XDirection();
+        const gp_Ax3& frame = useExecuted ? m_executed.frame : m_recoveredFrame;
+        if (useExecuted || m_hasRecoveredFrame) {
+            const gp_Pnt o = frame.Location();
+            const gp_Dir n = frame.Direction(), x = frame.XDirection();
             char fb[256];
             std::snprintf(fb, sizeof(fb), ";fpf=%.12g,%.12g,%.12g,%.12g,%.12g,%.12g,%.12g,%.12g,%.12g;",
                           o.X(), o.Y(), o.Z(), n.X(), n.Y(), n.Z(), x.X(), x.Y(), x.Z());
@@ -893,6 +988,23 @@ std::string ExtrudeOp::serializeParams() const {
         blob += ";brep=" + std::to_string(brep.size()) + ":" + brep;
     }
     return blob;
+}
+
+std::string ExtrudeOp::serializeForSave() const {
+    return serializeStepText(true);
+}
+
+// Transactional edit-state rollback (see Operation::snapshotEditState): a
+// doomed replay may have overwritten the saved-outline record before failing.
+void ExtrudeOp::snapshotEditState() {
+    m_editSnap.executed = m_executed;
+    m_editSnap.valid = true;
+}
+
+void ExtrudeOp::restoreEditState() {
+    if (!m_editSnap.valid) return;
+    m_executed = m_editSnap.executed;
+    m_editSnap.valid = false;
 }
 
 bool ExtrudeOp::deserializeParams(const std::string& rawBlob) {

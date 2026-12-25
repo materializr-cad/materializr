@@ -70,8 +70,14 @@ public:
         return {};
     }
     std::string serializeParams() const override;
+    // The project file may additionally carry the outline of the last
+    // successful execute as the fp/fpf records, so a reload skips the
+    // recovery boolean entirely; live steps keep reading serializeParams().
+    std::string serializeForSave() const override;
     bool deserializeParams(const std::string& blob) override;
     bool rehydrateFromReload(const ReloadState& state, Document& doc) override;
+    void snapshotEditState() override;
+    void restoreEditState() override;
 
     // The body this op minted (NewBody mode), or -1. Survives undo so a redo
     // - and the interactive preview's undo/re-execute cycle - reuses the same
@@ -87,6 +93,10 @@ private:
     }
 
     TopoDS_Shape m_profile;
+    // The sketch plane frame the present m_profile lies on. Set together
+    // with m_profile wherever the profile is built from the sketch.
+    gp_Ax3 m_profileFrame;
+    bool m_hasProfileFrame = false;
     double m_distance = 10.0;
     ExtrudeDirection m_direction = ExtrudeDirection::Normal;
     ExtrudeMode m_mode = ExtrudeMode::NewBody;
@@ -144,4 +154,29 @@ private:
     // The boolean-mode footprint recovery has run (or a save recorded its
     // outcome), so a reload must not pay for the cut again.
     bool m_recoveryTried = false;
+
+    // Outline of the last SUCCESSFUL execute: the profile that was swept and
+    // the sketch plane frame it lies on. Carried by the FIRST save (fp/fpf)
+    // so a reload skips the recovery boolean outright. Cleared by a NewBody
+    // success or by a boolean success whose profile is not storable; left
+    // untouched when an execute fails.
+    struct ExecutedOutline { TopoDS_Shape shape; gp_Ax3 frame; };
+    ExecutedOutline m_executed;
+
+    // True when the present m_profile can stand as the saved outline: a
+    // sketch-sourced profile on a known frame, with region points, whose
+    // every face is planar and agrees with the frame plane.
+    bool profileStorable() const;
+
+    // Transactional edit-state rollback (see Operation::snapshotEditState):
+    // a doomed replay's execute() may have overwritten the outline record.
+    struct EditSnap {
+        ExecutedOutline executed;
+        bool valid = false;
+    };
+    EditSnap m_editSnap;
+
+    // serializeParams()/serializeForSave() share this; fromExecuted picks the
+    // fp/fpf source (the last successful outline vs. the recovered footprint).
+    std::string serializeStepText(bool fromExecuted) const;
 };
