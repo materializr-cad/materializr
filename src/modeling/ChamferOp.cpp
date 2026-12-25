@@ -1023,7 +1023,10 @@ bool ChamferOp::deserializeParams(const std::string& blob) {
     return any;
 }
 
-bool ChamferOp::rehydrateFromReload(const ReloadState& state, Document& /*doc*/) {
+bool ChamferOp::rehydrateFromReload(const ReloadState& state, Document& doc) {
+    // Before any early return: a step that stays frozen keeps its saved ids too.
+    doc.setFaceIdCounter(materializr::topo::firstFreeId(
+        m_genFaceIds, m_edgeFaceIdPairs, m_inMint, m_refFaceId));
     if (m_bodyId < 0 || m_edgeIndices.empty()) return false;
 
     m_previousShape.Nullify();

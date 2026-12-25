@@ -1458,6 +1458,12 @@ add_executable(test_reload_then_move test_reload_then_move.cpp)
 target_link_libraries(test_reload_then_move PRIVATE materializr_core gtest gtest_main)
 add_test(NAME test_reload_then_move COMMAND test_reload_then_move)
 
+# test_face_ids_after_reload - a reopened project never reuses the face ids its steps were saved with
+add_executable(test_face_ids_after_reload test_face_ids_after_reload.cpp)
+target_link_libraries(test_face_ids_after_reload PRIVATE materializr_core gtest gtest_main)
+target_compile_definitions(test_face_ids_after_reload PRIVATE MZR_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")
+add_test(NAME test_face_ids_after_reload COMMAND test_face_ids_after_reload)
+
 # test_combine_sketches - Combine Sketches keeps lines and constraints on the copied elements
 add_executable(test_combine_sketches test_combine_sketches.cpp)
 target_link_libraries(test_combine_sketches PRIVATE materializr_core gtest gtest_main)

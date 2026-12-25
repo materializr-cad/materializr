@@ -12,6 +12,7 @@ All notable changes to Materializr are documented here. Format loosely follows
 - **Opening a project is faster:** saving now stores the outline of every extrude that joins, cuts or intersects. Before, a project worked these out again when it was opened, which was most of the wait in a large one. Save an older project once to get the same.
 - **im-touch, Modern:** the floating buttons stay under an open tool window. A tap on one used to lift it over the window, where it covered the window's buttons and took their taps (#228).
 - **im-touch:** a tool's hint line starts below the top buttons instead of partly behind them.
+- **Fillet, chamfer:** after a project was reopened, applying a change to an earlier step could move a fillet or chamfer to another edge. It now stays where it was.
 
 ## [1.8.1-beta.2] - 2026-12-19
 
