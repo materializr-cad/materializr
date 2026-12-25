@@ -353,6 +353,69 @@ TEST(BodyNameOnEdit, PatternCountTypedButNotAppliedThenReopen) {
 
 // ---- Upstream of a boolean --------------------------------------------------
 
+TEST(BodyNameOnEdit, TargetUpstreamOfBoolean) {
+    Document doc;
+    History hist;
+    const int plate = addExtrude(doc, hist, 0, 0, 30, 10);
+    const int cutter = addExtrude(doc, hist, 10, 10, 5, 40);
+    ASSERT_GE(plate, 0);
+    ASSERT_GE(cutter, 0);
+    doc.setBodyName(plate, "Plate");
+    doc.setBodyName(cutter, "Cutter");
+    ASSERT_TRUE(addSubtract(doc, hist, plate, cutter));
+    ASSERT_TRUE(editHeight(doc, hist, 0, 15));
+    EXPECT_NEAR(heightOf(doc, plate), 15, 0.01);
+    EXPECT_EQ(doc.getBodyName(plate), "Plate");
+    ASSERT_TRUE(hist.undo(doc));   // the boolean gives its tool back
+    EXPECT_EQ(doc.getBodyName(plate), "Plate");
+    EXPECT_EQ(doc.getBodyName(cutter), "Cutter");
+}
+
+TEST(BodyNameOnEdit, ToolUpstreamOfBoolean) {
+    Document doc;
+    History hist;
+    const int plate = addExtrude(doc, hist, 0, 0, 30, 10);
+    const int cutter = addExtrude(doc, hist, 10, 10, 5, 40);
+    ASSERT_GE(plate, 0);
+    ASSERT_GE(cutter, 0);
+    doc.setBodyName(plate, "Plate");
+    doc.setBodyName(cutter, "Cutter");
+    ASSERT_TRUE(addSubtract(doc, hist, plate, cutter));
+    ASSERT_TRUE(editHeight(doc, hist, 1, 50));
+    EXPECT_EQ(doc.getBodyName(plate), "Plate");
+    ASSERT_TRUE(hist.undo(doc));
+    EXPECT_NEAR(heightOf(doc, cutter), 50, 0.01);
+    EXPECT_EQ(doc.getBodyName(cutter), "Cutter");
+}
+
+// The tool was never renamed: it comes back with the name it had.
+TEST(BodyNameOnEdit, UndoOfBooleanKeepsADefaultToolName) {
+    Document doc;
+    History hist;
+    const int plate = addExtrude(doc, hist, 0, 0, 30, 10);
+    const int cutter = addExtrude(doc, hist, 10, 10, 5, 40);
+    ASSERT_GE(plate, 0);
+    ASSERT_GE(cutter, 0);
+    ASSERT_TRUE(addSubtract(doc, hist, plate, cutter));
+    ASSERT_TRUE(hist.undo(doc));
+    EXPECT_EQ(doc.getBodyName(cutter), "Extrude");
+}
+
+// After a reopen the file has no name for the tool, so it gets a plain one.
+TEST(BodyNameOnEdit, UndoOfBooleanAfterReopenGivesAPlainName) {
+    Document doc, doc2;
+    History hist, hist2;
+    const int plate = addExtrude(doc, hist, 0, 0, 30, 10);
+    const int cutter = addExtrude(doc, hist, 10, 10, 5, 40);
+    ASSERT_GE(plate, 0);
+    ASSERT_GE(cutter, 0);
+    doc.setBodyName(cutter, "Cutter");
+    ASSERT_TRUE(addSubtract(doc, hist, plate, cutter));
+    ASSERT_TRUE(reopen(doc, hist, doc2, hist2));
+    ASSERT_TRUE(hist2.undo(doc2));
+    EXPECT_EQ(doc2.getBodyName(cutter), "Body " + std::to_string(cutter));
+}
+
 // ---- The other steps that make one body --------------------------------------
 
 static TopoDS_Wire squareWire(double z, double w) {
@@ -433,6 +496,24 @@ static int addBox(Document& doc, History& hist, double x, double y, double z) {
 }
 
 // ---- Guards -----------------------------------------------------------------
+
+// After a reopen the name of a consumed tool is not in the file, so undo of the
+// boolean has to make one up. A made-up name must not stick to the body: once
+// its own step runs again it is "Extrude", as before.
+TEST(BodyNameGuard, MadeUpToolNameDoesNotStick) {
+    Document doc, doc2;
+    History hist, hist2;
+    const int plate = addExtrude(doc, hist, 0, 0, 30, 10);
+    const int cutter = addExtrude(doc, hist, 10, 10, 5, 40);
+    ASSERT_GE(plate, 0);
+    ASSERT_GE(cutter, 0);
+    ASSERT_TRUE(addSubtract(doc, hist, plate, cutter));
+    ASSERT_TRUE(reopen(doc, hist, doc2, hist2));
+    ASSERT_TRUE(hist2.undo(doc2));   // boolean
+    ASSERT_TRUE(hist2.undo(doc2));   // cutter's extrude
+    ASSERT_TRUE(hist2.redo(doc2));   // cutter's extrude
+    EXPECT_EQ(doc2.getBodyName(cutter), "Extrude");
+}
 
 // Push a 10 x 10 face up by 5 into a new body; returns the body id.
 static int addPush(Document& doc, History& hist) {
