@@ -55,7 +55,7 @@ ProjectHistory captureHistory(History& hist, Document& doc) {
         steps[i].description = op->description();
         steps[i].enabled = op->isEnabled();
         if (auto* sk = dynamic_cast<const SketchEditOp*>(op)) steps[i].params = sk->serializeWithDocument(doc);
-        else steps[i].params = op->serializeParams();
+        else steps[i].params = op->serializeForSave();
         if (!op->isEnabled()) continue;
         OperationDiff d = op->captureDiff();
         for (const auto& [id, before] : d.modifiedBefore) {

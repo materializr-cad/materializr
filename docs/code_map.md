@@ -59,6 +59,8 @@ Every modeling action is an `Operation` subclass. The key virtuals:
   undo data) so history can be serialised without re-running geometry.
 - `serializeParams()` / `deserializeParams()` - round-trip the op's input
   parameters (radii, distances, axes) as an opaque one-line blob.
+- `serializeForSave()` - what the project file gets: the same blob, unless the op
+  adds data that only a reload needs (an extrude adds its outline).
 - `rehydrateFromReload()` - restore a deserialised op to its post-execution
   state so it stays **parameter-editable across sessions**. Returns `false` by
   default; ops that reference raw sub-shapes (fillet edges, face pulls) leave it

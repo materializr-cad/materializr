@@ -9,6 +9,7 @@ All notable changes to Materializr are documented here. Format loosely follows
 - **Speed test:** three sample projects and a fixed script (`docs/speed-test.md`), so that speed reports from different devices can be compared.
 - **Android, small screens:** a tool window is never taller than the view. What does not fit scrolls, also by swiping its empty space, so Create and Cancel of the new-shape windows can always be reached. On an upright phone, tool windows, Settings, the user guide and the shortcuts list stay on the screen instead of running off the right edge.
 - **Recovery:** saving a project clears its recovery copy. After Android closed the app in the background, the next start offered work as unsaved that was already in the file.
+- **Opening a project is faster:** saving now stores the outline of every extrude that joins, cuts or intersects. Before, a project worked these out again when it was opened, which was most of the wait in a large one. Save an older project once to get the same.
 - **im-touch, Modern:** the floating buttons stay under an open tool window. A tap on one used to lift it over the window, where it covered the window's buttons and took their taps (#228).
 - **im-touch:** a tool's hint line starts below the top buttons instead of partly behind them.
 
