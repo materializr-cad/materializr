@@ -885,7 +885,8 @@ bool ExtrudeOp::execute(Document& doc) {
             doc.setBodyFaceIds(m_targetBodyId, std::move(next));
         };
 
-        // A symmetric sweep is already one fused shape.
+        // For a join and a cut. A symmetric sweep is already one fused shape, and
+        // an intersection never refused touching regions.
         auto booleanTools = [&] {
             return m_direction == ExtrudeDirection::Symmetric ? oneTool(extrudedShape)
                                                               : sweptTools(extrudedShape);
