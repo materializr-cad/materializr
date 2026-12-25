@@ -19,6 +19,7 @@ All notable changes to Materializr are documented here. Format loosely follows
 - **Push/Pull:** a push that cuts one body and makes another no longer loses its cut when it is edited.
 - **Push/Pull:** when Apply Changes refuses a value in the History panel, the step can still be edited. Later values were often refused too.
 - **Boxes, cylinders and other basic shapes** keep their name, colour and folder when they are edited, and a later step that uses one follows the edit.
+- **Split Body:** changing an earlier step, such as dragging a fillet, no longer deletes one of the two halves. Both halves keep their name, colour and folder, and a later step that uses one follows the edit.
 
 ## [1.8.1-beta.2] - 2026-12-19
 
