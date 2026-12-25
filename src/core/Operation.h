@@ -96,6 +96,9 @@ public:
     // edits, replay ops, simple ops without parameters). Read back by
     // deserializeParams; returns true on a clean parse. The format is up to
     // each op - keep it stable per typeId or version it inside the blob.
+    // deserializeParams runs on a new op at file load, and also on a step in use,
+    // to put the old values back after a refused edit. No rehydrateFromReload
+    // follows then, so it must not drop live state that the text cannot hold.
     virtual std::string serializeParams() const { return ""; }
     virtual bool deserializeParams(const std::string& /*blob*/) { return true; }
 
