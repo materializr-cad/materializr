@@ -627,6 +627,11 @@ add_executable(test_split_on_edit test_split_on_edit.cpp
 target_link_libraries(test_split_on_edit PRIVATE materializr_core gtest gtest_main)
 add_test(NAME test_split_on_edit COMMAND test_split_on_edit)
 
+# test_mode_change_undo - a step is undone with the settings it ran with
+add_executable(test_mode_change_undo test_mode_change_undo.cpp)
+target_link_libraries(test_mode_change_undo PRIVATE materializr_core gtest gtest_main)
+add_test(NAME test_mode_change_undo COMMAND test_mode_change_undo)
+
 # Merge Faces: whole-body vs face-scoped repair of split coplanar faces (#81)
 add_executable(test_merge_faces test_merge_faces.cpp)
 target_link_libraries(test_merge_faces PRIVATE materializr_core gtest gtest_main)

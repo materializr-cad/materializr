@@ -1,6 +1,7 @@
 #pragma once
 #include "../core/Operation.h"
 #include "../core/Document.h"
+#include "BodyRecord.h"
 #include "FaceLineage.h"
 #include <TopoDS_Shape.hxx>
 #include <gp_Pln.hxx>
@@ -60,6 +61,8 @@ public:
     std::string serializeParams() const override;
     bool deserializeParams(const std::string& blob) override;
     bool rehydrateFromReload(const ReloadState& state, Document& doc) override;
+    void snapshotEditState() override;
+    void restoreEditState() override;
     // Recover the rigid (translate/rotate) transform mapping `before` onto
     // `after` (congruent shapes). Returns false if not recoverable (degenerate
     // vertices, or a non-rigid change such as scale).
@@ -77,11 +80,9 @@ private:
     double m_sx = 1.0, m_sy = 1.0, m_sz = 1.0; // per-axis scale
     bool m_nonUniform = false;
     double m_cx = 0, m_cy = 0, m_cz = 0;       // centre for rotate/scale
-    TopoDS_Shape m_previousShape;
-    // Input face lineage, captured at execute so undo can restore it -
-    // updateBody wipes the map and a partial replay (editStep starting after
-    // the producer) never re-runs the op that minted it.
-    materializr::topo::FaceIdMap m_prevFaceIds;
+    // For undo: what the LAST run did, so undo()/captureDiff() never read
+    // the settings the History panel has rewritten (see BodyRecord.h).
+    BodyRecord m_record;
     // Sketches anchored to this body (sourceBodyId == m_bodyId) get the same
     // transform applied to their plane so the sketch follows the host face
     // when the body moves. Cached previous planes for undo restoration.
@@ -93,4 +94,15 @@ private:
     bool m_haveDetachBefore = false;
     // Sketches that ride along rigidly with the body (unison move).
     std::vector<int> m_followSketchIds;
+
+    // Transactional edit-state rollback (see Operation::snapshotEditState):
+    // the record and everything undo() restores alongside it.
+    struct EditSnap {
+        BodyRecord record;
+        std::vector<std::pair<int, gp_Pln>> previousSketchPlanes;
+        std::vector<std::pair<int, bool>> detachBefore;
+        bool haveDetachBefore = false;
+        bool valid = false;
+    };
+    EditSnap m_editSnap;
 };

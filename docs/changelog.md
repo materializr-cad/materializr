@@ -21,6 +21,7 @@ All notable changes to Materializr are documented here. Format loosely follows
 - **Boxes, cylinders and other basic shapes** keep their name, colour and folder when they are edited, and a later step that uses one follows the edit.
 - **Split Body:** changing an earlier step, such as dragging a fillet, no longer deletes one of the two halves. Both halves keep their name, colour and folder, and a later step that uses one follows the edit.
 - **Extrude, join and cut over regions that touch:** the step no longer switches itself off when the sketch is edited, and joining or cutting with a whole sketch that has such regions works. A fillet on the result stays on its edge. A draft angle now also works on such regions; before, the walls stayed straight without a message, so an older step with a draft angle gets its slope the next time it is rebuilt.
+- **Changing the mode or the body of a step in the History panel** (Extrude, Lathe, Mirror, Boolean, Transform, Align): the step first takes back what it really did. Before, Subtract changed to New Body left the pocket in the block, New Body changed to Subtract left the old body, and a new Target Body ID could replace that body with a copy of the first one. A change that would remove a body a later step needs is now refused, and the model stays as it was.
 
 ## [1.8.1-beta.2] - 2026-12-19
 

@@ -42,19 +42,23 @@ gp_Ax2 MirrorOp::getMirrorAxis() const {
 }
 
 bool MirrorOp::execute(Document& doc) {
+    // Emptied BEFORE any early return: a step can fail and stay enabled, and
+    // a later rollback calls its undo() - an old record would then write an
+    // old shape into a body this run never touched.
+    m_record.clear();
     if (m_bodyId < 0) {
         return false;
     }
 
     try {
-        // Store previous shape for undo
-        m_previousShape = doc.getBody(m_bodyId);
+        if (!m_keepOriginal) m_record.willChange(doc, m_bodyId);
+        const TopoDS_Shape prevShape = doc.getBody(m_bodyId);
 
         // Create mirror transformation
         gp_Trsf trsf;
         trsf.SetMirror(getMirrorAxis());
 
-        BRepBuilderAPI_Transform transform(m_previousShape, trsf, true);
+        BRepBuilderAPI_Transform transform(prevShape, trsf, true);
         transform.Build();
         if (!transform.IsDone()) {
             return false;
@@ -66,9 +70,11 @@ bool MirrorOp::execute(Document& doc) {
             // Reuse prior id on redo to preserve folder/colour/etc. via the
             // Document tombstone restore.
             doc.addOrPutBody(m_mirroredBodyId, mirroredShape, "Mirror");
+            m_record.madeBody(m_mirroredBodyId);
         } else {
             // Replace the original body with the mirrored version
             doc.updateBody(m_bodyId, mirroredShape);
+            m_record.changed();
             m_mirroredBodyId = -1;
         }
 
@@ -80,19 +86,11 @@ bool MirrorOp::execute(Document& doc) {
 
 bool MirrorOp::undo(Document& doc) {
     try {
-        if (m_keepOriginal) {
-            // Remove the mirrored body
-            if (m_mirroredBodyId >= 0) {
-                doc.removeBody(m_mirroredBodyId);
-                // Keep m_mirroredBodyId so redo via addOrPutBody picks up the
-                // tombstone-stashed folder/colour/etc.
-            }
-        } else {
-            // Restore the original shape
-            if (m_bodyId >= 0 && !m_previousShape.IsNull()) {
-                doc.updateBody(m_bodyId, m_previousShape);
-            }
-        }
+        // What THIS run did, not what the panel shows now: an unapplied flag
+        // change must not redirect the undo at another body. True even with
+        // nothing to undo - a refused-or-never-run step is done. The mirrored
+        // id stays set so a redo's addOrPutBody picks up the tombstone.
+        m_record.undo(doc);
         return true;
     } catch (...) {
         return false;
@@ -130,13 +128,8 @@ void MirrorOp::renderProperties() {
 }
 
 OperationDiff MirrorOp::captureDiff() const {
-    OperationDiff d;
-    if (m_keepOriginal) {
-        if (m_mirroredBodyId >= 0) d.created.push_back(m_mirroredBodyId);
-    } else if (m_bodyId >= 0 && !m_previousShape.IsNull()) {
-        d.modifiedBefore.push_back({m_bodyId, m_previousShape});
-    }
-    return d;
+    // What THIS run changed - not what the settings say now (see BodyRecord.h).
+    return m_record.diff();
 }
 
 std::string MirrorOp::serializeParams() const {
@@ -184,13 +177,35 @@ bool MirrorOp::deserializeParams(const std::string& blob) {
 
 bool MirrorOp::rehydrateFromReload(const ReloadState& state, Document&) {
     if (m_bodyId < 0) return false;
-    m_previousShape.Nullify();
+    m_record.clear();
+    // What the saved step DID decides the record, not Keep Original: that flag
+    // can have been changed in the panel without Apply before the save.
     for (const auto& [id, shp] : state.modifiedBefore)
-        if (id == m_bodyId) { m_previousShape = shp; break; }
-    if (m_keepOriginal) {
-        if (m_mirroredBodyId < 0 && !state.created.empty())
-            m_mirroredBodyId = state.created.front();
-        return true;   // source body is live; execute() re-mirrors it
-    }
-    return !m_previousShape.IsNull();   // in-place mirror needs the before shape
+        if (id == m_bodyId && !shp.IsNull()) {
+            m_record.reloadedChange(id, shp);
+            return true;
+        }
+    if (!m_keepOriginal) return false;   // in-place mirror needs the before shape
+    if (m_mirroredBodyId < 0 && !state.created.empty())
+        m_mirroredBodyId = state.created.front();
+    if (m_mirroredBodyId >= 0) m_record.madeBody(m_mirroredBodyId);
+    return true;   // source body is live; execute() re-mirrors it
+}
+
+// Transactional edit-state rollback (see Operation::snapshotEditState): a
+// doomed replay's execute() empties the record at its start - it and the redo
+// id go back here.
+void MirrorOp::snapshotEditState() {
+    m_editSnap.record = m_record;
+    m_editSnap.mirroredBodyId = m_mirroredBodyId;
+    m_editSnap.valid = true;
+}
+
+void MirrorOp::restoreEditState() {
+    // The snapshot stays: a drag takes one and restores after every refused
+    // frame, so restore copies and never consumes it (SplitBodyOp does the
+    // same).
+    if (!m_editSnap.valid) return;
+    m_record = m_editSnap.record;
+    m_mirroredBodyId = m_editSnap.mirroredBodyId;
 }

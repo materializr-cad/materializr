@@ -1,0 +1,773 @@
+// A step is undone with the settings it RAN with, not with the settings the
+// History panel shows now. The panel writes each change into the step at once, so
+// undo() sees the new mode or the new body id before the step has run with it.
+//
+// Two kinds of test:
+//  - ModeChangeUndo: wrong on the code before the fix.
+//  - ModeChangeUndoGuard: right before the fix, and easy to break with it.
+#include <gtest/gtest.h>
+
+#include "core/Document.h"
+#include "core/History.h"
+#include "io/ProjectIO.h"
+#include "modeling/AlignOp.h"
+#include "modeling/BooleanOp.h"
+#include "modeling/ExtrudeOp.h"
+#include "modeling/FilletOp.h"
+#include "modeling/MirrorOp.h"
+#include "modeling/OperationFactory.h"
+#include "modeling/RevolveOp.h"
+#include "modeling/Sketch.h"
+#include "modeling/TransformOp.h"
+#include "test_tmp_path.h"
+
+#include <BRepGProp.hxx>
+#include <BRepPrimAPI_MakeBox.hxx>
+#include <GProp_GProps.hxx>
+#include <TopExp_Explorer.hxx>
+#include <TopoDS.hxx>
+#include <gp_Ax3.hxx>
+#include <gp_Pln.hxx>
+
+#include <cstdio>
+#include <map>
+#include <memory>
+#include <string>
+
+using namespace materializr;
+
+namespace {
+
+constexpr double kA = 8000;    // block A: 20 x 20 x 20
+constexpr double kB = 12000;   // block B: 30 x 20 x 20
+constexpr double kCut = 1000;  // what the tool removes from A, and from B
+constexpr double kTool = 3000; // the tool: 10 x 30 x 10, it reaches into A and B
+
+TopoDS_Shape boxAt(double x, double y, double z, double dx, double dy, double dz) {
+    return BRepPrimAPI_MakeBox(gp_Pnt(x, y, z), dx, dy, dz).Shape();
+}
+
+GProp_GProps propsOf(const Document& doc, int id) {
+    GProp_GProps g;
+    BRepGProp::VolumeProperties(doc.getBody(id), g);
+    return g;
+}
+double volumeOf(const Document& doc, int id) { return propsOf(doc, id).Mass(); }
+double centreX(const Document& doc, int id) { return propsOf(doc, id).CentreOfMass().X(); }
+
+template <class Op> Op* stepAs(History& hist, int i) {
+    return dynamic_cast<Op*>(const_cast<Operation*>(hist.getStep(i)));
+}
+
+struct Scene {
+    Document doc;
+    History hist;
+    int a = -1, b = -1;
+    size_t bodies() const { return doc.getAllBodyIds().size(); }
+    bool apply(int step) { return hist.editStep(step, doc, /*transactional=*/true); }
+
+    Scene() {
+        a = doc.addBody(boxAt(0, 0, 0, 20, 20, 20), "A");
+        b = doc.addBody(boxAt(0, 30, 0, 30, 20, 20), "B");
+    }
+    int sketchRect(double x0, double y0, double x1, double y1) {
+        auto sk = std::make_shared<Sketch>();
+        sk->setPlane(gp_Pln(gp_Ax3(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1), gp_Dir(1, 0, 0))));
+        const int p[4] = {sk->addPoint({(float)x0, (float)y0}), sk->addPoint({(float)x1, (float)y0}),
+                          sk->addPoint({(float)x1, (float)y1}), sk->addPoint({(float)x0, (float)y1})};
+        for (int i = 0; i < 4; ++i) sk->addLine(p[i], p[(i + 1) % 4]);
+        return doc.addSketch(sk);
+    }
+    ExtrudeOp* extrude(ExtrudeMode mode) {
+        auto op = std::make_unique<ExtrudeOp>();
+        op->setSketchSource(sketchRect(5, 10, 15, 40));
+        op->setDistance(10);
+        op->setMode(mode);
+        op->setTargetBody(a);
+        auto* raw = op.get();
+        if (!op->rebuildProfileFromSketch(doc)) return nullptr;
+        return hist.pushOperation(std::move(op), doc) ? raw : nullptr;
+    }
+    // A cylinder of radius 5 on the X axis, x 0 to 15.
+    RevolveOp* lathe(RevolveMode mode) {
+        auto op = std::make_unique<RevolveOp>();
+        const int sid = sketchRect(0, 0, 15, 5);
+        op->setSketchSource(sid);
+        op->setProfile(RevolveOp::profileFromSketch(*doc.getSketch(sid)));
+        op->setAxis(gp_Ax1(gp_Pnt(0, 0, 0), gp_Dir(1, 0, 0)));
+        op->setAngle(360);
+        op->setMode(mode);
+        op->setTargetBody(a);
+        auto* raw = op.get();
+        return hist.pushOperation(std::move(op), doc) ? raw : nullptr;
+    }
+    MirrorOp* mirror(bool keep) {
+        auto op = std::make_unique<MirrorOp>();
+        op->setBody(a);
+        op->setPlane(MirrorPlane::YZ);
+        op->setKeepOriginal(keep);
+        auto* raw = op.get();
+        return hist.pushOperation(std::move(op), doc) ? raw : nullptr;
+    }
+};
+
+// A later step that cannot follow the edit when `fail` is set.
+struct LaterStep : Operation {
+    bool fail = false;
+    bool execute(Document&) override { return !fail; }
+    bool undo(Document&) override { return true; }
+    std::string name() const override { return "Later"; }
+    std::string description() const override { return "Later"; }
+    void renderProperties() override {}
+    std::string typeId() const override { return "test_later"; }
+};
+
+// Apply Changes on step 0 is refused because a later step fails. The panel puts the
+// old settings back, then the user presses Undo two times.
+template <class Change>
+void refusedByALaterStepThenUndo(Scene& s, Operation* op, Change change) {
+    auto later = std::make_unique<LaterStep>();
+    auto* raw = later.get();
+    ASSERT_TRUE(s.hist.pushOperation(std::move(later), s.doc));
+    const std::string before = op->serializeParams();
+    change();
+    raw->fail = true;
+    ASSERT_FALSE(s.apply(0));
+    ASSERT_TRUE(op->deserializeParams(before));
+    ASSERT_TRUE(s.hist.undo(s.doc));
+    ASSERT_TRUE(s.hist.undo(s.doc));
+}
+
+// Save through the real ProjectIO and open again (as in test_split_on_edit.cpp).
+bool reopen(Document& doc, History& hist, Document& doc2, History& hist2) {
+    ProjectHistory h;
+    h.present = true;
+    std::map<int, TopoDS_Shape> cur;
+    for (int id : doc.getAllBodyIds()) cur[id] = doc.getBody(id);
+    h.steps.resize(hist.currentStep() + 1);
+    for (int i = hist.currentStep(); i >= 0; --i) {
+        const Operation* op = hist.getStep(i);
+        ProjectHistoryStep& st = h.steps[i];
+        st.typeId = op->typeId();
+        st.name = op->name();
+        st.params = op->serializeForSave();
+        const OperationDiff d = op->captureDiff();
+        for (const auto& [id, before] : d.modifiedBefore) {
+            st.changed.push_back({id, cur[id]});
+            cur[id] = before;
+        }
+        for (int id : d.created) { st.changed.push_back({id, cur[id]}); cur.erase(id); }
+        for (const auto& [id, before] : d.deletedBefore) { st.deleted.push_back(id); cur[id] = before; }
+    }
+    for (const auto& [id, shape] : cur) h.initialState.push_back({id, shape});
+    const std::string path = mzrtest::tmpPath(
+        std::string("mzr_mode_") +
+        ::testing::UnitTest::GetInstance()->current_test_info()->name() + ".materializr");
+    ProjectHistory in;
+    const bool ok = ProjectIO::save(path, doc, &h).success &&
+                    ProjectIO::load(path, doc2, &in).success;
+    std::remove(path.c_str());
+    if (!ok) return false;
+    std::map<int, TopoDS_Shape> run;
+    for (const auto& [id, shape] : in.initialState) run[id] = shape;
+    for (const auto& st : in.steps) {
+        Operation::ReloadState rs;
+        for (const auto& [id, shape] : st.changed) {
+            if (run.count(id)) {
+                rs.modifiedBefore.push_back({id, run[id]});
+                rs.modifiedAfter.push_back({id, shape});
+            } else {
+                rs.created.push_back(id);
+                rs.createdAfter.push_back({id, shape});
+            }
+            run[id] = shape;
+        }
+        for (int id : st.deleted) { rs.deletedBefore.push_back({id, run[id]}); run.erase(id); }
+        auto op = OperationFactory::create(st.typeId);
+        if (!op || !op->deserializeParams(st.params) || !op->rehydrateFromReload(rs, doc2))
+            return false;
+        hist2.pushExecuted(std::move(op));
+    }
+    return true;
+}
+
+} // namespace
+
+// ---- The cause: undo() alone, no editStep, no execute -----------------------
+
+TEST(ModeChangeUndo, UndoAloneRestoresTheBlockAfterTheModeWasChanged) {
+    Scene s;
+    auto* ex = s.extrude(ExtrudeMode::Subtract);
+    ASSERT_TRUE(ex);
+    ASSERT_NEAR(volumeOf(s.doc, s.a), kA - kCut, 1e-3);
+    ex->setMode(ExtrudeMode::NewBody);
+    ASSERT_TRUE(ex->undo(s.doc));
+    EXPECT_NEAR(volumeOf(s.doc, s.a), kA, 1e-3) << "undo() left the pocket in the block";
+}
+
+// ---- Extrude, Apply Changes -------------------------------------------------
+
+TEST(ModeChangeUndo, ExtrudeSubtractToNewBodyFillsThePocket) {
+    Scene s;
+    auto* ex = s.extrude(ExtrudeMode::Subtract);
+    ASSERT_TRUE(ex);
+    ex->setMode(ExtrudeMode::NewBody);
+    ASSERT_TRUE(s.apply(0));
+    ASSERT_EQ(s.bodies(), 3u);
+    EXPECT_NEAR(volumeOf(s.doc, s.doc.getAllBodyIds().back()), kTool, 1e-3);
+    EXPECT_NEAR(volumeOf(s.doc, s.a), kA, 1e-3);
+}
+
+TEST(ModeChangeUndo, ExtrudeNewBodyToSubtractRemovesTheOldBody) {
+    Scene s;
+    auto* ex = s.extrude(ExtrudeMode::NewBody);
+    ASSERT_TRUE(ex);
+    ASSERT_EQ(s.bodies(), 3u);
+    ex->setMode(ExtrudeMode::Subtract);
+    ASSERT_TRUE(s.apply(0));
+    EXPECT_NEAR(volumeOf(s.doc, s.a), kA - kCut, 1e-3);
+    EXPECT_EQ(s.bodies(), 2u) << "the body of the New Body run is still there";
+}
+
+TEST(ModeChangeUndo, ExtrudeNewBodyToUnionRemovesTheOldBody) {
+    Scene s;
+    auto* ex = s.extrude(ExtrudeMode::NewBody);
+    ASSERT_TRUE(ex);
+    ex->setMode(ExtrudeMode::Union);
+    ASSERT_TRUE(s.apply(0));
+    EXPECT_NEAR(volumeOf(s.doc, s.a), kA + kTool - kCut, 1e-3);
+    EXPECT_EQ(s.bodies(), 2u) << "the body of the New Body run is still there";
+}
+
+TEST(ModeChangeUndo, ExtrudeNewTargetLeavesBothBlocksRight) {
+    Scene s;
+    auto* ex = s.extrude(ExtrudeMode::Subtract);
+    ASSERT_TRUE(ex);
+    ex->setTargetBody(s.b);
+    ASSERT_TRUE(s.apply(0));
+    EXPECT_NEAR(volumeOf(s.doc, s.a), kA, 1e-3) << "A keeps the cut";
+    EXPECT_NEAR(volumeOf(s.doc, s.b), kB - kCut, 1e-3) << "B lost its own shape";
+}
+
+TEST(ModeChangeUndo, ExtrudeThereAndBackIsTheSame) {
+    Scene s;
+    auto* ex = s.extrude(ExtrudeMode::Subtract);
+    ASSERT_TRUE(ex);
+    ex->setMode(ExtrudeMode::NewBody);
+    ASSERT_TRUE(s.apply(0));
+    ex->setMode(ExtrudeMode::Subtract);
+    ASSERT_TRUE(s.apply(0));
+    EXPECT_NEAR(volumeOf(s.doc, s.a), kA - kCut, 1e-3);
+    EXPECT_EQ(s.bodies(), 2u);
+}
+
+// ---- Changed in the panel, Apply not pressed --------------------------------
+
+TEST(ModeChangeUndo, UndoWithAnUnappliedModeChange) {
+    Scene s;
+    auto* ex = s.extrude(ExtrudeMode::Subtract);
+    ASSERT_TRUE(ex);
+    ex->setMode(ExtrudeMode::NewBody);
+    ASSERT_TRUE(s.hist.undo(s.doc));
+    EXPECT_NEAR(volumeOf(s.doc, s.a), kA, 1e-3);
+}
+
+TEST(ModeChangeUndo, DisableWithAnUnappliedModeChange) {
+    Scene s;
+    auto* ex = s.extrude(ExtrudeMode::Subtract);
+    ASSERT_TRUE(ex);
+    ex->setMode(ExtrudeMode::NewBody);
+    ASSERT_TRUE(s.hist.setStepEnabled(0, false, s.doc));
+    EXPECT_NEAR(volumeOf(s.doc, s.a), kA, 1e-3);
+}
+
+TEST(ModeChangeUndo, DiffWithAnUnappliedModeChangeIsWhatRan) {
+    Scene s;
+    auto* ex = s.extrude(ExtrudeMode::Subtract);
+    ASSERT_TRUE(ex);
+    ex->setMode(ExtrudeMode::NewBody);
+    const OperationDiff d = ex->captureDiff();
+    EXPECT_TRUE(d.created.empty());
+    ASSERT_EQ(d.modifiedBefore.size(), 1u);
+    EXPECT_EQ(d.modifiedBefore[0].first, s.a);
+}
+
+// ---- After a refused edit ---------------------------------------------------
+
+// The tool does not touch C, so Intersect is refused. By then the step has already
+// noted C as the block it changed. The panel puts the old settings back.
+TEST(ModeChangeUndo, UndoAfterARefusedEditRestoresTheRightBlock) {
+    Scene s;
+    const int c = s.doc.addBody(boxAt(100, 0, 0, 10, 20, 20), "C");
+    auto* ex = s.extrude(ExtrudeMode::Subtract);
+    ASSERT_TRUE(ex);
+    const std::string before = ex->serializeParams();
+    ex->setMode(ExtrudeMode::Intersect);
+    ex->setTargetBody(c);
+    ASSERT_FALSE(s.apply(0));
+    ASSERT_TRUE(ex->deserializeParams(before));
+    ASSERT_NEAR(volumeOf(s.doc, s.a), kA - kCut, 1e-3);
+    ASSERT_TRUE(s.hist.undo(s.doc));
+    EXPECT_NEAR(volumeOf(s.doc, s.a), kA, 1e-3) << "A became a copy of C";
+}
+
+TEST(ModeChangeUndo, UndoAfterALaterStepRefusedNewBodyToSubtract) {
+    Scene s;
+    auto* ex = s.extrude(ExtrudeMode::NewBody);
+    ASSERT_TRUE(ex);
+    ASSERT_NO_FATAL_FAILURE(refusedByALaterStepThenUndo(
+        s, ex, [&] { ex->setMode(ExtrudeMode::Subtract); }));
+    EXPECT_EQ(s.bodies(), 2u) << "Undo left the new body";
+    EXPECT_NEAR(volumeOf(s.doc, s.a), kA, 1e-3);
+}
+
+// ---- After save and open ----------------------------------------------------
+
+TEST(ModeChangeUndo, ExtrudeSubtractToNewBodyAfterReopen) {
+    Scene s;
+    ASSERT_TRUE(s.extrude(ExtrudeMode::Subtract));
+    Document doc2;
+    History hist2;
+    ASSERT_TRUE(reopen(s.doc, s.hist, doc2, hist2));
+    stepAs<ExtrudeOp>(hist2, 0)->setMode(ExtrudeMode::NewBody);
+    ASSERT_TRUE(hist2.editStep(0, doc2, /*transactional=*/true));
+    EXPECT_NEAR(volumeOf(doc2, s.a), kA, 1e-3);
+    ASSERT_EQ(doc2.getAllBodyIds().size(), 3u);
+    EXPECT_NEAR(volumeOf(doc2, doc2.getAllBodyIds().back()), kTool, 1e-3);
+}
+
+TEST(ModeChangeUndo, LatheSubtractToNewBodyAfterReopen) {
+    Scene s;
+    ASSERT_TRUE(s.lathe(RevolveMode::Subtract));
+    Document doc2;
+    History hist2;
+    ASSERT_TRUE(reopen(s.doc, s.hist, doc2, hist2));
+    stepAs<RevolveOp>(hist2, 0)->setMode(RevolveMode::NewBody);
+    ASSERT_TRUE(hist2.editStep(0, doc2, /*transactional=*/true));
+    EXPECT_NEAR(volumeOf(doc2, s.a), kA, 1e-3);
+    EXPECT_EQ(doc2.getAllBodyIds().size(), 3u);
+}
+
+TEST(ModeChangeUndo, MirrorToKeepOriginalAfterReopen) {
+    Scene s;
+    ASSERT_TRUE(s.mirror(false));
+    Document doc2;
+    History hist2;
+    ASSERT_TRUE(reopen(s.doc, s.hist, doc2, hist2));
+    stepAs<MirrorOp>(hist2, 0)->setKeepOriginal(true);
+    ASSERT_TRUE(hist2.editStep(0, doc2, /*transactional=*/true));
+    EXPECT_NEAR(centreX(doc2, s.a), 10, 1e-6);
+    EXPECT_EQ(doc2.getAllBodyIds().size(), 3u);
+}
+
+TEST(ModeChangeUndo, MirrorUndoAfterReopenWithAnUnappliedKeepOriginal) {
+    Scene s;
+    auto* op = s.mirror(false);
+    ASSERT_TRUE(op);
+    ASSERT_GT(std::abs(centreX(s.doc, s.a) - 10), 1);
+    op->setKeepOriginal(true);  // no Apply
+    Document doc2;
+    History hist2;
+    ASSERT_TRUE(reopen(s.doc, s.hist, doc2, hist2));
+    ASSERT_TRUE(hist2.undo(doc2));
+    EXPECT_NEAR(centreX(doc2, s.a), 10, 1e-6);
+    EXPECT_EQ(doc2.getAllBodyIds().size(), 2u);
+}
+
+TEST(ModeChangeUndo, BooleanNewTargetAfterReopen) {
+    Scene s;
+    const int tool = s.doc.addBody(boxAt(5, 10, 0, 10, 30, 10), "Tool");
+    auto op = std::make_unique<BooleanOp>();
+    op->setTargetBodyId(s.a);
+    op->setToolBodyId(tool);
+    op->setMode(BooleanMode::Subtract);
+    ASSERT_TRUE(s.hist.pushOperation(std::move(op), s.doc));
+    Document doc2;
+    History hist2;
+    ASSERT_TRUE(reopen(s.doc, s.hist, doc2, hist2));
+    stepAs<BooleanOp>(hist2, 0)->setTargetBodyId(s.b);
+    ASSERT_TRUE(hist2.editStep(0, doc2, /*transactional=*/true));
+    EXPECT_NEAR(volumeOf(doc2, s.a), kA, 1e-3);
+    EXPECT_NEAR(volumeOf(doc2, s.b), kB - kCut, 1e-3);
+}
+
+TEST(ModeChangeUndo, MoveOfAnotherBodyAfterReopen) {
+    Scene s;
+    auto op = std::make_unique<TransformOp>();
+    op->setBodyId(s.a);
+    op->setType(TransformType::Translate);
+    op->setTranslation(100, 0, 0);
+    ASSERT_TRUE(s.hist.pushOperation(std::move(op), s.doc));
+    Document doc2;
+    History hist2;
+    ASSERT_TRUE(reopen(s.doc, s.hist, doc2, hist2));
+    stepAs<TransformOp>(hist2, 0)->setBodyId(s.b);
+    ASSERT_TRUE(hist2.editStep(0, doc2, /*transactional=*/true));
+    EXPECT_NEAR(centreX(doc2, s.a), 10, 1e-6);
+    EXPECT_NEAR(volumeOf(doc2, s.b), kB, 1e-3);
+}
+
+// ---- Lathe ------------------------------------------------------------------
+
+TEST(ModeChangeUndo, LatheSubtractToNewBodyFillsThePocket) {
+    Scene s;
+    auto* op = s.lathe(RevolveMode::Subtract);
+    ASSERT_TRUE(op);
+    ASSERT_LT(volumeOf(s.doc, s.a), kA - 100);
+    op->setMode(RevolveMode::NewBody);
+    ASSERT_TRUE(s.apply(0));
+    EXPECT_NEAR(volumeOf(s.doc, s.a), kA, 1e-3);
+    EXPECT_EQ(s.bodies(), 3u);
+}
+
+TEST(ModeChangeUndo, LatheNewBodyToSubtractRemovesTheOldBody) {
+    Scene s;
+    auto* op = s.lathe(RevolveMode::NewBody);
+    ASSERT_TRUE(op);
+    op->setMode(RevolveMode::Subtract);
+    ASSERT_TRUE(s.apply(0));
+    EXPECT_LT(volumeOf(s.doc, s.a), kA - 100);
+    EXPECT_EQ(s.bodies(), 2u);
+}
+
+TEST(ModeChangeUndo, LatheNewTargetLeavesBothBlocksRight) {
+    Scene s;
+    auto* op = s.lathe(RevolveMode::Union);
+    ASSERT_TRUE(op);
+    op->setTargetBody(s.b);
+    ASSERT_TRUE(s.apply(0));
+    EXPECT_NEAR(volumeOf(s.doc, s.a), kA, 1e-3);
+    EXPECT_GT(volumeOf(s.doc, s.b), kB + 100);
+}
+
+// ---- Mirror: volume cannot show this fault, the position can ----------------
+
+TEST(ModeChangeUndo, MirrorInPlaceToKeepOriginalPutsTheOriginalBack) {
+    Scene s;
+    auto* op = s.mirror(false);
+    ASSERT_TRUE(op);
+    ASSERT_NEAR(centreX(s.doc, s.a), -10, 1e-6);
+    op->setKeepOriginal(true);
+    ASSERT_TRUE(s.apply(0));
+    ASSERT_EQ(s.bodies(), 3u);
+    EXPECT_NEAR(centreX(s.doc, s.a), 10, 1e-6);
+    EXPECT_NEAR(centreX(s.doc, s.doc.getAllBodyIds().back()), -10, 1e-6);
+}
+
+TEST(ModeChangeUndo, MirrorKeepOriginalToInPlaceRemovesTheCopy) {
+    Scene s;
+    auto* op = s.mirror(true);
+    ASSERT_TRUE(op);
+    op->setKeepOriginal(false);
+    ASSERT_TRUE(s.apply(0));
+    EXPECT_NEAR(centreX(s.doc, s.a), -10, 1e-6);
+    EXPECT_EQ(s.bodies(), 2u);
+}
+
+// ---- Steps whose body id can be typed in the panel --------------------------
+
+TEST(ModeChangeUndo, BooleanNewTargetLeavesTheOldTargetWhole) {
+    Scene s;
+    const int tool = s.doc.addBody(boxAt(5, 10, 0, 10, 30, 10), "Tool");
+    auto op = std::make_unique<BooleanOp>();
+    op->setTargetBodyId(s.a);
+    op->setToolBodyId(tool);
+    op->setMode(BooleanMode::Subtract);
+    auto* raw = op.get();
+    ASSERT_TRUE(s.hist.pushOperation(std::move(op), s.doc));
+    raw->setTargetBodyId(s.b);
+    ASSERT_TRUE(s.apply(0));
+    EXPECT_NEAR(volumeOf(s.doc, s.a), kA, 1e-3);
+    EXPECT_NEAR(volumeOf(s.doc, s.b), kB - kCut, 1e-3);
+}
+
+TEST(ModeChangeUndo, BooleanNewToolPutsTheOldToolBack) {
+    Scene s;
+    const int t1 = s.doc.addBody(boxAt(5, 10, 0, 10, 30, 10), "T1");
+    const int t2 = s.doc.addBody(boxAt(0, 0, 0, 5, 5, 5), "T2");
+    auto op = std::make_unique<BooleanOp>();
+    op->setTargetBodyId(s.a);
+    op->setToolBodyId(t1);
+    op->setMode(BooleanMode::Subtract);
+    auto* raw = op.get();
+    ASSERT_TRUE(s.hist.pushOperation(std::move(op), s.doc));
+    raw->setToolBodyId(t2);
+    ASSERT_TRUE(s.apply(0));
+    EXPECT_NEAR(volumeOf(s.doc, s.a), kA - 125, 1e-3) << "cut with the wrong tool";
+    ASSERT_FALSE(s.doc.getBody(t1).IsNull()) << "the first tool is lost";
+    EXPECT_NEAR(volumeOf(s.doc, t1), kTool, 1e-3);
+}
+
+TEST(ModeChangeUndo, MoveOfAnotherBodyPutsTheFirstBack) {
+    Scene s;
+    auto op = std::make_unique<TransformOp>();
+    op->setBodyId(s.a);
+    op->setType(TransformType::Translate);
+    op->setTranslation(100, 0, 0);
+    auto* raw = op.get();
+    ASSERT_TRUE(s.hist.pushOperation(std::move(op), s.doc));
+    raw->setBodyId(s.b);
+    ASSERT_TRUE(s.apply(0));
+    EXPECT_NEAR(centreX(s.doc, s.a), 10, 1e-6) << "A stays moved";
+    EXPECT_NEAR(volumeOf(s.doc, s.b), kB, 1e-3) << "B became a copy of A";
+    EXPECT_NEAR(centreX(s.doc, s.b), 115, 1e-6);
+}
+
+TEST(ModeChangeUndo, AlignOfAnotherBodyPutsTheFirstBack) {
+    Scene s;
+    auto op = std::make_unique<AlignOp>();
+    op->setBodyId(s.a);
+    op->setSourcePoint(gp_Pnt(0, 0, 0));
+    op->setTargetPoint(gp_Pnt(100, 0, 0));
+    auto* raw = op.get();
+    ASSERT_TRUE(s.hist.pushOperation(std::move(op), s.doc));
+    raw->setBodyId(s.b);
+    ASSERT_TRUE(s.apply(0));
+    EXPECT_NEAR(centreX(s.doc, s.a), 10, 1e-6);
+    EXPECT_NEAR(volumeOf(s.doc, s.b), kB, 1e-3);
+    EXPECT_NEAR(centreX(s.doc, s.b), 115, 1e-6);
+}
+
+// ---- Guards: right today ----------------------------------------------------
+
+TEST(ModeChangeUndoGuard, NewDistance) {
+    Scene s;
+    auto* ex = s.extrude(ExtrudeMode::Subtract);
+    ASSERT_TRUE(ex);
+    ex->setDistance(5);
+    ASSERT_TRUE(s.apply(0));
+    EXPECT_NEAR(volumeOf(s.doc, s.a), kA - kCut / 2, 1e-3);
+    ASSERT_TRUE(s.hist.undo(s.doc));
+    EXPECT_NEAR(volumeOf(s.doc, s.a), kA, 1e-3);
+}
+
+TEST(ModeChangeUndoGuard, SubtractToUnionOnTheSameBlock) {
+    Scene s;
+    auto* ex = s.extrude(ExtrudeMode::Subtract);
+    ASSERT_TRUE(ex);
+    ex->setMode(ExtrudeMode::Union);
+    ASSERT_TRUE(s.apply(0));
+    EXPECT_NEAR(volumeOf(s.doc, s.a), kA + kTool - kCut, 1e-3);
+    EXPECT_EQ(s.bodies(), 2u);
+}
+
+TEST(ModeChangeUndoGuard, NewBodyKeepsItsIdOnUndoAndRedo) {
+    Scene s;
+    ASSERT_TRUE(s.extrude(ExtrudeMode::NewBody));
+    const int id = s.doc.getAllBodyIds().back();
+    ASSERT_TRUE(s.hist.undo(s.doc));
+    ASSERT_EQ(s.bodies(), 2u);
+    ASSERT_TRUE(s.hist.redo(s.doc));
+    ASSERT_EQ(s.bodies(), 3u);
+    EXPECT_EQ(s.doc.getAllBodyIds().back(), id);
+}
+
+// Target 99 does not exist, so Apply is refused and the panel puts the old target back.
+TEST(ModeChangeUndoGuard, UndoAfterARefusedTarget) {
+    Scene s;
+    auto* ex = s.extrude(ExtrudeMode::Subtract);
+    ASSERT_TRUE(ex);
+    const std::string before = ex->serializeParams();
+    ex->setTargetBody(99);
+    ASSERT_FALSE(s.apply(0));
+    ASSERT_TRUE(ex->deserializeParams(before));
+    ASSERT_NEAR(volumeOf(s.doc, s.a), kA - kCut, 1e-3);
+    ASSERT_TRUE(s.hist.undo(s.doc));
+    EXPECT_NEAR(volumeOf(s.doc, s.a), kA, 1e-3);
+}
+
+// These pass today because undo() reads the settings that the panel put back. A
+// record of the last run must be rolled back with the edit to keep them right.
+TEST(ModeChangeUndoGuard, UndoAfterALaterStepRefusedSubtractToNewBody) {
+    Scene s;
+    auto* ex = s.extrude(ExtrudeMode::Subtract);
+    ASSERT_TRUE(ex);
+    ASSERT_NO_FATAL_FAILURE(refusedByALaterStepThenUndo(
+        s, ex, [&] { ex->setMode(ExtrudeMode::NewBody); }));
+    EXPECT_NEAR(volumeOf(s.doc, s.a), kA, 1e-3);
+    EXPECT_EQ(s.bodies(), 2u);
+}
+
+TEST(ModeChangeUndoGuard, UndoAfterALaterStepRefusedLatheToNewBody) {
+    Scene s;
+    auto* op = s.lathe(RevolveMode::Subtract);
+    ASSERT_TRUE(op);
+    ASSERT_NO_FATAL_FAILURE(refusedByALaterStepThenUndo(
+        s, op, [&] { op->setMode(RevolveMode::NewBody); }));
+    EXPECT_NEAR(volumeOf(s.doc, s.a), kA, 1e-3);
+    EXPECT_EQ(s.bodies(), 2u);
+}
+
+TEST(ModeChangeUndo, UndoAfterALaterStepRefusedMirrorKeepOriginal) {
+    Scene s;
+    auto* op = s.mirror(false);
+    ASSERT_TRUE(op);
+    ASSERT_NO_FATAL_FAILURE(refusedByALaterStepThenUndo(
+        s, op, [&] { op->setKeepOriginal(true); }));
+    EXPECT_NEAR(centreX(s.doc, s.a), 10, 1e-6);
+    EXPECT_EQ(s.bodies(), 2u);
+}
+
+// A step that failed for a time must still load from a file as a real step. The
+// loader bakes a step whose saved diff names no body, and then the settings are lost.
+void comesBackEditable(Scene& s, int step) {
+    const Operation* op = s.hist.getStep(step);
+    const OperationDiff d = op->captureDiff();
+    ASSERT_EQ(d.modifiedBefore.size(), 1u);
+    EXPECT_EQ(d.modifiedBefore[0].first, s.a);
+    Operation::ReloadState rs;
+    rs.modifiedBefore = d.modifiedBefore;
+    rs.modifiedAfter.push_back({s.a, s.doc.getBody(s.a)});
+    rs.deletedBefore = d.deletedBefore;
+    auto again = OperationFactory::create(op->typeId());
+    ASSERT_TRUE(again && again->deserializeParams(op->serializeForSave()));
+    EXPECT_TRUE(again->rehydrateFromReload(rs, s.doc));
+}
+
+// Step 0 moves A by 100. Step 1 keeps only the part of A inside a box at the new
+// place, so it fails while step 0 is off. It must then not write an old shape into A
+// when step 0 comes on again.
+void moveOffAndOn(Scene& s, std::unique_ptr<Operation> keepPart) {
+    auto move = std::make_unique<TransformOp>();
+    move->setBodyId(s.a);
+    move->setType(TransformType::Translate);
+    move->setTranslation(100, 0, 0);
+    ASSERT_TRUE(s.hist.pushOperation(std::move(move), s.doc));
+    ASSERT_TRUE(s.hist.pushOperation(std::move(keepPart), s.doc));
+    ASSERT_NEAR(volumeOf(s.doc, s.a), kCut, 1e-3);
+    ASSERT_NEAR(centreX(s.doc, s.a), 110, 1e-6);
+    s.hist.setStepEnabled(0, false, s.doc);
+    EXPECT_NEAR(volumeOf(s.doc, s.a), kA, 1e-3) << "step 1 should have failed";
+    EXPECT_NEAR(centreX(s.doc, s.a), 10, 1e-6);
+    comesBackEditable(s, 1);
+    s.hist.setStepEnabled(0, true, s.doc);
+    EXPECT_NEAR(volumeOf(s.doc, s.a), kCut, 1e-3);
+    EXPECT_NEAR(centreX(s.doc, s.a), 110, 1e-6) << "A was moved two times";
+}
+
+TEST(ModeChangeUndoGuard, ExtrudeThatFailedForATimeWritesNoOldShape) {
+    Scene s;
+    auto op = std::make_unique<ExtrudeOp>();
+    op->setSketchSource(s.sketchRect(105, 10, 115, 40));
+    op->setDistance(10);
+    op->setMode(ExtrudeMode::Intersect);
+    op->setTargetBody(s.a);
+    ASSERT_TRUE(op->rebuildProfileFromSketch(s.doc));
+    moveOffAndOn(s, std::move(op));
+}
+
+TEST(ModeChangeUndoGuard, BooleanThatFailedForATimeWritesNoOldShape) {
+    Scene s;
+    const int tool = s.doc.addBody(boxAt(105, 10, 0, 10, 30, 10), "Tool");
+    auto op = std::make_unique<BooleanOp>();
+    op->setTargetBodyId(s.a);
+    op->setToolBodyId(tool);
+    op->setMode(BooleanMode::Intersect);
+    moveOffAndOn(s, std::move(op));
+}
+
+// ---- After the fix: edits that later steps refuse, and previews -------------
+
+// New Body, a fillet on that body, then Subtract. The body is gone, so the fillet
+// cannot run: Apply is refused and the model stays as it was. Before the fix Apply
+// worked, because the old body wrongly stayed.
+TEST(ModeChangeUndo, ExtrudeToSubtractIsRefusedWhenAFilletUsesItsBody) {
+    Scene s;
+    auto* ex = s.extrude(ExtrudeMode::NewBody);
+    ASSERT_TRUE(ex);
+    const int made = ex->createdBodyId();
+    auto fillet = std::make_unique<FilletOp>();
+    fillet->setBody(made);
+    TopExp_Explorer edge(s.doc.getBody(made), TopAbs_EDGE);
+    fillet->setEdges({TopoDS::Edge(edge.Current())});
+    fillet->setRadius(1);
+    ASSERT_TRUE(s.hist.pushOperation(std::move(fillet), s.doc));
+    const double rounded = volumeOf(s.doc, made);
+    ASSERT_LT(rounded, kTool - 1e-3);
+
+    ex->setMode(ExtrudeMode::Subtract);
+    EXPECT_FALSE(s.apply(0));
+    EXPECT_EQ(s.bodies(), 3u);
+    EXPECT_NEAR(volumeOf(s.doc, s.a), kA, 1e-3);
+    EXPECT_NEAR(volumeOf(s.doc, made), rounded, 1e-3);
+}
+
+// A live preview takes one snapshot and restores after EVERY refused frame.
+TEST(ModeChangeUndo, UndoAfterTwoRefusedPreviewFrames) {
+    Scene s;
+    auto* ex = s.extrude(ExtrudeMode::NewBody);
+    ASSERT_TRUE(ex);
+    const int made = ex->createdBodyId();
+    auto later = std::make_unique<LaterStep>();
+    auto* raw = later.get();
+    ASSERT_TRUE(s.hist.pushOperation(std::move(later), s.doc));
+    const TopoDS_Shape body = s.doc.getBody(made), blockA = s.doc.getBody(s.a);
+    const std::string before = ex->serializeParams();
+    s.hist.snapshotAllEditState();
+    raw->fail = true;
+    for (int frame = 0; frame < 2; ++frame) {
+        ex->setMode(ExtrudeMode::Subtract);
+        ASSERT_FALSE(s.hist.editStep(0, s.doc, /*transactional=*/false));
+        s.doc.putBody(made, body);
+        s.doc.putBody(s.a, blockA);
+        s.hist.restoreAllEditState();
+        s.hist.markFullyApplied();
+        ASSERT_TRUE(ex->deserializeParams(before));
+    }
+    ASSERT_TRUE(s.hist.undo(s.doc));
+    ASSERT_TRUE(s.hist.undo(s.doc));
+    EXPECT_EQ(s.bodies(), 2u) << "Undo left the new body";
+    EXPECT_NEAR(volumeOf(s.doc, s.a), kA, 1e-3);
+}
+
+// A move that carries a sketch, an edit that a later step refuses, then Undo.
+TEST(ModeChangeUndoGuard, UndoAfterARefusedMoveOfAnotherBodyPutsTheSketchBack) {
+    Scene s;
+    const int sid = s.sketchRect(0, 0, 5, 5);
+    auto op = std::make_unique<TransformOp>();
+    op->setBodyId(s.a);
+    op->setType(TransformType::Translate);
+    op->setTranslation(100, 0, 0);
+    op->addFollowSketch(sid);
+    auto* raw = op.get();
+    ASSERT_TRUE(s.hist.pushOperation(std::move(op), s.doc));
+    auto sketchX = [&] { return s.doc.getSketch(sid)->getPlane().Location().X(); };
+    ASSERT_NEAR(sketchX(), 100, 1e-6);
+    ASSERT_NO_FATAL_FAILURE(refusedByALaterStepThenUndo(
+        s, raw, [&] { raw->setBodyId(s.b); }));
+    EXPECT_NEAR(sketchX(), 0, 1e-6);
+    EXPECT_NEAR(centreX(s.doc, s.a), 10, 1e-6);
+    EXPECT_NEAR(volumeOf(s.doc, s.b), kB, 1e-3);
+    EXPECT_NEAR(centreX(s.doc, s.b), 15, 1e-6);
+}
+
+// A move that is refused must leave the link between sketch and body alone: its
+// undo() has nothing to put back.
+TEST(ModeChangeUndoGuard, ARefusedMoveLeavesTheSketchLinked) {
+    Scene s;
+    const int sk = s.sketchRect(5, 10, 15, 40);
+    TransformOp op;
+    op.setBodyId(s.a);
+    op.setType(TransformType::Rotate);
+    op.setRotation(0, 0, 0, 90);
+    op.addDetachSketch(sk);
+    ASSERT_FALSE(op.execute(s.doc));
+    op.undo(s.doc);
+    EXPECT_FALSE(s.doc.getSketch(sk)->isDetachedFromBody());
+    EXPECT_NEAR(volumeOf(s.doc, s.a), kA, 1e-3);
+}
+
+TEST(ModeChangeUndo, UndoAfterAnAppliedModeChangeAndReopen) {
+    Scene s;
+    auto* ex = s.extrude(ExtrudeMode::Subtract);
+    ASSERT_TRUE(ex);
+    ex->setMode(ExtrudeMode::NewBody);
+    ASSERT_TRUE(s.apply(0));
+    Document doc2;
+    History hist2;
+    ASSERT_TRUE(reopen(s.doc, s.hist, doc2, hist2));
+    ASSERT_EQ(doc2.getAllBodyIds().size(), 3u);
+    ASSERT_TRUE(hist2.undo(doc2));
+    EXPECT_EQ(doc2.getAllBodyIds().size(), 2u);
+    EXPECT_NEAR(volumeOf(doc2, s.a), kA, 1e-3);
+}

@@ -1,6 +1,7 @@
 #pragma once
 #include "../core/Operation.h"
 #include "../core/Document.h"
+#include "BodyRecord.h"
 #include <TopoDS_Shape.hxx>
 #include <gp_Pnt.hxx>
 
@@ -29,10 +30,21 @@ public:
     bool deserializeParams(const std::string& blob) override;
     bool rehydrateFromReload(const ReloadState& state, Document& doc) override;
     OperationDiff captureDiff() const override;
+    void snapshotEditState() override;
+    void restoreEditState() override;
 
 private:
     int m_bodyId = -1;
     gp_Pnt m_source;
     gp_Pnt m_target;
-    TopoDS_Shape m_previousShape;
+    // For undo: what the LAST run did, so undo()/captureDiff() never read
+    // the settings the History panel has rewritten (see BodyRecord.h).
+    BodyRecord m_record;
+
+    // Transactional edit-state rollback (see Operation::snapshotEditState).
+    struct EditSnap {
+        BodyRecord record;
+        bool valid = false;
+    };
+    EditSnap m_editSnap;
 };

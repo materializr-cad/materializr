@@ -1,5 +1,6 @@
 #pragma once
 #include "../core/Operation.h"
+#include "BodyRecord.h"
 #include "GenerationLedger.h"
 #include "FaceLineage.h"
 #include "../core/Document.h"
@@ -54,14 +55,18 @@ private:
     BooleanMode m_mode = BooleanMode::Union;
     bool m_keepTool = false;  // keep the tool body instead of consuming it
 
-    // For undo
-    TopoDS_Shape m_previousTargetShape;
-    TopoDS_Shape m_previousToolShape;
-    // Input face lineage of both bodies, captured at execute; undo restores
-    // them so a PARTIAL replay (editStep starting after this boolean) still
-    // has ancestry for the ops it re-runs.
-    materializr::topo::FaceIdMap m_prevTargetFaceIds;
-    materializr::topo::FaceIdMap m_prevToolFaceIds;
+    // For undo: what the LAST run did, so undo()/captureDiff() never read
+    // the settings the History panel has rewritten (see BodyRecord.h). The
+    // tool is recorded alongside: the id, shape and face ids of the tool the
+    // run removes, emptied with the record and restored by undo(). A run
+    // that keeps the tool records none (bodyId stays -1).
+    struct ToolUndo {
+        int bodyId = -1;
+        TopoDS_Shape shape;       // the tool's shape before the run
+        materializr::topo::FaceIdMap faceIds;
+    };
+    BodyRecord m_record;
+    ToolUndo m_tool;
     // Ids minted to complete the published map (faces with no inherited
     // ancestry - e.g. when the inputs carried no lineage at all). REUSED
     // across re-executes while the uncovered-face count is unchanged, so a
@@ -76,16 +81,11 @@ public:
         return m_ledger;
     }
 private:
-    int m_removedToolId = -1;
-
     // Transactional edit-state rollback (see Operation::snapshotEditState, #257).
     struct EditSnap {
-        TopoDS_Shape previousTargetShape;
-        TopoDS_Shape previousToolShape;
-        materializr::topo::FaceIdMap prevTargetFaceIds;
-        materializr::topo::FaceIdMap prevToolFaceIds;
+        BodyRecord record;
+        ToolUndo tool;
         std::vector<int> mintedIds;
-        int removedToolId = -1;
         bool valid = false;
     };
     EditSnap m_editSnap;
