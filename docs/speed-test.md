@@ -62,8 +62,8 @@ In the touch layout the names differ a little: with the sketch selected, the but
 **Edit**. **History** opens a row of boxes; tap a box to see its full name, its values
 and **Apply Changes**.
 
-On a desktop the whole script takes less than 10 minutes. On a slow tablet, opening the
-large project can take more than a minute. If a step takes longer than 5 minutes,
+On a desktop the whole script takes less than 10 minutes. On a slow tablet, changing the
+first step of the large project can take more than a minute. If a step takes longer than 5 minutes,
 stop there and note which one.
 
 ## Reading the log
@@ -91,7 +91,7 @@ One run on a desktop: Apple M4, macOS, view of 1984 x 1522 pixels, 60 Hz, versio
 
 | | Small | Medium | Large |
 | --- | --- | --- | --- |
-| Open | 715 | 4153 | 19369 |
+| Open ** | 60 | 125 | 290 |
 | Orbit, main-thread work, typical / slow 5 % | 1.3 / 1.7 | 0.9 / 1.7 | 1.8 / 2.3 |
 | Sketch drag, main-thread work, typical / slow 5 % | not measured | 1.3 / 10.0 | 4.1 / 13.1 |
 | Last fillet | 93 * | 214 * | 836 |
@@ -100,6 +100,10 @@ One run on a desktop: Apple M4, macOS, view of 1984 x 1522 pixels, 60 Hz, versio
 
 \* Measured without a window, by `make_speed_projects --check`. For the large project
 its three times were within 15 % of the times in the app.
+
+\*\* Measured after 1.8.1-beta.2, with the projects as they are now: they hold the
+outlines of their extrudes, as every new save does. The first projects did not, and took
+715, 4153 and 19369 ms. Do not compare opening times of the two sets.
 
 A typical frame took 16.7 ms in every project, because the display limits the frame rate. On such a device
 compare `work_ms` and `probe_gpu_ms`.
