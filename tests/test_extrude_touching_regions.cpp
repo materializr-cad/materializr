@@ -6,6 +6,7 @@
 #include "core/Document.h"
 #include "core/History.h"
 #include "core/SketchCascadeTarget.h"
+#include "modeling/BooleanOp.h"
 #include "modeling/ExtrudeOp.h"
 #include "modeling/Sketch.h"
 
@@ -38,6 +39,7 @@ struct Pair {
     History hist;
     std::shared_ptr<Sketch> sk = std::make_shared<Sketch>();
     ExtrudeMode mode;
+    TopoDS_Shape block;
     int sid = -1, body = -1, farLow = -1, farHigh = -1;
     double blockVolume = 40.0 * 30.0 * 20.0;
 
@@ -52,7 +54,8 @@ struct Pair {
         sid = doc.addSketch(sk, "Sketch");
         // A join grows out of the block's top face, a cut goes into the block.
         const double z = m == ExtrudeMode::Union ? -20 : 0;
-        body = doc.addBody(BRepPrimAPI_MakeBox(gp_Pnt(-10, -10, z), 40, 30, 20).Shape(), "Block");
+        block = BRepPrimAPI_MakeBox(gp_Pnt(-10, -10, z), 40, 30, 20).Shape();
+        body = doc.addBody(block, "Block");
     }
 
     TopoDS_Shape pickedRegions() const {
@@ -81,6 +84,15 @@ struct Pair {
     bool cascade() {
         const int first = rederiveSketchDrivenOps(hist, doc, sid);
         return first >= 0 && hist.editStep(first, doc, /*transactional=*/true);
+    }
+
+    // Joins `other` to the block, or cuts it from the block.
+    bool combine(int other) {
+        auto op = std::make_unique<BooleanOp>();
+        op->setTargetBodyId(body);
+        op->setToolBodyId(other);
+        op->setMode(mode == ExtrudeMode::Union ? BooleanMode::Union : BooleanMode::Subtract);
+        return hist.pushOperation(std::move(op), doc);
     }
 
     void expectChangedBy(double volume) const {
@@ -120,6 +132,37 @@ TEST_P(TouchingRegions, SketchEditIsFollowed) {
 TEST_P(TouchingRegions, WholeSketchIsAccepted) {
     Pair p(GetParam());
     EXPECT_NE(p.extrude(p.sk->buildProfileShape(), SketchScope::Whole), nullptr);
+    p.expectChangedBy(1000);
+}
+
+// A join or a cut sweeps the rebuilt regions, but a step changed to New Body goes
+// back to the picked ones: a body made from rebuilt regions refuses this boolean.
+TEST_P(TouchingRegions, ChangedToNewBodyStillTakesABoolean) {
+    Pair p(GetParam());
+    ExtrudeOp* op = p.extrude(p.pickedRegions(), SketchScope::Contours);
+    ASSERT_NE(op, nullptr);
+    op->setMode(ExtrudeMode::NewBody);
+    ASSERT_TRUE(p.hist.editStep(0, p.doc, /*transactional=*/true));
+    p.body = p.doc.addBody(p.block, "Second block");
+    EXPECT_TRUE(p.combine(op->createdBodyId()));
+    p.expectChangedBy(1000);
+}
+
+// The same after a change that was refused: the cut would leave nothing of its target.
+TEST_P(TouchingRegions, RefusedChangeKeepsThePickedRegions) {
+    Pair p(GetParam());
+    const ExtrudeMode wanted = p.mode;
+    p.mode = ExtrudeMode::NewBody;
+    ExtrudeOp* op = p.extrude(p.pickedRegions(), SketchScope::Contours);
+    ASSERT_NE(op, nullptr);
+    const int crumb = p.doc.addBody(BRepPrimAPI_MakeBox(gp_Pnt(1, 1, 1), 2, 2, 2).Shape(), "Crumb");
+    op->setMode(ExtrudeMode::Subtract);
+    op->setTargetBody(crumb);
+    ASSERT_FALSE(p.hist.editStep(0, p.doc, /*transactional=*/true));
+    op->setMode(ExtrudeMode::NewBody);
+    ASSERT_TRUE(p.hist.editStep(0, p.doc, /*transactional=*/true));
+    p.mode = wanted;
+    EXPECT_TRUE(p.combine(op->createdBodyId()));
     p.expectChangedBy(1000);
 }
 
