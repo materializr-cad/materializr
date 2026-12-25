@@ -41,6 +41,9 @@ struct BodyEntry {
     // sheet metal, plywood, …). Drives the unfold/flatten engine. Serialized to
     // project files (can't be re-derived from the shape) - see ProjectIO.
     materializr::SheetSpec sheet;
+    // The app chose this name, so a rebuild may choose another. False for a name
+    // the user typed or a file held.
+    bool autoName = false;
 };
 
 // Bodies can be grouped under a folder for organisation in the Items panel.
@@ -160,6 +163,8 @@ public:
     // pass the previously-assigned `id` and the body is reinstated under that
     // id, restoring folderId / colour / visibility / name from the tombstone
     // that removeBody stashed. `id` is updated in place to the final body id.
+    // `name` is the op's default: it never replaces a name the user typed or a
+    // file held (see BodyEntry::autoName).
     void addOrPutBody(int& id, const TopoDS_Shape& shape, const std::string& name = "");
     void removeBody(int id);
     // fromMateSolve: only the mate solver may write a body WITHOUT dropping its
@@ -510,7 +515,8 @@ private:
     // later called with the same id (the typical redo-after-undo path through
     // ops like Extrude / Pattern / Mirror), the metadata is restored. Without
     // this, a body recreated after undo would silently snap back to the root
-    // folder, default colour, and visible=true.
+    // folder, default colour, and visible=true. A name passed to putBody wins
+    // over the stashed one; addOrPutBody passes one only if the app chose it.
     std::map<int, BodyEntry> m_bodyTombstones;
     int m_nextBodyId = 1;
     int m_nextPlaneId = 1;

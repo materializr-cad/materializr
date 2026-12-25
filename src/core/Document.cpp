@@ -25,11 +25,19 @@ int Document::addBody(const TopoDS_Shape& shape, const std::string& name) {
 void Document::addOrPutBody(int& id, const TopoDS_Shape& shape, const std::string& name) {
     if (id < 0) {
         id = addBody(shape, name);
+        m_bodies.back().autoName = true;
     } else {
         // Reuse the prior id. putBody picks up the tombstone-stashed metadata
         // from removeBody, so folderId / colour / visibility / name persist
         // across undo/redo cycles.
-        putBody(id, shape, name);
+        // `name` is the op's default: it replaces only a name the app chose.
+        const int idx = findBodyIndex(id);
+        const auto tomb = m_bodyTombstones.find(id);
+        const BodyEntry* had = idx >= 0 ? &m_bodies[idx]
+                             : tomb != m_bodyTombstones.end() ? &tomb->second : nullptr;
+        const bool keep = had && !had->autoName;
+        putBody(id, shape, keep ? std::string() : name);
+        if (!keep) m_bodies[findBodyIndex(id)].autoName = true;
     }
 }
 
@@ -105,7 +113,7 @@ void Document::putBody(int id, const TopoDS_Shape& shape, const std::string& nam
     int idx = findBodyIndex(id);
     if (idx >= 0) {
         m_bodies[idx].shape = shape;
-        if (!name.empty()) m_bodies[idx].name = name;
+        if (!name.empty()) setBodyName(id, name);
     } else {
         // If this id was previously removed (typical undo/redo through an op
         // that recreates a body), pull its metadata back from the tombstone
@@ -115,13 +123,14 @@ void Document::putBody(int id, const TopoDS_Shape& shape, const std::string& nam
             BodyEntry entry = tomb->second;
             entry.id = id;
             entry.shape = shape;
-            if (!name.empty()) entry.name = name;
             m_bodies.push_back(std::move(entry));
             m_bodyTombstones.erase(tomb);
+            if (!name.empty()) setBodyName(id, name);
         } else {
             BodyEntry entry;
             entry.id = id;
             entry.name = name.empty() ? ("Body " + std::to_string(id)) : name;
+            entry.autoName = name.empty();
             entry.shape = shape;
             entry.visible = true;
             m_bodies.push_back(std::move(entry));
@@ -154,8 +163,9 @@ std::string Document::getBodyName(int id) const {
 
 void Document::setBodyName(int id, const std::string& name) {
     int idx = findBodyIndex(id);
-    if (idx >= 0) {
+    if (idx >= 0 && m_bodies[idx].name != name) {
         m_bodies[idx].name = name;
+        m_bodies[idx].autoName = false;
     }
 }
 

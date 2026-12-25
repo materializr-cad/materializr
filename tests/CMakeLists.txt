@@ -649,6 +649,11 @@ add_executable(test_body_ids_after_reopen test_body_ids_after_reopen.cpp)
 target_link_libraries(test_body_ids_after_reopen PRIVATE materializr_core gtest gtest_main)
 add_test(NAME test_body_ids_after_reopen COMMAND test_body_ids_after_reopen)
 
+# test_body_name_on_edit - a name the user typed survives an edit of the step that made the body
+add_executable(test_body_name_on_edit test_body_name_on_edit.cpp)
+target_link_libraries(test_body_name_on_edit PRIVATE materializr_core gtest gtest_main)
+add_test(NAME test_body_name_on_edit COMMAND test_body_name_on_edit)
+
 # test_move_hole - moving a through-hole (round/square) re-cuts cleanly
 add_executable(test_move_hole test_move_hole.cpp)
 target_link_libraries(test_move_hole PRIVATE materializr_core gtest gtest_main)
