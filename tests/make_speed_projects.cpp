@@ -311,7 +311,7 @@ private:
             st.typeId = op->typeId();
             st.name = op->name();
             st.description = op->description();
-            st.params = op->serializeParams();
+            st.params = op->serializeForSave();
             st.timestampUnix = 1798070400 + i * 60;   // fixed, so two runs give the same file
             const OperationDiff d = op->captureDiff();
             for (const auto& [id, before] : d.modifiedBefore) {

@@ -114,7 +114,7 @@ ProjectHistory captureHistory(History& hist, Document& doc) {
         if (auto* sk = dynamic_cast<const materializr::SketchEditOp*>(op))
             steps[i].params = sk->serializeWithDocument(doc);
         else
-            steps[i].params = op->serializeParams();
+            steps[i].params = op->serializeForSave();
         if (!op->isEnabled()) continue;
         OperationDiff d = op->captureDiff();
         for (const auto& [id, before] : d.modifiedBefore) {

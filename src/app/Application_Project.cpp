@@ -842,11 +842,11 @@ ProjectHistory Application::captureProjectHistory(bool cancelPreviews) {
         steps[i].suspended = op->isCascadeSuspended() && !op->isEnabled();
         // SketchEditOp's params blob needs the live document to look up the
         // sketch id its m_target belongs to. Other ops use the parameterless
-        // serializeParams() - base Operation returns "" so they're a no-op.
+        // serializeForSave() - base Operation returns "" so they're a no-op.
         if (auto* sk = dynamic_cast<const materializr::SketchEditOp*>(op)) {
             steps[i].params = sk->serializeWithDocument(*m_document);
         } else {
-            steps[i].params = op->serializeParams();
+            steps[i].params = op->serializeForSave();
         }
         steps[i].timestampUnix = static_cast<long long>(
             std::chrono::duration_cast<std::chrono::seconds>(

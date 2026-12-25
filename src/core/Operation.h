@@ -99,6 +99,12 @@ public:
     virtual std::string serializeParams() const { return ""; }
     virtual bool deserializeParams(const std::string& /*blob*/) { return true; }
 
+    // The text written to a project file for this step. May hold more than
+    // serializeParams(), which also serves live steps (failed-edit rescue,
+    // the History panel), so extra data that must not reach a live step goes
+    // only here. Defaults to serializeParams().
+    virtual std::string serializeForSave() const { return serializeParams(); }
+
     // The body changes a step made, reconstructed from the saved project on
     // load. Handed to rehydrateFromReload() so a freshly-deserialized op can
     // restore the bookkeeping it would normally have built during execute()
