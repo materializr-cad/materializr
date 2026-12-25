@@ -77,6 +77,13 @@ std::string mintIdsToString(const StableMint& memo);
 std::string mintSigToString(const StableMint& memo);
 void mintFromStrings(StableMint& memo, const std::string& ids, const std::string& sig);
 
+// The first id above every id a saved edge step holds. A reloaded step passes it to
+// Document::setFaceIdCounter: a file without FACEID_NEXT (no body carried ids when it was
+// saved) opens with the counter at 1, and new faces would get ids the step already uses.
+int firstFreeId(const std::vector<int>& genIds,
+                const std::vector<std::pair<int, int>>& edgePairs,
+                const StableMint& memo, int refId = -1);
+
 FaceIdMap propagate(
     const std::vector<std::pair<const FaceIdMap*, TopoDS_Shape>>& inputs,
     const GenerationLedger& led, const TopoDS_Shape& result);

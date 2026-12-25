@@ -182,4 +182,14 @@ void mintFromStrings(StableMint& memo, const std::string& ids, const std::string
     // against the wrong faces.
     if (!m.ids.empty() && m.ids.size() == m.sig.size()) memo = std::move(m);
 }
+
+int firstFreeId(const std::vector<int>& genIds,
+                const std::vector<std::pair<int, int>>& edgePairs,
+                const StableMint& memo, int refId) {
+    int top = std::max(refId, 0);
+    for (int id : genIds) top = std::max(top, id);
+    for (const auto& [a, b] : edgePairs) top = std::max({top, a, b});
+    for (int id : memo.ids) top = std::max(top, id);
+    return top + 1;
+}
 } }

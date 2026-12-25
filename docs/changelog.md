@@ -13,6 +13,7 @@ All notable changes to Materializr are documented here. Format loosely follows
 - **Sketch edits after reopening a project:** a region stretched to more than 1.5 times its area, or joined with its neighbour, no longer goes back to its old size on the body. Bodies extruded to both sides no longer get their outline twice.
 - **im-touch, Modern:** the floating buttons stay under an open tool window. A tap on one used to lift it over the window, where it covered the window's buttons and took their taps (#228).
 - **im-touch:** a tool's hint line starts below the top buttons instead of partly behind them.
+- **Fillet, chamfer:** after a project was reopened, applying a change to an earlier step could move a fillet or chamfer to another edge. It now stays where it was.
 
 ## [1.8.1-beta.2] - 2026-12-19
 

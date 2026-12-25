@@ -795,7 +795,10 @@ bool FilletOp::deserializeParams(const std::string& blob) {
     return any;
 }
 
-bool FilletOp::rehydrateFromReload(const ReloadState& state, Document& /*doc*/) {
+bool FilletOp::rehydrateFromReload(const ReloadState& state, Document& doc) {
+    // Before any early return: a step that stays frozen keeps its saved ids too.
+    doc.setFaceIdCounter(materializr::topo::firstFreeId(
+        m_genFaceIds, m_edgeFaceIdPairs, m_inMint));
     if (m_bodyId < 0 || m_edgeIndices.empty()) return false;
 
     // Bind the before/after shapes for our body from the saved step.
