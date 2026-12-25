@@ -9,10 +9,15 @@
 #include "core/History.h"
 #include "core/Operation.h"
 #include "core/SketchCascadeTarget.h"
+#include "io/ProjectIO.h"
 #include "modeling/Sketch.h"
 #include "modeling/ExtrudeOp.h"
+#include "modeling/FilletOp.h"
+#include "modeling/OperationFactory.h"
 #include "modeling/SketchTransformOp.h"
 
+#include <BRepAdaptor_Curve.hxx>
+#include <BRepAdaptor_Surface.hxx>
 #include <BRepBuilderAPI_Transform.hxx>
 #include <BRepGProp.hxx>
 #include <BRepPrimAPI_MakeBox.hxx>
@@ -20,13 +25,16 @@
 #include <BRep_Builder.hxx>
 #include <GProp_GProps.hxx>
 #include <TopExp_Explorer.hxx>
+#include <TopoDS.hxx>
 #include <gp_Ax2.hxx>
 #include <gp_Ax3.hxx>
 #include <gp_Pln.hxx>
 #include <gp_Trsf.hxx>
 #include <gp_Vec.hxx>
 
+#include <cmath>
 #include <cstdlib>
+#include <map>
 #include <memory>
 #include <sstream>
 #include <string>
@@ -302,6 +310,14 @@ struct Rig {
         return {};
     }
     TopoDS_Shape regionA() const { return regionAt({5, 5}); }
+    TopoDS_Shape regionAAndNeighbour() const {
+        BRep_Builder bb;
+        TopoDS_Compound both;
+        bb.MakeCompound(both);
+        bb.Add(both, regionAt({5, 5}));
+        bb.Add(both, regionAt({15, 5}));
+        return both;
+    }
 
     // Region A, applied the way a pick in the viewport does it.
     ExtrudeOp* extrudeA() { return extrude(regionA()); }
@@ -921,18 +937,11 @@ TEST(ExtrudeStretchAfterReopen, NewBodyOutlineFollowsAMovedSketch) {
 }
 
 // Two adjacent regions leave ONE outline face, which must not be counted twice.
-// (Not for a join or a cut: those refuse two touching regions after any sketch
-// edit, also in a project that was never closed.)
 TEST(ExtrudeStretchAfterReopen, TwoAdjacentRegionsInOneStep) {
-    for (ExtrudeMode m : {ExtrudeMode::NewBody, ExtrudeMode::Intersect}) {
+    for (ExtrudeMode m : kAllModes) {
         SCOPED_TRACE(static_cast<int>(m));
         Rig rig(m, /*neighbour=*/true);
-        BRep_Builder bb;
-        TopoDS_Compound both;
-        bb.MakeCompound(both);
-        bb.Add(both, rig.regionAt({5, 5}));
-        bb.Add(both, rig.regionAt({15, 5}));
-        ExtrudeOp* op = rig.extrude(both);
+        ExtrudeOp* op = rig.extrude(rig.regionAAndNeighbour());
         ASSERT_NE(op, nullptr);
         rig.expectMade(1000, 10, 5);
         auto re = rig.reopen(*op);
@@ -940,6 +949,123 @@ TEST(ExtrudeStretchAfterReopen, TwoAdjacentRegionsInOneStep) {
         rig.sk->movePoint(rig.f, {50, 10});
         rig.rerun(*re);
         rig.expectMade(2500, 25, 5);
+    }
+}
+
+namespace {
+// Upright edge of `body` at sketch point (x, y).
+std::vector<TopoDS_Edge> uprightEdgeAt(const TopoDS_Shape& body, double x, double y) {
+    for (TopExp_Explorer ex(body, TopAbs_EDGE); ex.More(); ex.Next()) {
+        const BRepAdaptor_Curve c(TopoDS::Edge(ex.Current()));
+        const gp_Pnt p = c.Value(c.FirstParameter()), q = c.Value(c.LastParameter());
+        if (std::hypot(p.X() - x, p.Y() - y) < 1e-6 && std::hypot(q.X() - x, q.Y() - y) < 1e-6)
+            return {TopoDS::Edge(ex.Current())};
+    }
+    return {};
+}
+// Every round face is a 1 mm blend of the corner at (x, y), and there is one.
+bool filletOnlyAt(const TopoDS_Shape& body, double x, double y) {
+    int blends = 0;
+    for (TopExp_Explorer ex(body, TopAbs_FACE); ex.More(); ex.Next()) {
+        const BRepAdaptor_Surface s(TopoDS::Face(ex.Current()));
+        if (s.GetType() != GeomAbs_Cylinder) continue;
+        const gp_Pnt c = s.Cylinder().Axis().Location();
+        if (std::abs(std::abs(c.X() - x) - 1) > 1e-3 || std::abs(std::abs(c.Y() - y) - 1) > 1e-3)
+            return false;
+        ++blends;
+    }
+    return blends > 0;
+}
+} // namespace
+
+// Save, reopen, then stretch the neighbour: a fillet on a corner of the pocket
+// stays on that corner.
+TEST(ExtrudeStretchAfterReopen, FilletOnTwoAdjacentRegionsStaysOnItsEdge) {
+    for (ExtrudeDirection dir : {ExtrudeDirection::Normal, ExtrudeDirection::Symmetric})
+        for (double x : {0.0, 20.0})
+            for (double y : {0.0, 10.0}) {
+                SCOPED_TRACE(::testing::Message() << "direction " << static_cast<int>(dir)
+                                                  << ", corner " << x << ", " << y);
+                Rig rig(ExtrudeMode::Subtract, /*neighbour=*/true);
+                ExtrudeOp* cut = rig.extrude(rig.regionAAndNeighbour(), dir);
+                ASSERT_NE(cut, nullptr);
+                const TopoDS_Shape pocket = rig.doc.getBody(rig.body);
+                const auto edge = uprightEdgeAt(pocket, x, y);
+                ASSERT_EQ(edge.size(), 1u);
+                auto fillet = std::make_unique<FilletOp>();
+                FilletOp* made = fillet.get();
+                fillet->setBody(rig.body);
+                fillet->setEdges(edge);
+                fillet->setRadius(1);
+                ASSERT_TRUE(rig.hist.pushOperation(std::move(fillet), rig.doc));
+                const TopoDS_Shape rounded = rig.doc.getBody(rig.body);
+                const auto ids = *rig.doc.bodyFaceIds(rig.body);
+
+                auto cutAgain = rig.reload(cut->serializeForSave(), rig.uncut, pocket);
+                rig.doc.updateBody(rig.body, rounded);
+                rig.doc.setBodyFaceIds(rig.body, ids);
+                auto filletAgain = std::make_unique<FilletOp>();
+                ASSERT_TRUE(filletAgain->deserializeParams(made->serializeForSave()));
+                Operation::ReloadState rs;
+                rs.modifiedBefore.push_back({rig.body, pocket});
+                rs.modifiedAfter.push_back({rig.body, rounded});
+                ASSERT_TRUE(filletAgain->rehydrateFromReload(rs, rig.doc));
+                History reopened;
+                reopened.pushExecuted(std::move(cutAgain), rig.doc);
+                reopened.pushExecuted(std::move(filletAgain), rig.doc);
+
+                rig.sk->movePoint(rig.e, {25, 0});
+                rig.sk->movePoint(rig.f, {25, 10});
+                const int first = rederiveSketchDrivenOps(reopened, rig.doc, rig.sid);
+                ASSERT_EQ(first, 0);
+                ASSERT_TRUE(reopened.editStep(first, rig.doc, /*transactional=*/true));
+                EXPECT_TRUE(filletOnlyAt(rig.doc.getBody(rig.body), x > 0 ? 25 : 0, y));
+            }
+}
+
+// The same for projects saved by 1.8.0, where the cut was made from the picked
+// regions: a block, a 5 mm cut over (0,0)-(10,10) and (10,0)-(20,10), and a 1 mm
+// fillet on the pocket's corner at (20,10).
+TEST(ExtrudeStretchAfterReopen, FilletInAnOlderProjectStaysOnItsEdge) {
+    for (const char* name : {"touching_regions_cut.mzr", "touching_regions_symmetric_cut.mzr"}) {
+        SCOPED_TRACE(name);
+        Document doc;
+        History hist;
+        ProjectHistory file;
+        ASSERT_TRUE(ProjectIO::load(std::string(MZR_TEST_DATA_DIR) + "/" + name, doc, &file).success);
+        ASSERT_EQ(file.steps.size(), 3u);
+        std::map<int, TopoDS_Shape> running;
+        for (const auto& st : file.steps) {
+            Operation::ReloadState rs;
+            for (const auto& [id, shape] : st.changed) {
+                if (running.count(id)) {
+                    rs.modifiedBefore.push_back({id, running[id]});
+                    rs.modifiedAfter.push_back({id, shape});
+                } else {
+                    rs.created.push_back(id);
+                    rs.createdAfter.push_back({id, shape});
+                }
+                running[id] = shape;
+            }
+            auto op = OperationFactory::create(st.typeId);
+            ASSERT_TRUE(op && op->deserializeParams(st.params) && op->rehydrateFromReload(rs, doc))
+                << st.name;
+            hist.pushExecuted(std::move(op), doc);
+        }
+        const int body = doc.getAllBodyIds().front();
+        ASSERT_TRUE(filletOnlyAt(doc.getBody(body), 20, 10));
+
+        const int sid = dynamic_cast<const ExtrudeOp&>(*hist.getStep(1)).getSketchId();
+        auto sk = doc.getSketch(sid);
+        const auto points = sk->getPoints();
+        int moved = 0;
+        for (const auto& p : points)
+            if (p.pos.x > 19) { sk->movePoint(p.id, {25, p.pos.y}); ++moved; }
+        ASSERT_EQ(moved, 2);
+        const int first = rederiveSketchDrivenOps(hist, doc, sid);
+        ASSERT_EQ(first, 1);
+        ASSERT_TRUE(hist.editStep(first, doc, /*transactional=*/true));
+        EXPECT_TRUE(filletOnlyAt(doc.getBody(body), 25, 10));
     }
 }
 
