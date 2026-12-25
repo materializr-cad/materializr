@@ -844,11 +844,7 @@ void Application::renderModernLayout() {
 
     // (The old bottom-left FULL pill folded into the Focus cycle above.)
     // The panel/viewport edge tabs (pop-in/out chevrons) render in
-    // renderModernEdgeTabs(), called AFTER renderViewport so their windows are
-    // submitted after the (NoBringToFrontOnFocus) Viewport window and sit ON
-    // TOP of it. Submitting them here - before the viewport - let the viewport
-    // cover them until a focus reorder (e.g. toggling Settings) surfaced them,
-    // which read as "no chevrons on first launch" on the tablet.
+    // renderModernEdgeTabs(), called after renderViewport.
 
     // ── fps readout - a small solid chip at the top-centre. Hidden entirely
     //    via Settings → Appearance → "Show FPS counter". Mirrors
@@ -857,16 +853,13 @@ void Application::renderModernLayout() {
     //    place Modern (the live desktop layout) draws it, so without this
     //    block the setting has no visible effect at all on desktop.
     if (m_showFps) {
-        const ImGuiWindowFlags fpsFlags =
-            (layoutui::kShellWindowFlags & ~ImGuiWindowFlags_NoBringToFrontOnFocus) |
-            ImGuiWindowFlags_AlwaysAutoResize;
         ImGui::SetNextWindowPos(ImVec2(wp.x + ws.x * 0.5f, wp.y + topH + 8.0f * s),
                                 ImGuiCond_Always, ImVec2(0.5f, 0.0f));
         ImGui::SetNextWindowBgAlpha(0.92f);
         ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, touchui::radius(14.0f * s));
         ImGui::PushStyleColor(ImGuiCol_WindowBg, touchui::panelBg());
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(9.0f * s, 4.0f * s));
-        if (ImGui::Begin("##ModernFps", nullptr, fpsFlags)) {
+        if (ImGui::Begin("##ModernFps", nullptr, layoutui::kFloatingWindowFlags)) {
             ImGui::SetWindowFontScale(0.82f);
             ImGui::TextColored(touchui::textDim(), materializr::tr("%.0f fps"),
                                ImGui::GetIO().Framerate);
@@ -884,9 +877,8 @@ void Application::renderModernLayout() {
     m_touchVpH = ws.y - topH;
 }
 
-// The panel/viewport pop-in/out edge tabs. Called AFTER renderViewport (see
-// the dispatch in run()) so these windows are submitted last and sit above the
-// Viewport window - otherwise the viewport covered them until a focus reorder.
+// The panel/viewport pop-in/out edge tabs. Called after renderViewport (see the
+// dispatch in run()); keepViewportAtBack() there keeps them above the viewport.
 // Geometry comes from m_touchVp* (the panel/viewport boundaries), set by
 // renderModernLayout earlier this frame.
 void Application::renderModernEdgeTabs() {
@@ -915,19 +907,10 @@ void Application::renderModernEdgeTabs() {
         ImGui::PushStyleVar(ImGuiStyleVar_WindowMinSize, ImVec2(1, 1));
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
         ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
-        // NOT kShellWindowFlags: those carry NoBringToFrontOnFocus, which (with
-        // the Viewport window, also NoBringToFrontOnFocus, sharing this rect)
-        // left the tab BURIED under the viewport in ImGui's persistent z-order
-        // until an unrelated focus event surfaced it - "no chevrons on cold
-        // start". Without the flag the tiny input window rises to the front on
-        // creation and stays there (the viewport can't climb above it). The
-        // VISUAL is drawn into the foreground draw list below, so it's on top
-        // regardless of any window ordering.
+        // NoBringToFrontOnFocus: a tap must not lift the tab over a tool window
+        // (#228). It stays above the viewport through keepViewportAtBack().
         const ImGuiWindowFlags tabFlags =
-            ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
-            ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoCollapse |
-            ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoSavedSettings |
-            ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoFocusOnAppearing;
+            layoutui::kShellWindowFlags | ImGuiWindowFlags_NoFocusOnAppearing;
         if (ImGui::Begin(id, nullptr, tabFlags)) {
             const ImVec2 p(winLeft, midY - tabH * 0.5f); // our exact rect
             ImGui::SetCursorScreenPos(p);
@@ -956,13 +939,10 @@ void Application::renderModernEdgeTabs() {
                 *dragged = false;
             }
 
-            // The tab window's OWN draw list - it already rises above the
-            // viewport on creation (see the flags note above), and unlike the
-            // foreground list it lets dialogs/panels opened later stack above
-            // the chevron naturally. (The foreground list made the wedges
-            // float over every dialog - the bug this replaces. If "no
-            // chevrons on cold start" ever returns on the tablet, the window
-            // z-order fix regressed - fix THAT, don't move this back.)
+            // The tab window's OWN draw list, not the foreground list: that one made
+            // the wedges float over every dialog. If "no chevrons on cold start" ever
+            // returns on the tablet, the window order regressed (keepViewportAtBack) -
+            // fix THAT, don't move this back.
             ImDrawList* dl = ImGui::GetWindowDrawList();
             const float cx = side < 0 ? p.x : p.x + tabW;
             const ImVec2 c(cx, p.y + tabH * 0.5f);

@@ -37,6 +37,17 @@ constexpr ImGuiWindowFlags kShellWindowFlags =
     ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoSavedSettings |
     ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoScrollbar;
 
+// The small fixed windows that float over the 3D view (tool bar, top buttons, timeline, fps).
+// NoBringToFrontOnFocus keeps them under the tool windows (#228); keepViewportAtBack()
+// (ui/WindowOrder.h) keeps them above the viewport.
+constexpr ImGuiWindowFlags kFloatingWindowFlags =
+    kShellWindowFlags | ImGuiWindowFlags_AlwaysAutoResize;
+
+// im-touch's round corner buttons are the exception: in Pattern, Thread, ... they are the only
+// Apply / Cancel, so a tap on a visible part must still lift them over a tool window.
+constexpr ImGuiWindowFlags kCornerWindowFlags =
+    kFloatingWindowFlags & ~ImGuiWindowFlags_NoBringToFrontOnFocus;
+
 // The Materializr logo (embedded RGBA, ui/LogoTexture.h) as a lazily-uploaded
 // GL texture, shared by the modern top-bar chip and the im-touch project
 // chip. Uploaded once; lives with the GL context.

@@ -205,18 +205,9 @@ void Application::renderImTouchLayout() {
     m_touchVpW = ws.x;
     m_touchVpH = ws.y;
 
-    // These overlays float ON TOP of the full-screen viewport window, which is
-    // NoBringToFrontOnFocus (pinned to the back). They must NOT share that flag:
-    // if they do, z-order falls to ImGui's persistent creation order - which is
-    // fine when the app LAUNCHES straight into im-touch (overlays created
-    // early), but when the user TOGGLES to it at runtime the viewport was
-    // created first and stays in front, burying every overlay (the "invisible
-    // shell" bug). Dropping the flag makes them ordinary foreground windows
-    // that come to front on appearance, so they render above the back-pinned
-    // viewport every time.
-    const ImGuiWindowFlags kFloat =
-        (layoutui::kShellWindowFlags & ~ImGuiWindowFlags_NoBringToFrontOnFocus) |
-        ImGuiWindowFlags_AlwaysAutoResize;
+    // These overlays float over the full-screen viewport window and, except for the
+    // corner buttons, under the tool windows. See kFloatingWindowFlags.
+    const ImGuiWindowFlags kFloat = layoutui::kFloatingWindowFlags;
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, touchui::radius(14.0f * s));
     // No window borders on any of the floating overlays - the 1px frame reads
     // as a faint "ghost" rectangle around transparent windows (the +, the
@@ -1177,7 +1168,7 @@ void Application::renderImTouchLayout() {
                             ImGuiCond_Always, ImVec2(1.0f, 1.0f));
     ImGui::SetNextWindowBgAlpha(0.0f);
     if (m_inSketchMode) {
-        if (ImGui::Begin("##LiteFab", nullptr, kFloat)) {
+        if (ImGui::Begin("##LiteFab", nullptr, layoutui::kCornerWindowFlags)) {
             const bool toolRunning = m_sketchTool && m_sketchTool->isPlacing();
             const float fabD = 56.0f * s;
             const float side = 44.0f * s;
@@ -1241,7 +1232,7 @@ void Application::renderImTouchLayout() {
         }
         ImGui::End();
     } else if (imTouchActionCorner()) {
-        if (ImGui::Begin("##LiteFab", nullptr, kFloat)) {
+        if (ImGui::Begin("##LiteFab", nullptr, layoutui::kCornerWindowFlags)) {
             const float fabD = 56.0f * s;
             const float side = 44.0f * s;
             // ✗ first (left), vertically centred on the ✓ FAB - mirrors the
@@ -1259,7 +1250,7 @@ void Application::renderImTouchLayout() {
         }
         ImGui::End();
     } else {
-        if (ImGui::Begin("##LiteFab", nullptr, kFloat)) {
+        if (ImGui::Begin("##LiteFab", nullptr, layoutui::kCornerWindowFlags)) {
             if (touchui::fab("create", MZ_ICON_ADD))
                 ImGui::OpenPopup("##LiteCreate");
             tip(materializr::tr("Create: a sketch or a primitive solid"));
