@@ -285,6 +285,24 @@ void History::propagateSketchValueEdits(int editedStep, Document& doc) {
     edited->clearEditedCircleRadii();
 }
 
+// A push/pull whose body went missing from its saved record: the file was saved in
+// the middle of an undo. The step still names the body it changed, but not the one it
+// made, which is in the document as a body of no step. So undo() leaves that body and
+// execute() makes it again. A push/pull that only cuts has the same record. When a
+// changed setting turns its cut into a body, the parameters differ from its last run.
+// When an earlier step does that, it cannot be told apart from a damaged one.
+// From the second drag frame on, the step names the copy that editStep() removed.
+// `known`: the bodies in the document, and those that a step used up (the tool of a
+// Boolean). A step that made one of these has its record.
+static bool looksDamaged(const Operation& op, const std::set<int>& known) {
+    if (!op.isEnabled() || !op.isKind(Operation::Kind::PushPull)) return false;
+    const OperationDiff d = op.captureDiff();
+    if (d.modifiedBefore.empty()) return false;
+    for (int id : d.created)
+        if (known.count(id)) return false;
+    return op.serializeParams() == op.lastGoodParams();
+}
+
 bool History::editStep(int index, Document& doc, bool transactional,
                        const std::set<int>* skipSteps) {
     // Save-and-restore, not set-and-clear: the moment one guarded path reaches
@@ -299,13 +317,6 @@ bool History::editStep(int index, Document& doc, bool transactional,
     if (index < 0 || index >= static_cast<int>(m_operations.size())) {
         return false;
     }
-
-    // Snapshot the body IDs BEFORE any undo/replay. Used at the end to detect
-    // and prune orphan bodies created when a downstream op has lost its
-    // output ids (e.g., a push/pull op whose created-body tracking was
-    // corrupted in the saved file). Only applied in non-transactional (preview)
-    // mode - transactional failures are already handled by restoreSnapshot.
-    const std::vector<int> preEditBodyIds = doc.getAllBodyIds();
 
     // Transactional safety: snapshot the whole model up front so a replay that
     // fails partway (a downstream fillet whose edges can't re-bind after the
@@ -324,7 +335,7 @@ bool History::editStep(int index, Document& doc, bool transactional,
         // the rollback below is about to discard. Restoring bodies but not
         // that state wedges the step - the next attempt resolves against
         // geometry that no longer exists (fails where a fresh session works).
-        for (auto& op : m_operations) op->snapshotEditState();
+        for (auto& op : m_operations) op->snapshotForEdit();
     }
     auto restoreSnapshot = [&]() {
         std::set<int> want;
@@ -332,7 +343,7 @@ bool History::editStep(int index, Document& doc, bool transactional,
         for (int id : doc.getAllBodyIds()) if (!want.count(id)) doc.removeBody(id);
         for (const auto& [sid, sk] : sketchSnap)
             if (auto live = doc.getSketch(sid)) *live = sk;
-        for (auto& op : m_operations) op->restoreEditState();
+        for (auto& op : m_operations) op->restoreForEdit();
         m_currentIndex = savedIndex;
     };
 
@@ -360,6 +371,21 @@ bool History::editStep(int index, Document& doc, bool transactional,
         clearReplayFailureIfRan(limit + 1, index);
         resolveMates(doc, /*regenerated=*/true);
         return true;
+    }
+
+    // Drag frames only: push/pull steps from a damaged file, noted BEFORE the undo
+    // (it empties their record). Their second body is removed after the replay.
+    const std::vector<int> idsBefore = doc.getAllBodyIds();
+    const std::set<int> bodiesBefore(idsBefore.begin(), idsBefore.end());
+    std::vector<const Operation*> damaged;
+    if (!transactional) {
+        std::set<int> known = bodiesBefore;
+        for (int i = index; i <= limit; ++i)
+            for (const auto& used : m_operations[i]->captureDiff().deletedBefore)
+                known.insert(used.first);
+        for (int i = index; i <= limit; ++i)
+            if (looksDamaged(*m_operations[i], known))
+                damaged.push_back(m_operations[i].get());
     }
 
     // Rebuild IN PLACE rather than clearing the document: clearing would also
@@ -451,36 +477,17 @@ bool History::editStep(int index, Document& doc, bool transactional,
         if (cleared) clearReplayFailureIfRan(index, m_currentIndex);
     }
 
-    // Orphan-body cleanup (non-transactional / preview mode only).
-    //
-    // Problem: if a push/pull op's body-ID state was lost when the project
-    // file was saved mid-undo (m_createdBodyIds was empty at save time so the
-    // body ended up in HISTORY_INITIAL_COUNT instead of the op's diff), then
-    // on reload the op has empty m_outputIds. Its undo() is a no-op (leaves
-    // the phantom initialState body in the doc) and its execute() creates a
-    // FRESH body with a new ID rather than reusing the original. The phantom
-    // stays AND a duplicate appears - causing missing or misplaced geometry.
-    //
-    // Fix: any body ID that wasn't in the document before this editStep but IS
-    // there now is an orphan created by a stateless op. Remove it so only the
-    // correctly-managed bodies remain. The op retains its m_createdBodyIds =
-    // {new_id} and m_outputIds keeps it across the next undo(),
-    // so subsequent preview frames recreate and re-clean the same orphan via the
-    // tombstone mechanism - cosmetically invisible to the user.
-    //
-    // Transactional (commit) mode: restoreSnapshot() handles cleanup on failure;
-    // on success the history should be clean - skip this guard.
-    if (!transactional) {
-        std::set<int> preSet(preEditBodyIds.begin(), preEditBodyIds.end());
-        for (int id : doc.getAllBodyIds()) {
-            if (!preSet.count(id)) {
-                std::fprintf(stderr,
-                    "[editStep] orphan body %d removed (appeared during replay, "
-                    "not in pre-edit set of %zu) - likely a push/pull op with "
-                    "lost body-ID state from a mid-undo save.\n",
-                    id, preSet.size());
-                doc.removeBody(id);
-            }
+    // Remove the second copy that a damaged push/pull made (see looksDamaged). Every
+    // other new body is right: a step whose changed settings make a body, a step that
+    // works again after a failure, or a body that an undo gave back.
+    for (const Operation* op : damaged) {
+        for (int id : op->captureDiff().created) {
+            if (bodiesBefore.count(id)) continue;
+            std::fprintf(stderr,
+                "[editStep] orphan body %d removed: '%s' lost the record of its "
+                "body in the project file and made it a second time.\n",
+                id, op->name().c_str());
+            doc.removeBody(id);
         }
     }
 

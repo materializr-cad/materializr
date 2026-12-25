@@ -197,10 +197,10 @@ public:
     // replays keep resolution state pointing at discarded geometry, and the
     // step is wedged until reload (fails where a fresh session succeeds).
     void snapshotAllEditState() {
-        for (auto& op : m_operations) op->snapshotEditState();
+        for (auto& op : m_operations) op->snapshotForEdit();
     }
     void restoreAllEditState() {
-        for (auto& op : m_operations) op->restoreEditState();
+        for (auto& op : m_operations) op->restoreForEdit();
     }
 
     // Clear history
