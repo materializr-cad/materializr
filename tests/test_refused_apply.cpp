@@ -231,7 +231,13 @@ const Case kCases[] = {
          op->setAngle(180);
          return op;
      },
-     with(&RevolveOp::setAngle), 0, 90},
+     // 0 stands for a union without a target: angle 0 is refused only where
+     // OpenCASCADE throws, and the Windows library does not.
+     [](Operation& o, double v) {
+         auto& op = dynamic_cast<RevolveOp&>(o);
+         op.setMode(v == 0 ? RevolveMode::Union : RevolveMode::NewBody);
+         if (v != 0) op.setAngle(v);
+     }, 0, 90},
     {"Sweep",
      [](Document&, History&) {
          auto op = std::make_unique<SweepOp>();
