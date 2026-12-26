@@ -1274,6 +1274,15 @@ add_executable(test_project_compression test_project_compression.cpp)
 target_link_libraries(test_project_compression PRIVATE materializr_core gtest gtest_main)
 add_test(NAME test_project_compression COMMAND test_project_compression)
 
+# test_unicode_paths - save, open and export in a folder with letters of other alphabets
+add_executable(test_unicode_paths test_unicode_paths.cpp)
+target_include_directories(test_unicode_paths PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_unicode_paths PRIVATE materializr_core gtest gtest_main)
+if(MSVC)
+    target_sources(test_unicode_paths PRIVATE ${CMAKE_SOURCE_DIR}/packaging/windows/utf8.manifest)
+endif()
+add_test(NAME test_unicode_paths COMMAND test_unicode_paths)
+
 # test_hole_tilt - MoveHoleOp Tilt (pin the far rim) and EdgeMove (drag one
 # straight side); round + square holes, and the refusals for curves and folds.
 add_executable(test_hole_tilt test_hole_tilt.cpp)

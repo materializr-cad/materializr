@@ -5,6 +5,7 @@ All notable changes to Materializr are documented here. Format loosely follows
 
 ## [Unreleased]
 
+- **Windows, folders with letters such as ü, Я or 李:** projects and exports can be saved there and opened from there. Before, that failed without a message, so with such a user name nothing could be saved in Documents or on the Desktop. A project that was saved under such a name in another folder has a garbled name on the disk; it opens, and can be renamed. Needs Windows 10 version 1903 or later.
 - **Speed log:** Settings > Rendering has a switch that records how fast the 3D view is drawn, how long opening, importing and editing take, and memory use, with a button to export the file. Off by default; the log stays on the device until you export it.
 - **Speed test:** three sample projects and a fixed script (`docs/speed-test.md`), so that speed reports from different devices can be compared.
 - **Android, small screens:** a tool window is never taller than the view. What does not fit scrolls, also by swiping its empty space, so Create and Cancel of the new-shape windows can always be reached. On an upright phone, tool windows, Settings, the user guide and the shortcuts list stay on the screen instead of running off the right edge.
