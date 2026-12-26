@@ -548,6 +548,8 @@ if(WIN32)
     set_target_properties(materializr PROPERTIES WIN32_EXECUTABLE ON)
     if(MSVC)
         target_link_options(materializr PRIVATE /ENTRY:mainCRTStartup)
+        # File names are UTF-8 for this program, also in a folder such as Jürgen.
+        target_sources(materializr PRIVATE packaging/windows/utf8.manifest)
     endif()
     # GL loader (opengl32.dll only provides GL 1.1). GLEW comes from vcpkg.
     find_package(GLEW REQUIRED)

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<!-- Windows 10 1903 and later: every narrow string is UTF-8 in this program. The file
+     windows hand out UTF-8 names, but fopen, std::ofstream and std::filesystem read them
+     in the code page of the computer, so nothing could be saved in or opened from a folder
+     such as C:\Users\Jürgen. Merged into the exe by MSVC. -->
+<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
+  <application xmlns="urn:schemas-microsoft-com:asm.v3">
+    <windowsSettings>
+      <activeCodePage xmlns="http://schemas.microsoft.com/SMI/2019/WindowsSettings">UTF-8</activeCodePage>
+    </windowsSettings>
+  </application>
+</assembly>
