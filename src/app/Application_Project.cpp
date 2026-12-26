@@ -2209,7 +2209,20 @@ void Application::restoreProjectRecoveryNow() {
         // orphan snapshot replaced an open, in-progress project). A refused
         // switch can't happen at true startup, but honour it anyway rather
         // than restoring into the wrong tab.
-        if (restored > 0 || !activeSessionIsScratch()) {
+        // The start has often opened the project itself again already, from its
+        // file, so without the unsaved work. The snapshot takes that tab: with two
+        // tabs of one file, a Save in the old one wrote over what was recovered.
+        size_t own = m_sessions.size();
+        if (meta.stepCount > 0 && !meta.projectPath.empty())
+            for (size_t t = 0; t < m_sessions.size(); ++t)
+                if (!sessionDirty(t) &&
+                    (t == m_activeSession ? m_currentProjectPath
+                                          : m_sessions[t]->projectPath) == meta.projectPath)
+                    own = t;
+        const bool ownTab = own < m_sessions.size() && switchToSession(own);
+        if (ownTab) {
+            if (restored == 0) firstTab = m_activeSession;
+        } else if (restored > 0 || !activeSessionIsScratch()) {
             const size_t idx = createSession();
             if (!switchToSession(idx)) { closeSession(idx); ++failed; continue; }
             if (restored == 0) { firstTab = idx; firstLandedInNewTab = true; }
@@ -2223,7 +2236,7 @@ void Application::restoreProjectRecoveryNow() {
             std::fprintf(stderr, "[Recovery] failed to load snapshot %s\n",
                          recPath.c_str());
             materializr::clearProjectRecoveryAt(recPath);
-            if (restored > 0) closeSession(m_activeSession);
+            if (restored > 0 && !ownTab) closeSession(m_activeSession);
             ++failed;
             continue;
         }
