@@ -1389,6 +1389,7 @@ inline const TrEntry kZhTwCatalogue[] = {
     { "Save failed - see log", "儲存失敗 - 查看日誌" },
     { "Couldn't write the original file - choose where to save", "無法寫入原檔案 - 請選擇儲存位置" },
     { "This project was saved in an older format: %d body(ies) are frozen and can't be edited by value. The shapes are intact - to change a baked round/chamfer, select its face and use Remove Feature to restore the sharp edge, then redo it. New saves won't have this.", "該工程以較舊格式儲存：%d 個實體被凍結，無法按數值編輯。形狀完好 - 要修改已烘焙的圓角/倒角，請選中其面並用移除特徵還原尖邊，再重新做一次。新儲存的檔案不會有此問題。" },
+    { "This project was saved by an older version, which did not store the plane of a Mirror step. It could not be found for %d step(s): check Mirror Plane in History before you change an earlier step.", "此專案由較舊版本儲存，當時未記錄「鏡像」步驟的平面。有 %d 個步驟的平面無法確定：修改更早的步驟之前，請先在歷史中檢查「鏡像平面」。" },
     { "This project was saved in an older format: %d feature(s) are frozen and can't be edited by value. The shapes are intact - to change a baked round/chamfer, select its face and use Remove Feature to restore the sharp edge, then redo it. New saves won't have this.", "該工程以較舊格式儲存：%d 個特徵被凍結，無法按數值編輯。形狀完好 - 要修改已烘焙的圓角/倒角，請選中其面並用移除特徵還原尖邊，再重新做一次。新儲存的檔案不會有此問題。" },
     { "Couldn't open \"%s\" - access may have been revoked.", "無法開啟“%s” - 訪問權限可能已被復原。" },
     { "Opened a local backup of \"%s\" - the original is gone. Save to keep it.", "已開啟“%s”的本地備份 - 原檔案已不存在。請儲存以保留它。" },

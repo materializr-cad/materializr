@@ -26,6 +26,12 @@ All notable changes to Materializr are documented here. Format loosely follows
 - **Fillet, chamfer:** dragging one no longer deletes a body when a later step has a change you did not apply yet, such as Extrude set to New Body, Mirror with Keep Original, or another tool in a Boolean. The drag uses that change and the body stays. After a size that a later step refuses, a Push/Pull with such a change no longer leaves its old cut in the body.
 - **Fillet, chamfer:** Cancel of a drag puts the model back exactly as it was. Before, a change in the History panel that you did not apply yet, such as Extrude set to New Body, went into the model. That change now keeps waiting in the panel. While a drag or another live operation is open, you cannot change steps, delete or duplicate items, or import, as Undo and Redo were locked before.
 - **A change that is refused** in the History panel or after a sketch edit now puts back every step, not only some types. Before, a Shell, a Move Face or a thread kept the body of the refused change, and a later Undo or edit put it into the model. A thread is also no longer cut a second time after the refusal.
+- **Unsaved changes:** changing a step, switching it off, or doing something else after an undo now counts as a change. Before, closing the project lost it without asking, and no recovery copy was written.
+- **Changing the size of an earlier step:** later steps find their face or edge again. Before, a feature on the end of an extrude could jump to the other end, Scale Face and Push/Pull could keep the old shape, and a fillet, chamfer or draft on a mirrored, copied or patterned body refused every change.
+- **Steps that are switched off, or have a change you did not apply yet,** no longer come back frozen when a project is reopened. A step stays frozen when its body got other faces or edges while the step was off.
+- **Mirror:** the plane is saved with the project. Before, every mirror came back as YZ, and the next change of an earlier step put the copy in the wrong place. Older projects are repaired when they are opened, and a message says so when the plane cannot be found.
+- **IGES import:** faces that belong together come in as a solid, not as loose surfaces. **BREP export** leaves out hidden bodies. **glTF export** uses the colours of the bodies, and a file named `.gltf` is written as text.
+- **Touch:** holding a step in the History list opens its menu. Before, that worked only after the Items list had been open.
 
 ## [1.8.1-beta.2] - 2026-12-19
 

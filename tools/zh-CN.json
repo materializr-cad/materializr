@@ -1380,6 +1380,7 @@
  "Save failed - see log": "保存失败 - 查看日志",
  "Couldn't write the original file - choose where to save": "无法写入原文件 - 请选择保存位置",
  "This project was saved in an older format: %d body(ies) are frozen and can't be edited by value. The shapes are intact - to change a baked round/chamfer, select its face and use Remove Feature to restore the sharp edge, then redo it. New saves won't have this.": "该工程以较旧格式保存：%d 个实体被冻结，无法按数值编辑。形状完好 - 要修改已烘焙的圆角/倒角，请选中其面并用移除特征还原尖边，再重新做一次。新保存的文件不会有此问题。",
+ "This project was saved by an older version, which did not store the plane of a Mirror step. It could not be found for %d step(s): check Mirror Plane in History before you change an earlier step.": "该工程由较旧版本保存，当时未记录“镜像”步骤的平面。有 %d 个步骤的平面无法确定：修改更早的步骤之前，请先在历史中检查“镜像平面”。",
  "This project was saved in an older format: %d feature(s) are frozen and can't be edited by value. The shapes are intact - to change a baked round/chamfer, select its face and use Remove Feature to restore the sharp edge, then redo it. New saves won't have this.": "该工程以较旧格式保存：%d 个特征被冻结，无法按数值编辑。形状完好 - 要修改已烘焙的圆角/倒角，请选中其面并用移除特征还原尖边，再重新做一次。新保存的文件不会有此问题。",
  "Couldn't open \"%s\" - access may have been revoked.": "无法打开“%s” - 访问权限可能已被撤销。",
  "Opened a local backup of \"%s\" - the original is gone. Save to keep it.": "已打开“%s”的本地备份 - 原文件已不存在。请保存以保留它。",

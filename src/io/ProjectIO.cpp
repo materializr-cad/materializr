@@ -37,6 +37,8 @@ namespace materializr {
 Operation::ReloadState reloadStateOf(const ProjectHistoryStep& step,
                                      const std::map<int, TopoDS_Shape>& before) {
     Operation::ReloadState r;
+    r.bodiesBefore.assign(before.begin(), before.end());
+    r.description = step.description;
     if (!step.enabled) {
         r.stepIsOff = true;
         for (const auto& [id, shape] : before) {

@@ -897,6 +897,7 @@ void Application::rebuildHistoryFromProject(const ProjectHistory& hist,
     // state of a project is visible up front instead of discovered mid-edit.
     int bakedBodySteps = 0;     // baked steps that change/delete a body
     int bakedSketchSteps = 0;   // baked sketch-only steps (benign)
+    int unsureMirrors = 0;      // older file, and the mirror plane was not found
 
     // Accumulate full states forward from the initial snapshot, giving each
     // reloaded step a ReplayOp that knows its complete before/after body set.
@@ -1030,6 +1031,8 @@ void Application::rebuildHistoryFromProject(const ProjectHistory& hist,
             if (!st.params.empty())
                 static_cast<ReplayOp*>(op.get())->setStoredParams(st.params);
         }
+        if (const auto* mirror = dynamic_cast<const MirrorOp*>(op.get()))
+            if (mirror->planeIsAGuess()) ++unsureMirrors;
         op->setEnabled(st.enabled);
         op->setCascadeSuspended(st.suspended && !st.enabled);
         // Restore the original timestamp so the HistoryPanel's date grouping
@@ -1125,6 +1128,12 @@ void Application::rebuildHistoryFromProject(const ProjectHistory& hist,
               "baked round/chamfer, select its face and use Remove Feature to "
               "restore the sharp edge, then redo it. New saves won't have this.", n);
         showToast(msg, 9.0);
+    } else if (unsureMirrors > 0) {
+        showToast(materializr::trFormat(
+            "This project was saved by an older version, which did not store the "
+            "plane of a Mirror step. It could not be found for %d step(s): check "
+            "Mirror Plane in History before you change an earlier step.",
+            unsureMirrors), 9.0);
     }
 }
 
