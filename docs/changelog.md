@@ -45,6 +45,9 @@ All notable changes to Materializr are documented here. Format loosely follows
 - **Remove Feature, Move Hole:** both find their face again when the body is built again. Before, undoing and redoing past them, or changing an earlier step, was refused.
 - **Edit Diameter:** the change stays on its cylinder when an earlier step changes. A shaft made shorter kept its old length as a thin tube, one made longer (or a hole in a thicker plate) had the new diameter only part of the way, and a moved one got a ring beside it.
 - **A moved body after reopening a project:** moving a body takes the sketches drawn on it along. After the project was opened again, the steps built from such a sketch looked for it at the new place. A change of any earlier value then lost the pocket, or put it somewhere else, without a message, and Undo left the sketch behind. The same went for a body whose sketch had been moved without it: the body jumped to the sketch. Both now stay where they were.
+- **Changing the sketch of a pocket after its body was moved:** the pocket was looked for at the new place of the body and was gone, or the change was refused. It now follows.
+- **Projection:** changing the engraved sketch and then any earlier value brought the old outline back.
+- **Tweak Face:** the other pieces of a body that is several separate pieces stay, and so does a closed cavity. Before, only one piece was left.
 
 ## [1.8.1-beta.2] - 2026-12-19
 
