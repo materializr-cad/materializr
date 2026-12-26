@@ -87,6 +87,7 @@
 #include "modeling/SvgImport.h"
 #include "modeling/AirfoilImport.h"
 #include "io/ProjectIO.h"
+#include "io/SketchesAtStep.h"
 #include "io/SketchRecovery.h"
 #include "io/ProjectRecovery.h"
 #include "io/Settings.h"
@@ -928,6 +929,7 @@ void Application::rebuildHistoryFromProject(const ProjectHistory& hist,
     // OCCT progress callbacks keep it fed - see core/UiKeepAlive.h.
     const size_t totalSteps = hist.steps.size();
     size_t stepNo = 0;
+    SketchesAtStep sketches(hist.steps, *m_document);
     for (const auto& st : hist.steps) {
         ++stepNo;
         const auto stepT0 = std::chrono::steady_clock::now();
@@ -1011,10 +1013,12 @@ void Application::rebuildHistoryFromProject(const ProjectHistory& hist,
         // rehydrateFromReload() (returning true) come back editable; everyone
         // else falls through to the baked ReplayOp below, unchanged.
         if (!op && !params.empty() && !st.offOutdated) {
+            sketches.at(stepNo - 1);
             auto candidate = OperationFactory::create(st.typeId);
             if (candidate && candidate->deserializeParams(params) &&
                 candidate->rehydrateFromReload(reload, *m_document)) {
                 op = std::move(candidate);
+                sketches.completeMove(stepNo - 1, *op);
                 // Per-step reload tracing is --verbose only (fires once per
                 // history step on every project load); the one-line [Reload]
                 // health summary below stays always-on for bug reports.
@@ -1024,6 +1028,7 @@ void Application::rebuildHistoryFromProject(const ProjectHistory& hist,
                                  st.name.c_str(), st.typeId.c_str(),
                                  reload.created.size(), reload.modifiedBefore.size());
             }
+            sketches.at(totalSteps);
         }
         if (!op) {
             const bool affectsBody = !st.changed.empty() || !st.deleted.empty();

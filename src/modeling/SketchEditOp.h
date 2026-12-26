@@ -63,6 +63,9 @@ public:
     // moved, so undo/redo must not cascade it into a body rebuild.
     bool onlyFillsChanged() const;
 
+    // A snapshot's geometry and plane into `target`, whose link to a body stays as it is.
+    static void assignKeepingHost(Sketch& target, const Sketch& snapshot);
+
     // Accessors for the ProjectIO factory.
     std::shared_ptr<Sketch> getBeforeSnapshot() const { return m_before; }
     std::shared_ptr<Sketch> getAfterSnapshot() const  { return m_after;  }

@@ -3,6 +3,7 @@
 #include "ui/LengthField.h"
 #include "core/Units.h"
 #include "TransformOp.h"
+#include "SketchRide.h"
 #include "Mate.h"
 #include "Sketch.h"
 #include "MeshFreeGTransform.h"
@@ -24,6 +25,7 @@
 #include <BRep_Tool.hxx>
 #include <imgui.h>
 #include <cmath>
+#include <sstream>
 #include <cstdio>
 #include <cstdlib>
 #include "../ui/NumField.h"
@@ -161,6 +163,7 @@ bool TransformOp::execute(Document& doc) {
             for (const auto& [sid, prevPln] : m_previousSketchPlanes) {
                 auto sk = doc.getSketch(sid);
                 if (sk) sk->setPlane(prevPln.Transformed(m_rawTrsf));
+                doc.moveCascadeSketchOverride(sid, m_rawTrsf);
             }
             return true;
         }
@@ -230,11 +233,26 @@ bool TransformOp::execute(Document& doc) {
             gp_Pln newPln = prevPln; // copy
             newPln.Transform(trsf);
             sk->setPlane(newPln);
+            doc.moveCascadeSketchOverride(sid, trsf);
         }
         return true;
     } catch (...) {
         return false;
     }
+}
+
+bool TransformOp::rigidMotion(gp_Trsf& out) const {
+    if (m_useRawTrsf) {
+        out = m_rawTrsf;
+        return std::abs(out.ScaleFactor() - 1.0) < 1e-6;
+    }
+    if (m_type == TransformType::Translate) {
+        out.SetTranslation(gp_Vec(m_dx, m_dy, m_dz));
+        return true;
+    }
+    if (m_type != TransformType::Rotate || gp_XYZ(m_ax, m_ay, m_az).Modulus() < 1e-9) return false;
+    out.SetRotation(gp_Ax1(gp_Pnt(m_cx, m_cy, m_cz), gp_Dir(m_ax, m_ay, m_az)), m_angle * M_PI / 180.0);
+    return true;
 }
 
 bool TransformOp::undo(Document& doc) {
@@ -366,7 +384,22 @@ std::string TransformOp::serializeParams() const {
         "scale=%.9g;sx=%.9g;sy=%.9g;sz=%.9g;nu=%d;cx=%.9g;cy=%.9g;cz=%.9g",
         m_bodyId, static_cast<int>(m_type), m_dx, m_dy, m_dz, m_ax, m_ay, m_az, m_angle,
         m_scale, m_sx, m_sy, m_sz, m_nonUniform ? 1 : 0, m_cx, m_cy, m_cz);
-    return buf;
+    std::string blob = buf;
+    // The sketches that rode along and the links this move cut. Without them an undo
+    // after a reopen left the sketches at the new place, and the steps built from them
+    // looked for their outline there (see SketchesAtStep).
+    if (!m_previousSketchPlanes.empty())
+        blob += ";ride=" + materializr::sketchPlanesText(m_previousSketchPlanes);
+    if (!m_detachSketchIds.empty()) {
+        blob += ";cut=";
+        for (size_t i = 0; i < m_detachSketchIds.size(); ++i) {
+            bool was = false;
+            for (const auto& [sid, before] : m_detachBefore)
+                if (sid == m_detachSketchIds[i]) was = before;
+            blob += (i ? " " : "") + std::to_string(m_detachSketchIds[i]) + (was ? " 1" : " 0");
+        }
+    }
+    return blob;
 }
 
 bool TransformOp::deserializeParams(const std::string& blob) {
@@ -383,6 +416,21 @@ bool TransformOp::deserializeParams(const std::string& blob) {
         if      (k == "body")  { m_bodyId = std::atoi(v.c_str()); any = true; }
         else if (k == "type")  { int t = std::atoi(v.c_str());
                                  if (t >= 0 && t <= 2) m_type = static_cast<TransformType>(t); any = true; }
+        else if (k == "ride")  {
+            m_filePlanes = materializr::parseSketchPlanes(v);
+            m_followSketchIds.clear();
+            for (const auto& ride : m_filePlanes) m_followSketchIds.push_back(ride.first);
+        }
+        else if (k == "cut")   {
+            m_detachSketchIds.clear();
+            m_fileDetachBefore.clear();
+            std::istringstream in(v);
+            int sid = -1, was = 0;
+            while (in >> sid >> was) {
+                m_detachSketchIds.push_back(sid);
+                m_fileDetachBefore.push_back({sid, was != 0});
+            }
+        }
         else if (k == "dx")    { m_dx = d(); any = true; }
         else if (k == "dy")    { m_dy = d(); any = true; }
         else if (k == "dz")    { m_dz = d(); any = true; }
@@ -428,7 +476,12 @@ bool TransformOp::rehydrateFromReload(const ReloadState& state, Document& /*doc*
     // whatever the panel does to the settings afterwards. The refusals above
     // returned early and left the record as it was.
     if (state.stepIsOff) m_record.clear();
-    else m_record.reloadedChange(m_bodyId, reloadBefore);
+    else {
+        m_record.reloadedChange(m_bodyId, reloadBefore);
+        m_previousSketchPlanes = m_filePlanes;
+        m_detachBefore = m_fileDetachBefore;
+        m_haveDetachBefore = !m_detachBefore.empty();
+    }
     return true;
 }
 

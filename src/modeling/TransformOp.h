@@ -6,6 +6,7 @@
 #include <TopoDS_Shape.hxx>
 #include <gp_Pln.hxx>
 #include <gp_Trsf.hxx>
+#include <algorithm>
 #include <string>
 #include <utility>
 #include <vector>
@@ -39,6 +40,22 @@ public:
     // transform to the sketch's plane in this one op keeps it a single, atomic
     // undo/redo step - the sketch always follows the body.
     void addFollowSketch(int sketchId) { m_followSketchIds.push_back(sketchId); }
+    // The sketches that rode along, on the planes they had before this step (as the file has them).
+    const std::vector<std::pair<int, gp_Pln>>& sketchPlanesInFile() const { return m_filePlanes; }
+    const std::vector<int>& detachedSketches() const { return m_detachSketchIds; }
+    // For a step from a file that does not have them (SketchesAtStep works them out).
+    void setRiddenSketches(const std::vector<std::pair<int, gp_Pln>>& before) {
+        m_followSketchIds.clear();
+        for (const auto& ride : before) m_followSketchIds.push_back(ride.first);
+        m_previousSketchPlanes = m_filePlanes = before;
+    }
+    // A move or a turn, not a scale.
+    bool rigidMotion(gp_Trsf& out) const;
+    // This move takes the sketch along; `out` is what it does to it.
+    bool carriesSketch(int sketchId, gp_Trsf& out) const {
+        return std::find(m_followSketchIds.begin(), m_followSketchIds.end(), sketchId) !=
+                   m_followSketchIds.end() && rigidMotion(out);
+    }
 
     // Getters
     int getBodyId() const { return m_bodyId; }
@@ -95,6 +112,9 @@ private:
     bool m_haveDetachBefore = false;
     // Sketches that ride along rigidly with the body (unison move).
     std::vector<int> m_followSketchIds;
+    // From the file: taken over by rehydrateFromReload when the step is on.
+    std::vector<std::pair<int, gp_Pln>> m_filePlanes;
+    std::vector<std::pair<int, bool>> m_fileDetachBefore;
 
     // Transactional edit-state rollback (see Operation::snapshotEditState):
     // the record and everything undo() restores alongside it.

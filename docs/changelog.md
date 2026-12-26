@@ -44,6 +44,7 @@ All notable changes to Materializr are documented here. Format loosely follows
 - **Remove Feature:** closing the gap can take the kernel seconds, on a small part too, and the app stood still for it, twice. The preview now runs in the background, and confirming takes it over; if it is not ready yet, a progress window with Cancel shows. A face that cannot be removed is now refused with a message; before, it added a step that did nothing.
 - **Remove Feature, Move Hole:** both find their face again when the body is built again. Before, undoing and redoing past them, or changing an earlier step, was refused.
 - **Edit Diameter:** the change stays on its cylinder when an earlier step changes. A shaft made shorter kept its old length as a thin tube, one made longer (or a hole in a thicker plate) had the new diameter only part of the way, and a moved one got a ring beside it.
+- **A moved body after reopening a project:** moving a body takes the sketches drawn on it along. After the project was opened again, the steps built from such a sketch looked for it at the new place. A change of any earlier value then lost the pocket, or put it somewhere else, without a message, and Undo left the sketch behind. The same went for a body whose sketch had been moved without it: the body jumped to the sketch. Both now stay where they were.
 
 ## [1.8.1-beta.2] - 2026-12-19
 

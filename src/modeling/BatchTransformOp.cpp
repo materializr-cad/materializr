@@ -1,6 +1,7 @@
 #include "BatchTransformOp.h"
 #include "Mate.h"
 #include "Sketch.h"
+#include "SketchRide.h"
 #include "MeshFreeGTransform.h"
 
 #include <BRepBuilderAPI_ModifyShape.hxx>
@@ -11,6 +12,30 @@
 #include <cstdio>
 #include <cstdlib>
 #include <string>
+
+bool BatchTransformOp::asTrsf(gp_Trsf& out) const {
+    if (m_gtrsf.Form() != gp_Other) {
+        out = m_gtrsf.Trsf();
+        return true;
+    }
+    const gp_Mat& v = m_gtrsf.VectorialPart();
+    const double det = v.Determinant();
+    if (det <= 1e-18) return false;
+    const double k2 = std::pow(det, 2.0 / 3.0);   // the scale, squared
+    const gp_Mat square = v.Transposed() * v;     // k2 * I for a turn with a scale
+    for (int r = 1; r <= 3; ++r)
+        for (int c = 1; c <= 3; ++c)
+            if (std::abs(square(r, c) - (r == c ? k2 : 0.0)) > 1e-7 * k2) return false;
+    const gp_XYZ& t = m_gtrsf.TranslationPart();
+    out.SetValues(v(1, 1), v(1, 2), v(1, 3), t.X(),
+                  v(2, 1), v(2, 2), v(2, 3), t.Y(),
+                  v(3, 1), v(3, 2), v(3, 3), t.Z());
+    return true;
+}
+
+bool BatchTransformOp::rigidMotion(gp_Trsf& out) const {
+    return asTrsf(out) && std::abs(out.ScaleFactor() - 1.0) < 1e-6;
+}
 
 bool BatchTransformOp::execute(Document& doc) {
     if (m_bodyIds.empty()) return false;
@@ -59,23 +84,12 @@ bool BatchTransformOp::execute(Document& doc) {
         // SetVectorialPart diagonal, which reads back as gp_Other, yet k*I plus
         // a translation is an exact gp_Trsf. Without this it took the
         // GTransform route and was NURBS-converted for nothing.
-        bool rigid = (m_gtrsf.Form() != gp_Other);
-        gp_Trsf rigidTrsf = rigid ? m_gtrsf.Trsf() : gp_Trsf();
-        if (!rigid) {
-            const gp_Mat& v = m_gtrsf.VectorialPart();
-            const double k = v(1, 1);
-            bool uniform = k > 0.0;
-            for (int r = 1; r <= 3 && uniform; ++r)
-                for (int c = 1; c <= 3 && uniform; ++c)
-                    uniform = std::abs(v(r, c) - (r == c ? k : 0.0)) < 1e-9;
-            if (uniform) {
-                const gp_XYZ& t = m_gtrsf.TranslationPart();
-                rigidTrsf.SetValues(k, 0, 0, t.X(),
-                                    0, k, 0, t.Y(),
-                                    0, 0, k, t.Z());
-                rigid = true;
-            }
-        }
+        //
+        // Nor is a rotation that comes from a file: twelve numbers read back as
+        // gp_Other too, so a reopened "Rotate 3 bodies" turned every cylinder into
+        // a B-spline on its next replay and left the sketches on the bodies behind.
+        gp_Trsf rigidTrsf;
+        const bool rigid = asTrsf(rigidTrsf);
         // A body that fails must not leave the ones before it transformed.
         auto revert = [&]() {
             for (const auto& [rid, shp] : m_previousShapes) doc.updateBody(rid, shp);
@@ -137,6 +151,7 @@ bool BatchTransformOp::execute(Document& doc) {
                     gp_Pln moved = sk->getPlane();
                     moved.Transform(rigidTrsf);
                     sk->setPlane(moved);
+                    doc.moveCascadeSketchOverride(sid, rigidTrsf);
                 }
         return !m_previousShapes.empty();
     } catch (...) {
@@ -182,11 +197,14 @@ std::string BatchTransformOp::serializeParams() const {
     char buf[512];
     // gp_GTrsf as a 3x4 affine matrix (row 1..3, col 1..4).
     std::snprintf(buf, sizeof(buf),
-        ";g=%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g",
+        ";g=%.17g,%.17g,%.17g,%.17g,%.17g,%.17g,%.17g,%.17g,%.17g,%.17g,%.17g,%.17g",
         m_gtrsf.Value(1,1), m_gtrsf.Value(1,2), m_gtrsf.Value(1,3), m_gtrsf.Value(1,4),
         m_gtrsf.Value(2,1), m_gtrsf.Value(2,2), m_gtrsf.Value(2,3), m_gtrsf.Value(2,4),
         m_gtrsf.Value(3,1), m_gtrsf.Value(3,2), m_gtrsf.Value(3,3), m_gtrsf.Value(3,4));
     s += buf;
+    // The sketches that rode along, as in TransformOp.
+    if (!m_prevSketchPlanes.empty())
+        s += ";ride=" + materializr::sketchPlanesText(m_prevSketchPlanes);
     // label/desc last - they carry no ';' or '=' (Move/Rotate/Scale strings).
     if (!m_label.empty()) s += ";label=" + m_label;
     if (!m_desc.empty())  s += ";desc="  + m_desc;
@@ -230,6 +248,10 @@ bool BatchTransformOp::deserializeParams(const std::string& blob) {
                 m_gtrsf.SetValue(3,3,m[10]); m_gtrsf.SetValue(3,4,m[11]);
                 any = true;
             }
+        } else if (k == "ride") {
+            m_filePlanes = materializr::parseSketchPlanes(v);
+            m_followSketchIds.clear();
+            for (const auto& ride : m_filePlanes) m_followSketchIds.push_back(ride.first);
         } else if (k == "label") { m_label = v; any = true; }
         else if (k == "desc")   { m_desc  = v; any = true; }
         pos = end + 1;
@@ -246,5 +268,6 @@ bool BatchTransformOp::rehydrateFromReload(const ReloadState& state,
     for (int id : m_bodyIds)
         for (const auto& [mid, shp] : state.modifiedBefore)
             if (mid == id) { m_previousShapes.push_back({id, shp}); break; }
+    if (!state.stepIsOff) m_prevSketchPlanes = m_filePlanes;
     return !m_previousShapes.empty();
 }

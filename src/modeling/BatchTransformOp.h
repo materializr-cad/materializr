@@ -6,6 +6,7 @@
 #include <gp_GTrsf.hxx>
 #include <gp_Pln.hxx>
 #include <map>
+#include <algorithm>
 #include <string>
 #include <utility>
 #include <vector>
@@ -29,6 +30,22 @@ public:
     // Sketches drawn on the moved bodies: they take the same rigid transform in this
     // one op (so Undo / Redo move them with the bodies). Move / Rotate only.
     void addFollowSketch(int sketchId) { m_followSketchIds.push_back(sketchId); }
+    // The sketches that rode along, on the planes they had before this step (as the file has them).
+    const std::vector<std::pair<int, gp_Pln>>& sketchPlanesInFile() const { return m_filePlanes; }
+    // For a step from a file that does not have them (SketchesAtStep works them out).
+    void setRiddenSketches(const std::vector<std::pair<int, gp_Pln>>& before) {
+        m_followSketchIds.clear();
+        for (const auto& ride : before) m_followSketchIds.push_back(ride.first);
+        m_prevSketchPlanes = m_filePlanes = before;
+    }
+    const std::vector<int>& bodies() const { return m_bodyIds; }
+    // A move or a turn, not a scale.
+    bool rigidMotion(gp_Trsf& out) const;
+    // This move takes the sketch along; `out` is what it does to it.
+    bool carriesSketch(int sketchId, gp_Trsf& out) const {
+        return std::find(m_followSketchIds.begin(), m_followSketchIds.end(), sketchId) !=
+                   m_followSketchIds.end() && rigidMotion(out);
+    }
     void setLabel(std::string l) { m_label = std::move(l); }
     void setDescription(std::string d) { m_desc = std::move(d); }
 
@@ -45,6 +62,8 @@ public:
     bool rehydrateFromReload(const ReloadState& state, Document& doc) override;
 
 private:
+    // The transform as a move, turn and even scale, when it is no more than that.
+    bool asTrsf(gp_Trsf& out) const;
     std::vector<int> m_bodyIds;
     gp_GTrsf m_gtrsf;   // identity by default; rigid or non-uniform affine
     std::string m_label, m_desc;
@@ -54,4 +73,5 @@ private:
     std::map<int, materializr::topo::FaceIdMap> m_prevFaceIds;
     std::vector<int> m_followSketchIds;
     std::vector<std::pair<int, gp_Pln>> m_prevSketchPlanes;   // captured by execute, restored by undo
+    std::vector<std::pair<int, gp_Pln>> m_filePlanes;         // from the file, for rehydrateFromReload
 };

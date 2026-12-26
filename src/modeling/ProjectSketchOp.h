@@ -5,6 +5,7 @@
 #include "TopoName.h"
 #include <TopoDS_Face.hxx>
 #include <TopoDS_Shape.hxx>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -20,6 +21,8 @@
 // It is a float because the panel's depth is: 0.01f widened to double is
 // 0.0099999998, so execute() compares against this same float, not a 0.01 double.
 constexpr float kMinProjectDepthMm = 0.01f;
+
+namespace materializr { class Sketch; }
 
 class ProjectSketchOp : public OperationOf<ProjectSketchOp> {
 public:
@@ -82,4 +85,6 @@ private:
     bool m_mirror = false;
     bool m_radial = false;
     TopoDS_Shape m_previousShape;   // for undo
+    // The sketch as the last run read it, as an extrude keeps its outline.
+    std::shared_ptr<materializr::Sketch> m_builtFrom;
 };
