@@ -106,6 +106,8 @@ std::string InteractiveOpController::updateSnapshotInline(const IopContext& ctx)
 }
 
 void InteractiveOpController::updateSnapshotAsync(const IopContext& ctx) {
+    if (previewStartsOffThread())
+        m_dispatch.inlinePreviewTook(m_dispatch.kAsyncPreviewMs);
     if (!m_dispatch.async()) {
         const auto t0 = std::chrono::steady_clock::now();
         const std::string key = updateSnapshotInline(ctx);

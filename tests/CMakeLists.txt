@@ -1041,6 +1041,12 @@ add_executable(test_moveface_hollow test_moveface_hollow.cpp)
 target_link_libraries(test_moveface_hollow PRIVATE materializr_core gtest gtest_main)
 add_test(NAME test_moveface_hollow COMMAND test_moveface_hollow)
 
+# test_reopened_step_settings - Move Face from a project file still knows its angle, size
+# and holes; Remove Feature and Move Hole find their face on a rebuilt body
+add_executable(test_reopened_step_settings test_reopened_step_settings.cpp)
+target_link_libraries(test_reopened_step_settings PRIVATE materializr_core gtest gtest_main)
+add_test(NAME test_reopened_step_settings COMMAND test_reopened_step_settings)
+
 # probe_thread_loft - diagnostic: native twist-loft thread build timing/quality
 add_executable(probe_thread_loft probe_thread_loft.cpp)
 target_link_libraries(probe_thread_loft PRIVATE materializr_core)

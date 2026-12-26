@@ -1,5 +1,6 @@
 #include "DefeatureOp.h"
 #include "SubShapeIndex.h"
+#include "../core/OpProgress.h"
 #include <cstdio>
 #include <cstdlib>
 #include <vector>
@@ -16,17 +17,44 @@ void DefeatureOp::addFace(const TopoDS_Face& face) { m_faces.Append(face); }
 void DefeatureOp::clearFaces() { m_faces.Clear(); }
 
 bool DefeatureOp::execute(Document& doc) {
+    auto adopted = takePrecomputed();   // first, so that no early return leaves it armed
     if (m_bodyId < 0 || m_faces.IsEmpty()) return false;
 
     try {
         m_previousShape = doc.getBody(m_bodyId);
         if (m_previousShape.IsNull()) return false;
 
+        // An earlier step can have rebuilt the body: undone and redone, or changed.
+        if (!m_facesOf.IsNull()) {
+            std::vector<TopoDS_Shape> faces;
+            for (const TopoDS_Shape& f : m_faces) faces.push_back(f);
+            if (!SubShapeIndex::rebindFaces(m_facesOf, m_previousShape, faces)) {
+                std::fprintf(stderr, "[Defeature] could not re-find the face(s) on the "
+                                     "rebuilt body\n");
+                return false;
+            }
+            m_faces.Clear();
+            for (const TopoDS_Shape& f : faces) m_faces.Append(f);
+        }
+        m_facesOf = m_previousShape;
+
+        // The preview worker already closed exactly this gap.
+        if (adopted && canAdopt(*adopted, m_previousShape, previewKey(m_previousShape))) {
+            doc.updateBody(m_bodyId, adopted->result);
+            return true;
+        }
+
         BRepAlgoAPI_Defeaturing df;
         df.SetShape(m_previousShape);
         df.AddFacesToRemove(m_faces);
         df.SetRunParallel(Standard_False);
-        df.Build();
+        Handle(materializr::OpProgressBridge) progress;
+        if (m_progress)
+            progress = new materializr::OpProgressBridge(
+                [this](float f, const char* l) { return reportProgress(f, l); },
+                materializr::tr("Remove Feature"));
+        df.Build(progress.IsNull() ? Message_ProgressRange() : progress->Start());
+        if (!progress.IsNull() && progress->cancelled()) return false;
 
         if (df.HasErrors() || df.Shape().IsNull()) {
             std::fprintf(stderr,
@@ -35,6 +63,13 @@ bool DefeatureOp::execute(Document& doc) {
             return false;
         }
         TopoDS_Shape result = df.Shape();
+        // Faces that cannot be removed are only a warning to the kernel, which then
+        // hands the body back as it was. A project can have such a step from before:
+        // it stays one that does nothing.
+        if (result.IsSame(m_previousShape) && !doc.isReplaying()) {
+            std::fprintf(stderr, "[Defeature] nothing could be removed.\n");
+            return false;
+        }
         if (!BRepCheck_Analyzer(result).IsValid()) {
             std::fprintf(stderr, "[Defeature] result was invalid; rejecting.\n");
             return false;
@@ -55,6 +90,14 @@ bool DefeatureOp::undo(Document& doc) {
     } catch (...) {
         return false;
     }
+}
+
+std::string DefeatureOp::previewKey(const TopoDS_Shape& base) const {
+    std::vector<TopoDS_Shape> faces;
+    for (const TopoDS_Shape& f : m_faces) faces.push_back(f);
+    std::string sel;
+    if (!SubShapeIndex::orientedKey(base, faces, TopAbs_FACE, sel)) return {};
+    return "defeature;faces=" + sel;
 }
 
 std::string DefeatureOp::description() const {
@@ -121,6 +164,7 @@ bool DefeatureOp::rehydrateFromReload(const ReloadState& state, Document& /*doc*
         return false;
     }
     for (const auto& f : resolved) m_faces.Append(f);
+    m_facesOf = m_previousShape;
     return true;
 }
 

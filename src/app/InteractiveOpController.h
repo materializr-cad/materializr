@@ -296,6 +296,10 @@ protected:
     // document as always, behind the progress window when the gesture went
     // async. Default: every frame runs inline.
     virtual bool previewOffThread() const { return false; }
+    // With previewOffThread(): the very first frame goes to the worker too. For an
+    // op that has only one preview per gesture and can take seconds (Remove
+    // Feature): the inline frame above would be all of it.
+    virtual bool previewStartsOffThread() const { return false; }
     // Override to suppress the per-change live preview when recomputing it would
     // freeze the UI (e.g. projecting a sketch with hundreds of regions). Commit
     // still builds + runs the op once. Default: always preview.

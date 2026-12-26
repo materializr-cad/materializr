@@ -3,6 +3,7 @@
 #include "../core/Document.h"
 #include <TopoDS_Shape.hxx>
 #include <TopoDS_Face.hxx>
+#include <TopTools_ListIteratorOfListOfShape.hxx>
 #include <TopTools_ListOfShape.hxx>
 #include <vector>
 #include <string>
@@ -30,6 +31,13 @@ public:
     std::string typeId() const override { return "defeature"; }
     OperationDiff captureDiff() const override;
     std::vector<int> plannedBodyIds() const override { return {m_bodyId}; }
+    std::vector<TopoDS_Shape*> shapeParams() override {
+        std::vector<TopoDS_Shape*> out;
+        for (TopTools_ListIteratorOfListOfShape it(m_faces); it.More(); it.Next())
+            out.push_back(&it.ChangeValue());
+        return out;
+    }
+    std::string previewKey(const TopoDS_Shape& base) const override;
     std::string serializeParams() const override;
     bool deserializeParams(const std::string& blob) override;
     bool rehydrateFromReload(const ReloadState& state, Document& doc) override;
@@ -37,6 +45,7 @@ public:
 private:
     int m_bodyId = -1;
     TopTools_ListOfShape m_faces;
+    TopoDS_Shape m_facesOf;   // the body they are faces of, once run
     TopoDS_Shape m_previousShape;
     // Removed faces persist as ordinal indices into the INPUT shape's canonical
     // face map (see SubShapeIndex.h) so the step reloads as a real editable op.

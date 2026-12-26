@@ -40,6 +40,9 @@ All notable changes to Materializr are documented here. Format loosely follows
 - **Recovery after a crash** keeps the history steps, except in very large projects. Those come back as a new project with a name of its own. Before, Restore and then Save replaced the steps of the saved project by plain shapes.
 - **Android:** Save in the "Unsaved Changes" question now closes the project afterwards. When the chosen place does not take the file, the app says so, and the project stays marked as not saved.
 - **Export:** a message says so when nothing could be exported or written.
+- **Move Face after reopening a project:** a tilted or scaled face kept its shape but not its angle or size in the file, nor which holes move along. Undo and Redo, or switching the step off and on, then lost it, and changes to earlier steps were refused. All of it is stored now. In a project saved by an older version such a step cannot be edited, but Undo and Redo bring it back.
+- **Remove Feature:** closing the gap can take the kernel seconds, on a small part too, and the app stood still for it, twice. The preview now runs in the background, and confirming takes it over; if it is not ready yet, a progress window with Cancel shows. A face that cannot be removed is now refused with a message; before, it added a step that did nothing.
+- **Remove Feature, Move Hole:** both find their face again when the body is built again. Before, undoing and redoing past them, or changing an earlier step, was refused.
 
 ## [1.8.1-beta.2] - 2026-12-19
 
