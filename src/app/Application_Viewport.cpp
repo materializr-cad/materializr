@@ -4174,6 +4174,7 @@ void Application::renderViewport() {
         // code in this block even though the cursor is on the panel, not the viewport.
         if (viewportHovered || !m_typedRotateQueue.empty() || !m_typedMoveQueue.empty()) {
             ImGuiIO& io = ImGui::GetIO();
+            const bool keyboardCtrlHeld = io.KeyCtrl;
             // Multi-select toggle = the touch stand-in for holding Ctrl. Force
             // io.KeyCtrl on for this hovered-viewport scope so every selection
             // path below treats taps as additive; restored automatically on exit
@@ -6892,12 +6893,11 @@ void Application::renderViewport() {
 
                             // Start drag: clicking a handle arms the gizmo, snapshots
                             // the involved points, and stops the click from reaching
-                            // the SketchTool below. Ctrl+click is the multi-select
-                            // modifier for sketch elements - never intercept it for
-                            // the gizmo, even if the click happens to land on a
-                            // handle (the ring is large and crosses sketch lines).
+                            // the SketchTool below. A physical Ctrl+click remains a
+                            // selection gesture; the touch Multi-Select toggle must
+                            // not disable move/rotate handles.
                             if (!gizmoOwnsInput && hover != SketchGizmoHandle::None &&
-                                !io.KeyCtrl &&
+                                !keyboardCtrlHeld &&
                                 ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
                                 m_sketchGizmoHandle = hover;
                                 m_sketchGizmoCenter = c;
@@ -7292,6 +7292,15 @@ void Application::renderViewport() {
                         // Select/drag mutates point positions only - no structural
                         // change - so recordSketchMutation's signature wouldn't see
                         // it. Snapshot manually for the drag-commit on mouse-up.
+                        if (materializr::touchMode()) {
+                            m_touchSketchSelectionBeforePress = SketchSelectionSnapshot{
+                                m_sketchTool->getSelectedPoints(),
+                                m_sketchTool->getSelectedLines(),
+                                m_sketchTool->getSelectedCircles(),
+                                m_sketchTool->getSelectedArcs(),
+                                m_sketchTool->getSelectedSplines()
+                            };
+                        }
                         m_sketchDragBefore = std::make_shared<Sketch>(*m_activeSketch);
                         recordSketchMutation([&]{ m_sketchTool->onMouseDown(sketchCoord, io.KeyCtrl); });
                     } else if (m_sketchTool->getMode() == SketchToolMode::Fill) {
@@ -7518,6 +7527,15 @@ void Application::renderViewport() {
 
                 if (ImGui::IsMouseReleased(ImGuiMouseButton_Left) && !m_sketchBoxSelectActive) {
                     m_sketchTool->onMouseUp(sketchCoord);
+                    if (materializr::touchMode() && m_touchSketchSelectionBeforePress) {
+                        if (m_window && m_window->lastLeftReleaseWasGesture()) {
+                            const auto& selection = *m_touchSketchSelectionBeforePress;
+                            m_sketchTool->setSelectionFull(
+                                selection.points, selection.lines, selection.circles,
+                                selection.arcs, selection.splines);
+                        }
+                        m_touchSketchSelectionBeforePress.reset();
+                    }
                     if (materializr::touchMode()) {
                     // Press-drag-release: place the drawing tool's point now, at
                     // the release position (the preview followed the drag here).
@@ -7821,7 +7839,8 @@ void Application::renderViewport() {
                         pops = 3;
                     }
                     if (wideButton(m_multiSelectToggle ? "Multi-Select: On" : "Multi-Select: Off"))
-                        m_multiSelectToggle = !m_multiSelectToggle;
+                        if (!(m_window && m_window->lastLeftReleaseWasGesture()))
+                            m_multiSelectToggle = !m_multiSelectToggle;
                     bool hov = ImGui::IsItemHovered();
                     if (pops) ImGui::PopStyleColor(pops);
                     if (hov) {
