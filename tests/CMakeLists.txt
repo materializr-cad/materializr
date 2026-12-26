@@ -678,6 +678,12 @@ add_executable(test_refused_apply test_refused_apply.cpp)
 target_link_libraries(test_refused_apply PRIVATE materializr_core gtest gtest_main)
 add_test(NAME test_refused_apply COMMAND test_refused_apply)
 
+# test_unsaved_mark - an edited step counts as an unsaved change
+add_executable(test_unsaved_mark test_unsaved_mark.cpp)
+target_include_directories(test_unsaved_mark PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_unsaved_mark PRIVATE materializr_core gtest gtest_main)
+add_test(NAME test_unsaved_mark COMMAND test_unsaved_mark)
+
 # test_move_hole - moving a through-hole (round/square) re-cuts cleanly
 add_executable(test_move_hole test_move_hole.cpp)
 target_link_libraries(test_move_hole PRIVATE materializr_core gtest gtest_main)

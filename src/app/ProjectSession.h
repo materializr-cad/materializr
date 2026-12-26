@@ -2,6 +2,7 @@
 #include <memory>
 #include <string>
 
+#include "core/History.h"
 #include "viewport/Camera.h"
 
 class Document;
@@ -30,8 +31,12 @@ struct ProjectSession {
     // because the working copies are read/written all over Application.
     std::string projectPath;               // "" until first save/load
     std::string projectName;
-    int  savedAtHistoryStep = -1;
+    History::ContentMark savedMark;        // the history when last saved or read
     bool unsavedNonHistoryChanges = false;
+    // For a tab in the background; the active one asks Application::isDirty().
+    bool dirty() const {
+        return (history && history->contentMark() != savedMark) || unsavedNonHistoryChanges;
+    }
 
     // Per-tab camera; copied into the shared viewport camera on activate and
     // stashed back on deactivate.

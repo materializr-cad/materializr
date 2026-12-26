@@ -1190,7 +1190,7 @@ private:
     // (markDirty stamps non-history changes; the writer itself stamps history
     // step movement) - the snapshot fires once ~5 s AFTER this settles.
     double m_lastChangeSeenAt = 0.0;
-    int    m_lastSeenStepForRecovery = -2;
+    History::ContentMark m_lastSeenMarkForRecovery;
     double m_pendingChangeSince = 0.0;   // oldest unsnapshotted change (burst backstop)
     bool   m_pendingProjectRecovery = false;
     void writeProjectRecoveryIfDue();    // per-frame crash-recovery snapshot
@@ -2712,7 +2712,7 @@ private:
     // readable name for the title bar and for seeding Save As.
     std::string m_currentProjectName;
     std::vector<AppSettings::RecentProject> m_recentProjects; // Open Recent (persisted)
-    int m_savedAtHistoryStep = -1;             // history index when last saved/loaded
+    History::ContentMark m_savedMark;          // the history when last saved/loaded
     bool m_unsavedNonHistoryChanges = false;   // for mutations outside History (imports, etc.)
 
     // Close-with-unsaved-changes prompt. The prompt is shared between two

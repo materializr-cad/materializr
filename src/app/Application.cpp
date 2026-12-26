@@ -4324,9 +4324,7 @@ void Application::run() {
         for (size_t i = 0; i < m_sessions.size(); ++i) {
             if (i == m_activeSession) continue;
             const auto& s = m_sessions[i];
-            const bool dirty =
-                (s->history && s->history->currentStep() != s->savedAtHistoryStep) ||
-                s->unsavedNonHistoryChanges;
+            const bool dirty = s->dirty();
             if (!dirty || s->projectPath.empty()) continue;
             if (s->history && s->history->canRedo()) continue;
             stashActiveSessionState();
@@ -4364,9 +4362,7 @@ void Application::run() {
     for (size_t i = 0; i < m_sessions.size(); ++i) {
         const auto& s = m_sessions[i];
         if (i != m_activeSession) {
-            const bool dirty =
-                (s->history && s->history->currentStep() != s->savedAtHistoryStep) ||
-                s->unsavedNonHistoryChanges;
+            const bool dirty = s->dirty();
             if (dirty) continue;
         }
         materializr::clearProjectRecovery(s->recoveryIndex);
