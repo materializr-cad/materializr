@@ -30,6 +30,8 @@ All notable changes to Materializr are documented here. Format loosely follows
 - **Changing the size of an earlier step:** later steps find their face or edge again. Before, a feature on the end of an extrude could jump to the other end, Scale Face and Push/Pull could keep the old shape, and a fillet, chamfer or draft on a mirrored, copied or patterned body refused every change.
 - **Steps that are switched off, or have a change you did not apply yet,** no longer come back frozen when a project is reopened. A step stays frozen when its body got other faces or edges while the step was off.
 - **Mirror:** the plane is saved with the project. Before, every mirror came back as YZ, and the next change of an earlier step put the copy in the wrong place. Older projects are repaired when they are opened, and a message says so when the plane cannot be found.
+- **Arc:** a third click nearly in line with the two ends, or far away from a short arc, no longer makes an arc with a radius of kilometres.
+- **Open File** says so when a project cannot be opened, because it is damaged or not a project.
 - **IGES import:** faces that belong together come in as a solid, not as loose surfaces. **BREP export** leaves out hidden bodies. **glTF export** uses the colours of the bodies, and a file named `.gltf` is written as text.
 - **Touch:** holding a step in the History list opens its menu. Before, that worked only after the Items list had been open.
 - **Saving never loses the saved project:** the new file is written next to the old one and then takes its place. Before, the old file was emptied first, so a full disk or a crash while saving left a broken file. When a save fails, the app says so, and a project that could not be saved is not closed.
