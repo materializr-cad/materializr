@@ -10,11 +10,13 @@
 // false, it only declines to record the step.
 #include "core/Document.h"
 #include "core/OpProgress.h"
+#include "modeling/DefeatureOp.h"
 #include "modeling/FaceLineage.h"
 #include "modeling/PushPullOp.h"
 #include "modeling/ShellOp.h"
 
 #include <gtest/gtest.h>
+#include <BRepAdaptor_Surface.hxx>
 #include <BRepAlgoAPI_Cut.hxx>
 #include <BRepBuilderAPI_Copy.hxx>
 #include <BRepBuilderAPI_Transform.hxx>
@@ -223,6 +225,32 @@ TEST(OpProgress, ShellCancelLeavesTheBodyUntouched) {
     EXPECT_KERNEL_DROVE_IT(reporter);
     EXPECT_DOUBLE_EQ(volumeOf(doc.getBody(id)), vol0);
     EXPECT_EQ(faceCount(doc.getBody(id)), faces0);
+}
+
+TEST(OpProgress, RemoveFeatureCancelLeavesTheBodyUntouched) {
+    const TopoDS_Shape base = plate(4, 3);
+    TopoDS_Face hole;
+    for (TopExp_Explorer e(base, TopAbs_FACE); e.More() && hole.IsNull(); e.Next())
+        if (BRepAdaptor_Surface(TopoDS::Face(e.Current())).GetType() == GeomAbs_Cylinder)
+            hole = TopoDS::Face(e.Current());
+    ASSERT_FALSE(hole.IsNull());
+    // Cancelled at the first report: on a part this small the kernel can be done before
+    // the next one is due.
+    for (bool cancel : {true, false}) {
+        Document doc;
+        const int id = doc.addBody(base, "plate");
+        const int faces0 = faceCount(doc.getBody(id));
+        auto reporter = std::make_shared<Reporter>();
+        reporter->cancelAfter = cancel ? 0 : 1000000;
+        DefeatureOp op;
+        op.setBody(id);
+        op.addFace(hole);
+        op.setProgressReporter(
+            [reporter](float f, const char* l) { return (*reporter)(f, l); });
+        EXPECT_EQ(op.execute(doc), !cancel);
+        EXPECT_GE(reporter->calls, 1);
+        EXPECT_EQ(faceCount(doc.getBody(id)), cancel ? faces0 : faces0 - 1);
+    }
 }
 
 // What UserBreak actually buys, and the only thing that observes it.

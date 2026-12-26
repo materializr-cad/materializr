@@ -161,6 +161,12 @@ protected:
     bool wantsDeferredCommit(const IopContext&) const override { return true; }
 };
 
+// Remove Feature: one preview per gesture, and it can take seconds.
+class StartsOnTheWorkerController : public AdoptingController {
+protected:
+    bool previewStartsOffThread() const override { return true; }
+};
+
 struct Rig {
     Document doc;
     History history;
@@ -484,6 +490,34 @@ TEST(IopPreviewAdoption, TheCommitAdoptsTheLandedPreview) {
            "or the key the controller passed does not match what execute sees";
     EXPECT_NEAR(volume(doc.getBody(id)), 20.0 * 20.0 * 15.0, 1e-6)
         << "the adopted body is not the previewed one";
+}
+
+// The first frame does not compute anything itself, and the commit takes over what
+// the worker made: the kernel runs once, never in the frame.
+TEST(IopPreviewAdoption, AGestureCanStartOnTheWorker) {
+    g_adoptions = g_offers = 0;
+    Document doc;
+    History history;
+    SelectionManager selection;
+    const int id = doc.addBody(BRepPrimAPI_MakeBox(20.0, 20.0, 10.0).Shape(), "b");
+    StartsOnTheWorkerController ctl;
+    ctl.target = id;
+    ctl.height = 15.0;
+    auto ctx = [&] { return IopContext{doc, history, selection}; };
+
+    ASSERT_TRUE(ctl.begin(ctx()));
+    EXPECT_TRUE(ctl.previewPending()) << "the first preview ran in the frame";
+    EXPECT_NEAR(volume(doc.getBody(id)), 20.0 * 20.0 * 10.0, 1e-6);
+    for (int i = 0; i < 5000 && ctl.previewPending(); ++i) {
+        ctl.pollPreview(ctx());
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    ASSERT_TRUE(ctl.previewOk());
+    EXPECT_NEAR(volume(doc.getBody(id)), 20.0 * 20.0 * 15.0, 1e-6);
+    ctl.commit(ctx());
+    EXPECT_EQ(g_adoptions, 1);
+    EXPECT_EQ(history.stepCount(), 1);
+    EXPECT_NEAR(volume(doc.getBody(id)), 20.0 * 20.0 * 15.0, 1e-6);
 }
 
 // The hazard the controller layer owns: a result landed for one set of

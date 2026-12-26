@@ -44,6 +44,8 @@
 #include <TopoDS.hxx>
 #include <TopoDS_Wire.hxx>
 #include <cmath>
+#include <cstdlib>
+#include <sstream>
 #include <gp_Pnt.hxx>
 #include <Standard_ErrorHandler.hxx>
 #include <Standard_Failure.hxx>
@@ -697,18 +699,87 @@ OperationDiff MoveFaceOp::captureDiff() const {
     return d;
 }
 
+namespace {
+// Numbers that have to give the same body again: all their digits, by comma.
+std::string joinNumbers(const std::vector<double>& v) {
+    std::string out;
+    char b[40];
+    for (double d : v) {
+        std::snprintf(b, sizeof(b), "%s%.17g", out.empty() ? "" : ",", d);
+        out += b;
+    }
+    return out;
+}
+// Exactly `count` finite numbers, or false.
+bool splitNumbers(const std::string& s, size_t count, std::vector<double>& out) {
+    out.clear();
+    std::istringstream in(s);
+    std::string tok;
+    while (std::getline(in, tok, ',')) {
+        if (out.size() == count) return false;
+        const double d = std::atof(tok.c_str());
+        if (!std::isfinite(d)) return false;
+        out.push_back(d);
+    }
+    return out.size() == count;
+}
+std::vector<double> trsfNumbers(const gp_Trsf& t) {
+    std::vector<double> v;
+    for (int r = 1; r <= 3; ++r)
+        for (int c = 1; c <= 4; ++c) v.push_back(t.Value(r, c));
+    return v;
+}
+bool trsfFromNumbers(const std::string& s, gp_Trsf& out) {
+    std::vector<double> v;
+    if (!splitNumbers(s, 12, v)) return false;
+    try {
+        out.SetValues(v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[8], v[9], v[10], v[11]);
+        return std::abs(out.ScaleFactor()) > 1e-9;
+    } catch (...) { return false; }   // not a rotation, move or scale
+}
+bool dirFromNumbers(const std::vector<double>& v, size_t at, gp_Dir& out) {
+    if (gp_XYZ(v[at], v[at + 1], v[at + 2]).Modulus() < 1e-9) return false;
+    out = gp_Dir(v[at], v[at + 1], v[at + 2]);
+    return true;
+}
+} // namespace
+
 std::string MoveFaceOp::serializeParams() const {
     std::string blob;
     char buf[200];
     // k = kind (0 Translate, 1 Rotate, 2 Scale, 3 Twist); tw = twist radians.
-    // Older files omit both → deserialize keeps the Translate default (the only
-    // kind that ever round-tripped before); a Twist round-trips as an editable
-    // op via k+tw, other kinds still bake as a ReplayOp on reload.
+    // Older files omit both → deserialize keeps the Translate default.
     std::snprintf(buf, sizeof(buf),
                   "body=%d;k=%d;tw=%.6f;mx=%.6f;my=%.6f;mz=%.6f",
                   m_bodyId, static_cast<int>(m_kind), m_twistAngle,
                   m_move.X(), m_move.Y(), m_move.Z());
     blob += buf;
+    // The tilt or the scale. Without it a reopened step has nothing to do, so a
+    // redo or an edit further up lost it (deserializeParams refuses such a file).
+    if (m_kind == Kind::Rotate) {
+        if (m_rotUseExplicit) blob += ";rot=" + joinNumbers(trsfNumbers(m_rotExplicit));
+        else blob += ";rax=" + joinNumbers({m_rotAxis.X(), m_rotAxis.Y(), m_rotAxis.Z(), m_rotAngle});
+    } else if (m_kind == Kind::Scale) {
+        if (m_scaleNonUniform)
+            blob += ";sn=" + joinNumbers({m_scaleAxisA.X(), m_scaleAxisA.Y(), m_scaleAxisA.Z(),
+                                          m_scaleAxisB.X(), m_scaleAxisB.Y(), m_scaleAxisB.Z(),
+                                          m_scaleA, m_scaleB});
+        else blob += ";sf=" + joinNumbers({m_scaleFactor});
+    }
+    // Which loops move: the outline, and per hole its top rim or both rims.
+    if (!m_moveOuter || !m_holeSlant.empty() || !m_holeVertical.empty()) {
+        blob += std::string(";mo=") + (m_moveOuter ? "1" : "0") + ";hs=";
+        for (bool b : m_holeSlant) blob += b ? '1' : '0';
+        blob += ";hv=";
+        for (bool b : m_holeVertical) blob += b ? '1' : '0';
+    }
+    // The sketches that ride along, and how far they rode (undo takes them back).
+    if (!m_sketchIds.empty()) {
+        blob += ";sk=";
+        for (size_t i = 0; i < m_sketchIds.size(); ++i)
+            blob += (i ? "," : "") + std::to_string(m_sketchIds[i]);
+        blob += ";sx=" + joinNumbers(trsfNumbers(m_appliedXform));
+    }
     if (!m_previousShape.IsNull() && !m_face.IsNull()) {
         std::vector<TopoDS_Shape> faces{m_face};
         std::string idx = SubShapeIndex::serialize(m_previousShape, faces, TopAbs_FACE);
@@ -725,6 +796,9 @@ std::string MoveFaceOp::serializeParams() const {
 
 bool MoveFaceOp::deserializeParams(const std::string& blob) {
     bool any = false;
+    bool hasTilt = false, hasScale = false, hasRide = false;
+    std::vector<int> rideIds;
+    std::vector<double> v;
     size_t pos = 0;
     while (pos < blob.size()) {
         size_t eq = blob.find('=', pos);
@@ -754,8 +828,36 @@ bool MoveFaceOp::deserializeParams(const std::string& blob) {
         else if (key == "my")   { m_move.SetY(std::atof(val.c_str())); any = true; }
         else if (key == "mz")   { m_move.SetZ(std::atof(val.c_str())); any = true; }
         else if (key == "face") { m_faceIndices = SubShapeIndex::parse(val); any = true; }
+        else if (key == "rot")  {
+            if (!trsfFromNumbers(val, m_rotExplicit)) return false;
+            m_rotUseExplicit = hasTilt = true;
+        }
+        else if (key == "rax")  {
+            if (!splitNumbers(val, 4, v) || !dirFromNumbers(v, 0, m_rotAxis)) return false;
+            m_rotAngle = v[3]; m_rotUseExplicit = false; hasTilt = true;
+        }
+        else if (key == "sf")   {
+            if (!splitNumbers(val, 1, v)) return false;
+            m_scaleFactor = v[0]; m_scaleNonUniform = false; hasScale = true;
+        }
+        else if (key == "sn")   {
+            if (!splitNumbers(val, 8, v) || !dirFromNumbers(v, 0, m_scaleAxisA) ||
+                !dirFromNumbers(v, 3, m_scaleAxisB)) return false;
+            m_scaleA = v[6]; m_scaleB = v[7]; m_scaleNonUniform = hasScale = true;
+        }
+        else if (key == "mo")   { m_moveOuter = val != "0"; }
+        else if (key == "hs")   { m_holeSlant.clear(); for (char c : val) m_holeSlant.push_back(c == '1'); }
+        else if (key == "hv")   { m_holeVertical.clear(); for (char c : val) m_holeVertical.push_back(c == '1'); }
+        else if (key == "sk")   { rideIds = SubShapeIndex::parse(val); }
+        else if (key == "sx")   { hasRide = trsfFromNumbers(val, m_appliedXform); }
         pos = end + 1;
     }
+    // Both or neither: a redo moves these sketches, so an undo has to as well.
+    if (hasRide) m_sketchIds = std::move(rideIds);
+    // Files up to 1.8.1-beta.2 name the kind but not the angle or the size. Such
+    // a step stays as the file shows it (a ReplayOp) instead of losing its tilt.
+    if (m_kind == Kind::Rotate && !hasTilt) return false;
+    if (m_kind == Kind::Scale && !hasScale) return false;
     return any;
 }
 

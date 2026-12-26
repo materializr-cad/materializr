@@ -460,6 +460,23 @@ bool MoveHoleOp::execute(Document& doc) {
     if (body.IsNull() || m_seedWall.IsNull()) return false;
     m_previousShape = body;
 
+    // An earlier step can have rebuilt the body: undone and redone, or changed.
+    if (!m_pickedOf.IsNull()) {
+        std::vector<TopoDS_Shape> wall{m_seedWall}, rim;
+        bool found = SubShapeIndex::rebindFaces(m_pickedOf, body, wall);
+        if (found && m_mode == Mode::EdgeMove && !m_rimEdge.IsNull() &&
+            SubShapeIndex::indexOf(body, m_rimEdge, TopAbs_EDGE) <= 0) {
+            found = SubShapeIndex::counterparts(m_pickedOf, body, {m_rimEdge}, TopAbs_EDGE, rim);
+            if (found) m_rimEdge = TopoDS::Edge(rim.front());
+        }
+        if (!found) {
+            std::fprintf(stderr, "[MoveHole] could not re-find the hole on the rebuilt body\n");
+            return false;
+        }
+        m_seedWall = TopoDS::Face(wall.front());
+    }
+    m_pickedOf = body;
+
     TopoDS_Shape voidSolid;
     gp_Vec entryNormal;
     TopoDS_Wire entryRim, exitRim;
@@ -651,6 +668,7 @@ bool MoveHoleOp::rehydrateFromReload(const ReloadState& state, Document& /*doc*/
         }
         m_rimEdge = TopoDS::Edge(edges[0]);
     }
+    m_pickedOf = m_previousShape;
     return true;
 }
 

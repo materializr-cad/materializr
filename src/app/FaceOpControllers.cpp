@@ -472,6 +472,10 @@ std::unique_ptr<Operation> DefeatureController::buildOp(const IopContext&) {
     return op;
 }
 
+bool DefeatureController::wantsDeferredCommit(const IopContext& ctx) const {
+    return !ctx.history.isBodyThreaded(bodyId());
+}
+
 void DefeatureController::panelBody(const IopContext&, bool&) {
     ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + 240.0f);
     ImGui::TextDisabled("%s", materializr::tr("Removes the selected face(s) and heals the surrounding faces back together - e.g. take a baked fillet back to a sharp edge so you can re-fillet it."));
@@ -479,7 +483,9 @@ void DefeatureController::panelBody(const IopContext&, bool&) {
     ImGui::Separator();
     ImGui::Text(materializr::tr("%zu face(s) selected"), m_faces.size());
 
-    if (previewOk()) {
+    if (previewPending()) {
+        ImGui::TextColored(materializr::accentText(), "%s", materializr::tr("Working\xE2\x80\xA6"));
+    } else if (previewOk()) {
         ImGui::TextColored(ImVec4(0.4f, 0.9f, 0.5f, 1.0f), "%s", materializr::tr("Previewing removal"));
     } else {
         ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + 240.0f);

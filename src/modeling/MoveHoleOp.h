@@ -131,6 +131,7 @@ private:
     gp_Vec m_move{0.0, 0.0, 0.0};
     Mode m_mode = Mode::Slide;
     TopoDS_Edge m_rimEdge;
+    TopoDS_Shape m_pickedOf;   // the body the wall and the edge are of, once run
     bool m_nearIsEntry = true;
     bool m_wasPocket = false;
     TopoDS_Shape m_previousShape; // for undo

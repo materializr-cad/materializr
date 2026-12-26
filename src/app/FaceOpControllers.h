@@ -93,6 +93,12 @@ protected:
     const char* title() const override { return "Remove Feature"; }
     int onBegin(const IopContext& ctx) override;
     std::unique_ptr<Operation> buildOp(const IopContext& ctx) override;
+    // Closing the gap can take the kernel ten seconds and more, on a small part
+    // too, and nothing tells beforehand.
+    bool previewOffThread() const override { return true; }
+    bool previewStartsOffThread() const override { return true; }
+    // As Shell: between frames with a progress window, but never on a threaded body.
+    bool wantsDeferredCommit(const IopContext& ctx) const override;
     void panelBody(const IopContext& ctx, bool& changed) override;
     void onCleanup() override;
     float panelWidth() const override { return 280.0f; }
