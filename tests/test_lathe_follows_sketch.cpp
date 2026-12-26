@@ -5,8 +5,10 @@
 #include "core/History.h"
 #include "core/SketchCascadeTarget.h"
 #include "modeling/ExtrudeOp.h"
+#include "modeling/PushPullOp.h"
 #include "modeling/RevolveOp.h"
 #include "modeling/Sketch.h"
+#include "modeling/SketchEditOp.h"
 #include "modeling/SketchTransformOp.h"
 
 #include <BRepBndLib.hxx>
@@ -14,6 +16,9 @@
 #include <BRepGProp.hxx>
 #include <Bnd_Box.hxx>
 #include <GProp_GProps.hxx>
+#include <TopExp.hxx>
+#include <TopTools_IndexedMapOfShape.hxx>
+#include <TopoDS.hxx>
 #include <gp_Ax1.hxx>
 #include <gp_Ax3.hxx>
 #include <gp_Pln.hxx>
@@ -149,4 +154,59 @@ TEST(LatheFollowsSketch, AfterAProjectWasOpenedAgain) {
         EXPECT_NEAR(l.mass().Mass(), before.Mass(), 1e-6 * before.Mass());
         EXPECT_NEAR(l.mass().CentreOfMass().X(), 100, 1e-5);
     }
+}
+
+// An end of a lathe part lies on the sketch line that touches the axis, and Push/Pull knew
+// it by that line. With the profile moved off the axis the line is somewhere else: the face
+// was not found, and the outline of the old one was pushed into the new body. The next
+// change of any value then gave another part.
+TEST(LatheFollowsSketch, PushPullFindsTheEndOfALatheMovedOffItsAxis) {
+    auto make = [](Lathe& l, double shift, int face, double distance) {
+        auto sk = std::make_shared<Sketch>();
+        sk->setPlane(gp_Pln(gp_Ax3(gp_Pnt(60, 30, 0), gp_Dir(0, -1, 0), gp_Dir(1, 0, 0))));
+        sk->addRectangle({float(shift), 0}, {float(6 + shift), 5});
+        l.sketch = l.doc->addSketch(sk);
+        auto op = std::make_unique<RevolveOp>();
+        op->setProfile(RevolveOp::profileFromSketch(*sk));
+        op->setSketchSource(l.sketch);
+        op->setAxis(gp_Ax1(gp_Pnt(60, 30, 0), gp_Dir(0, 0, 1)));
+        op->setAngle(90);
+        if (!l.hist->pushOperation(std::move(op), *l.doc)) return false;
+        l.body = l.doc->getAllBodyIds().front();
+        TopTools_IndexedMapOfShape faces;
+        TopExp::MapShapes(l.doc->getBody(l.body), TopAbs_FACE, faces);
+        if (face > faces.Extent()) return false;
+        PushPullOp::Target t;
+        t.sourceBodyId = l.body;
+        t.profile = TopoDS::Face(faces(face));
+        auto push = std::make_unique<PushPullOp>();
+        push->setTargets({t});
+        push->setDistance(distance);
+        return l.hist->pushOperation(std::move(push), *l.doc);
+    };
+    int tried = 0;
+    for (int face = 1; face <= 5; ++face)
+        for (double distance : {-2.0, 2.0}) {
+            SCOPED_TRACE("face " + std::to_string(face) + " by " + std::to_string(distance));
+            Lathe l;
+            if (!make(l, 0, face, distance)) continue;
+            ++tried;
+            const auto live = l.doc->getSketch(l.sketch);
+            const auto before = std::make_shared<Sketch>(*live);
+            for (const auto& p : before->getPoints())
+                live->movePoint(p.id, {p.pos.x + 1.5f, p.pos.y});
+            auto edit = std::make_unique<SketchEditOp>(live, before, std::make_shared<Sketch>(*live));
+            edit->setSketchId(l.sketch);
+            ASSERT_TRUE(l.hist->pushOperation(std::move(edit), *l.doc));
+            const int first = rederiveSketchDrivenOps(*l.hist, *l.doc, l.sketch);
+            ASSERT_GE(first, 0);
+            pinSketchesForReplay(*l.hist, *l.doc, {l.sketch}, first);
+            ASSERT_TRUE(l.hist->editStep(first, *l.doc, true));
+            l.doc->clearCascadeSketchOverrides();
+            const double once = l.mass().Mass();
+            ASSERT_TRUE(l.hist->editStep(0, *l.doc, true));
+            EXPECT_NEAR(l.mass().Mass(), once, 1e-6) << "Apply Changes without a change";
+            EXPECT_TRUE(BRepCheck_Analyzer(l.doc->getBody(l.body)).IsValid());
+        }
+    EXPECT_GE(tried, 6);
 }

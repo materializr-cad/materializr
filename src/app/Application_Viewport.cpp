@@ -4264,6 +4264,9 @@ void Application::renderViewport() {
             // the fillet / chamfer arrow handles via m_edgeCtl.dragging(),
             // which the edge-op click hit-test sets on the down-frame
             // when the cursor is near the visible arrow line.
+            // The release is read from the gizmo. When what was dragged is gone (undone,
+            // deleted), so is the gizmo, and the drag would hold the camera for good.
+            if (m_gizmoDragging && !m_gizmo->isVisible()) cancelGizmoDrag();
             bool gizmoOwnsDrag = m_gizmoDragging ||
                                  anyIopDraggingHandle() ||
                                  m_edgeCtl.dragging() ||

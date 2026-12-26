@@ -1272,7 +1272,39 @@ bool Application::anyInteractivePreviewActive() const {
            m_patternActive || m_threadActive;
 }
 
+void Application::cancelGizmoDrag() {
+    if (!m_gizmoDragging) return;
+    // The live preview is GPU-only (model matrices on the mesh slots - the document
+    // never moved), so reverting the bodies is just resetting the matrices: no doc
+    // write, no remesh. Sketch planes / construction planes / axes WERE live-written
+    // during the drag, so restore those from their captured before-poses.
+    gizmoPreviewReset();
+    try {
+        for (auto& [sid, plnBefore] : m_sketchGizmoDragSketches) {
+            auto sk = m_document->getSketch(sid);
+            if (sk) sk->setPlane(plnBefore);
+        }
+        for (auto& [pid, plnBefore] : m_planeGizmoDrag)
+            m_document->setPlane(pid, plnBefore);
+        for (auto& a : m_axisGizmoDrag)
+            m_document->setAxis(a.id, a.origin, a.direction);
+    } catch (...) {}
+    m_gizmo->cancelDrag();
+    m_gizmoDragging = false;
+    m_gizmoAngleExact = false;
+    m_gizmoDragOriginalShape.Nullify();
+    m_gizmoDragBodyId = -1;
+    m_gizmoTotalDelta = glm::vec3(0.0f);
+    m_gizmoDragOriginals.clear();
+    m_sketchGizmoDragSketches.clear();
+    m_planeGizmoDrag.clear();
+    m_axisGizmoDrag.clear();
+}
+
 void Application::cancelAllInteractivePreviews() {
+    // A drag that is still held: a sketch or plane is already at the new place, and
+    // nothing ends the drag once another tab or tool has taken the gizmo away.
+    cancelGizmoDrag();
     cancelActiveIops();
     // Legacy history-replay previews write the document every frame; a
     // controller preview running beside one corrupts both restore paths.

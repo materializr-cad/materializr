@@ -103,6 +103,10 @@ std::vector<TopoDS_Wire> featureFarLoops(const TopoDS_Shape& body,
         for (TopTools_DataMapIteratorOfDataMapOfShapeInteger it(cnt); it.More(); it.Next()) {
             if (it.Value() != 1) continue;
             if (nearEdges.Contains(it.Key())) continue;
+            // A line that lies in the wall and borders nothing (a hole that only touched
+            // it). ConnectEdgesToWires reads past the end of its list for such an edge.
+            const TopAbs_Orientation side = it.Key().Orientation();
+            if (side == TopAbs_INTERNAL || side == TopAbs_EXTERNAL) continue;
             farEdges->Append(it.Key());
         }
         if (farEdges->IsEmpty()) return loops;

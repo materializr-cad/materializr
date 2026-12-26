@@ -263,3 +263,29 @@ TEST(MoveFacePreview, ResultCarriesAKeyMatchingTheOpsOwnPreviewKey) {
     equivalent.setLoopMotion(true, std::vector<bool>(9, false), std::vector<bool>(9, false));
     EXPECT_EQ(result.key, equivalent.previewKey(body));
 }
+
+// A block that only touches a round bar takes nothing off when it is cut out of it, but it
+// leaves a line in the wall that borders nothing. Move Face gave that line to the kernel as
+// a part of the far edge, which read past the end of a list: refused one time, moved the
+// next, depending on where things lay in memory. So: many bars.
+TEST(MoveFace, ALineInTheWallThatBordersNothingIsNoEdgeOfTheFeature) {
+    for (int round = 0; round < 60; ++round) {
+        const TopoDS_Shape bar = BRepAlgoAPI_Cut(
+            BRepPrimAPI_MakeCylinder(7, 25).Shape(),
+            BRepPrimAPI_MakeBox(gp_Pnt(-3, 7, 5), gp_Pnt(3, 17, 15)).Shape()).Shape();
+        int loose = 0;
+        for (TopExp_Explorer e(bar, TopAbs_EDGE); e.More(); e.Next())
+            loose += e.Current().Orientation() == TopAbs_INTERNAL;
+        ASSERT_GT(loose, 0) << "the kernel leaves no such line any more: find another body";
+
+        Document doc;
+        const int body = doc.addBody(bar, "Bar");
+        MoveFaceOp op;
+        op.setBody(body);
+        op.setFace(topFace(bar));
+        op.setKind(MoveFaceOp::Kind::Translate);
+        op.setMoveVector(gp_Vec(2, 1, 0));
+        ASSERT_TRUE(op.execute(doc)) << "bar " << round + 1;
+        EXPECT_NEAR(volume(doc.getBody(body)), volume(bar), 0.02 * volume(bar));
+    }
+}

@@ -1652,6 +1652,7 @@ private:
     // exactly once on release; Esc just resets the matrices.
     void gizmoPreviewApply(const glm::mat4& m);
     void gizmoPreviewReset() { gizmoPreviewApply(glm::mat4(1.0f)); }
+    void cancelGizmoDrag();   // everything back to where the drag began; no-op without one
 
     // Standalone-sketch gizmo drag - set when the gizmo is shown on a Sketch
     // selection (no body in the selection, not in sketch-edit, perspective
