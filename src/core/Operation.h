@@ -162,6 +162,11 @@ public:
         // step finds its faces and edges in them, ready to be switched on again
         // (#291). It has not made or changed a body, so it must record none.
         bool stepIsOff = false;
+        // Every body as it was just before this step. The document holds the
+        // bodies of now, which a later step can have changed.
+        std::vector<std::pair<int, TopoDS_Shape>> bodiesBefore;
+        // The step's line in the History panel when it was saved.
+        std::string description;
     };
 
     // Restore an op (already populated via deserializeParams) to its

@@ -10,6 +10,8 @@
 #include <gp_Dir.hxx>
 #include <imgui.h>
 #include "../i18n.h"
+#include <utility>
+#include <vector>
 
 MirrorOp::MirrorOp() = default;
 
@@ -178,17 +180,17 @@ bool MirrorOp::deserializeParams(const std::string& blob) {
                                gp_Dir(v[3], v[4], v[5]),
                                gp_Dir(v[6], v[7], v[8]));
     } catch (...) {}
-    // Files up to 1.8.1-beta.2 do not name the plane. A plane of its own is told
-    // by its values; which of the three through the origin it was, only the
-    // bodies can tell (findPlaneOfOldFile).
-    m_planeUnknown = false;
-    if (plane >= 0 && plane <= static_cast<int>(MirrorPlane::Custom)) {
-        m_plane = static_cast<MirrorPlane>(plane);
-    } else {
+    // Files up to 1.8.1-beta.2 do not name the plane. What they hold is the last
+    // plane of its own the step had, even when it was changed to one of the three
+    // through the origin afterwards (findPlaneOfOldFile).
+    m_planeIsAGuess = false;
+    m_planeUnknown = plane < 0 || plane > static_cast<int>(MirrorPlane::Custom);
+    if (m_planeUnknown) {
         const bool own = v[0] != 0 || v[1] != 0 || v[2] != 0 ||
                          v[3] != 0 || v[4] != 0 || v[5] != 1;
         m_plane = own ? MirrorPlane::Custom : MirrorPlane::YZ;
-        m_planeUnknown = !own;
+    } else {
+        m_plane = static_cast<MirrorPlane>(plane);
     }
     return any;
 }
@@ -229,33 +231,43 @@ bool isTwin(const TopoDS_Shape& source, const Place& twin, const gp_Ax2& mirror)
 
 } // namespace
 
-// An old file: try the three planes through the origin on the saved bodies and
-// take the one that gives the saved result. The source body can have changed
-// since (a later step); then none fits and the plane stays YZ, as before.
-void MirrorOp::findPlaneOfOldFile(const ReloadState& state, const Document& doc) {
+// An old file: take the plane that turns the source body, as it was at this
+// step, into the saved result. The line the step had in the History panel goes
+// first where several planes fit, and decides alone for a step that is off and
+// has no result. A line that says YZ tells nothing: an old version that had
+// reopened the project wrote that for every mirror.
+void MirrorOp::findPlaneOfOldFile(const ReloadState& state) {
     if (!m_planeUnknown) return;
     m_planeUnknown = false;
+
+    std::vector<MirrorPlane> order;
+    const std::pair<const char*, MirrorPlane> names[] = {
+        {"Mirror across XY", MirrorPlane::XY}, {"Mirror across XZ", MirrorPlane::XZ},
+        {"Mirror across Custom", MirrorPlane::Custom}};
+    for (const auto& [line, plane] : names)
+        if (state.description.rfind(line, 0) == 0) order.push_back(plane);
+    const bool named = !order.empty();
+    order.insert(order.end(), {m_plane, MirrorPlane::YZ, MirrorPlane::XY, MirrorPlane::XZ});
+
     TopoDS_Shape source, result;
-    for (const auto& [id, shp] : state.modifiedBefore) if (id == m_bodyId) source = shp;
-    for (const auto& [id, shp] : state.modifiedAfter)  if (id == m_bodyId) result = shp;
-    if (source.IsNull() || result.IsNull()) {
-        try { source = doc.getBody(m_bodyId); } catch (...) { return; }
-        result.Nullify();
-        if (!state.createdAfter.empty()) result = state.createdAfter.front().second;
+    for (const auto& [id, shp] : state.bodiesBefore)  if (id == m_bodyId) source = shp;
+    for (const auto& [id, shp] : state.modifiedAfter) if (id == m_bodyId) result = shp;
+    if (result.IsNull() && !state.createdAfter.empty())
+        result = state.createdAfter.front().second;
+    if (!source.IsNull() && !result.IsNull()) {
+        const Place twin = placeOf(result);
+        for (MirrorPlane p : order) {
+            m_plane = p;
+            if (twin.ok && isTwin(source, twin, getMirrorAxis())) return;
+        }
     }
-    if (source.IsNull() || result.IsNull()) return;
-    const Place twin = placeOf(result);
-    if (!twin.ok) return;
-    for (MirrorPlane p : {MirrorPlane::YZ, MirrorPlane::XY, MirrorPlane::XZ}) {
-        m_plane = p;
-        if (isTwin(source, twin, getMirrorAxis())) return;
-    }
-    m_plane = MirrorPlane::YZ;
+    m_plane = order.front();
+    m_planeIsAGuess = !named || !result.IsNull();
 }
 
 bool MirrorOp::rehydrateFromReload(const ReloadState& state, Document& doc) {
     if (m_bodyId < 0) return false;
-    findPlaneOfOldFile(state, doc);
+    findPlaneOfOldFile(state);
     m_record.clear();
     if (state.stepIsOff) return true;
     // What the saved step DID decides the record, not Keep Original: that flag

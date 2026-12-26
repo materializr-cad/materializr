@@ -24,6 +24,8 @@ public:
     MirrorPlane getPlane() const { return m_plane; }
     bool getKeepOriginal() const { return m_keepOriginal; }
     int getMirroredBodyId() const { return m_mirroredBodyId; }
+    // Read from an older file that neither names the plane nor lets it be found.
+    bool planeIsAGuess() const { return m_planeIsAGuess; }
 
     // Operation interface
     bool execute(Document& doc) override;
@@ -44,11 +46,12 @@ public:
 
 private:
     gp_Ax2 getMirrorAxis() const;
-    void findPlaneOfOldFile(const ReloadState& state, const Document& doc);
+    void findPlaneOfOldFile(const ReloadState& state);
 
     int m_bodyId = -1;
     MirrorPlane m_plane = MirrorPlane::YZ;
     bool m_planeUnknown = false;   // read from a file that does not name the plane
+    bool m_planeIsAGuess = false;
     gp_Ax2 m_customPlane;
     bool m_keepOriginal = true;
     // For undo: what the LAST run did, so undo()/captureDiff() never read
