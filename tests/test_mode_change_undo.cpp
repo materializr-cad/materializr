@@ -1536,6 +1536,26 @@ TEST(EditStepDragCancel, TheSameSketchObjectsComeBack) {
     EXPECT_EQ(s.doc.getSketch(swapped), swappedObj);
 }
 
+// Another part of the app adds a step during the drag, and then a step refuses a
+// frame. The copies do not fit the new list, but the model must not stay half built.
+TEST(EditStepDragCancel, ARefusedFrameAfterAnAddedStepKeepsTheModelWhole) {
+    Scene s;
+    ASSERT_TRUE(filletOn(s, s.a));
+    ASSERT_TRUE(s.extrude(ExtrudeMode::Subtract));
+    auto* refuser = pushLater(s);
+    Drag drag(s);
+    ASSERT_TRUE(drag.begin(0, s.a));
+    ASSERT_TRUE(s.mirror(true));
+    const double a = volumeOf(s.doc, s.a);
+    const size_t bodies = s.bodies();
+    const int current = s.hist.currentStep();
+    refuser->fail = true;
+    drag.to(3);
+    EXPECT_NEAR(volumeOf(s.doc, s.a), a, 1e-6);
+    EXPECT_EQ(s.bodies(), bodies);
+    EXPECT_EQ(s.hist.currentStep(), current);
+}
+
 // A thread re-cut that a frame started must not land after the model went back.
 TEST(EditStepDragCancel, StopsAThreadRecutThatTheDragStarted) {
     Scene s;

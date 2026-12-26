@@ -23,6 +23,8 @@ struct BodyState {
     TopoDS_Shape shape;
     bool visible = true;
     bool mesh = false; // an imported tessellated body (Document::isBodyMesh)
+    glm::vec3 color{0.0f};   // the renderer bakes these two into the mesh, and
+    std::string material;    // Cancel of a drag can put old ones back
 };
 using BodySnapshot = std::map<int, BodyState>;
 
@@ -31,7 +33,8 @@ inline BodySnapshot snapshotBodies(const Document& doc)
     BodySnapshot s;
     for (int id : doc.getAllBodyIds()) {
         try {
-            s[id] = {doc.getBody(id), doc.isBodyVisible(id), doc.isBodyMesh(id)};
+            s[id] = {doc.getBody(id), doc.isBodyVisible(id), doc.isBodyMesh(id),
+                     doc.getBodyColor(id), doc.getBodyMaterial(id)};
         } catch (...) {}
     }
     return s;
@@ -40,9 +43,9 @@ inline BodySnapshot snapshotBodies(const Document& doc)
 // Bodies whose shape is no longer IsEqual to the snapshot (a move counts:
 // IsEqual is TShape plus Location plus Orientation), whose visibility
 // flipped, whose imported-mesh flag flipped (it selects a different edge
-// rendering path), that appeared, or that vanished. Ascending id order.
-// NOT covered: metadata with no effect on the mesh, such as colour or name -
-// whoever changes those invalidates them their own way.
+// rendering path), whose colour or material changed, that appeared, or that
+// vanished. Ascending id order. NOT covered: the name and other metadata that
+// is not drawn.
 inline std::vector<int> changedBodies(const BodySnapshot& before, const Document& now)
 {
     std::vector<int> out;
@@ -50,7 +53,8 @@ inline std::vector<int> changedBodies(const BodySnapshot& before, const Document
     for (const auto& [id, st] : after) {
         auto it = before.find(id);
         if (it == before.end() || it->second.visible != st.visible ||
-            it->second.mesh != st.mesh || !it->second.shape.IsEqual(st.shape))
+            it->second.mesh != st.mesh || it->second.color != st.color ||
+            it->second.material != st.material || !it->second.shape.IsEqual(st.shape))
             out.push_back(id);
     }
     for (const auto& [id, st] : before)

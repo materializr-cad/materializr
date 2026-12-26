@@ -10,6 +10,10 @@ void HistoryEditPreview::begin(Document& doc, History& hist) {
 }
 
 bool HistoryEditPreview::replay(int stepIndex, Document& doc, History& hist) {
+    // A step came or went during the drag: the copies do not fit any more, so
+    // let editStep undo a refused frame itself.
+    if (!hist.sameSteps(m_steps))
+        return hist.editStep(stepIndex, doc, /*transactional=*/true);
     if (hist.editStep(stepIndex, doc)) return true;
     restore(doc, hist);
     return false;

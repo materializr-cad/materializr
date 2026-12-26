@@ -509,9 +509,8 @@ public:
 
     State saveState() const;
     // Puts everything back as saveState() took it. Does not touch the id
-    // counters, the cascade overrides, m_replaying or the event bus, and is
-    // safe to call many times with the same State. Events go out only after
-    // every member is in place.
+    // counters, the cascade overrides or m_replaying, and is safe to call many
+    // times with the same State. Events go out after every member is in place.
     void restoreState(const State& s);
 
     // Body count

@@ -196,9 +196,8 @@ public:
     // clone() makes a detached copy; copyFrom() writes another step's state
     // back INTO this object, so the history list keeps its addresses - the
     // suppressed-step lists and the thread re-cut hold raw pointers into it.
-    // Every concrete step gets both from OperationOf<Self> below; a class
-    // derived from a concrete step must override the pair itself or bring its
-    // own template base, so it cannot be cut short silently.
+    // Every concrete step gets both from OperationOf<Self> below. A class
+    // derived from a concrete step must override the pair itself.
     virtual std::unique_ptr<Operation> clone() const = 0;
     virtual void copyFrom(const Operation& other) = 0;
 
@@ -309,7 +308,7 @@ public:
 
     // What History calls: the op's own state above, and the parameters of its last
     // good run. Those describe the same run, so they must come back together. A
-    // restore must keep the snapshot: a drag restores it after every refused frame.
+    // restore must keep the snapshot, so that it can run again.
     void snapshotForEdit() {
         snapshotEditState();
         m_goodParamsSnap = m_lastGoodParams;

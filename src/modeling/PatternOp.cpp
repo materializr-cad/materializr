@@ -165,8 +165,8 @@ void PatternOp::snapshotEditState() {
 
 void PatternOp::restoreEditState() {
     if (!m_editSnap.valid) return;
-    // Copy, not move: a drag restores the snapshot after every refused frame,
-    // so it has to stay valid for the next one (as PushPullOp does).
+    // Copy, not move: the snapshot must stay valid for another restore (as in
+    // PushPullOp).
     m_createdBodyIds = m_editSnap.createdBodyIds;
     m_copyIds        = m_editSnap.copyIds;
 }

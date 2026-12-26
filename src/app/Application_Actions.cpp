@@ -738,6 +738,7 @@ void Application::handleToolAction(int action) {
         }
 
         case ToolAction::MergeFaces: {
+            if (anyInteractivePreviewActive()) break;   // would push a step under it
             auto trackBodies = trackBodyChanges(); // re-tessellate only what changes
             // The repair half of #81, for geometry that was ALREADY split when
             // it arrived (imported STEP) or was edited before the ops started
@@ -1065,7 +1066,10 @@ void Application::handleShortcuts() {
             }
         }
     }
-    if (keyPressed(KeyAction::ImportStep)) {
+    // Import, Duplicate and Delete below stay off while a live operation is open,
+    // as their menu entries do.
+    const bool historyLocked = anyInteractivePreviewActive();
+    if (!historyLocked && keyPressed(KeyAction::ImportStep)) {
         importStepFile();
     }
     if (keyPressed(KeyAction::ExportStep)) {
@@ -1122,7 +1126,7 @@ void Application::handleShortcuts() {
     // After the duplicate lands the SELECTION is replaced with the new
     // entity so the user immediately operates on the fresh copy. Skipped
     // when a text field has focus so it doesn't fire while typing.
-    if (keyPressed(KeyAction::Duplicate) &&
+    if (!historyLocked && keyPressed(KeyAction::Duplicate) &&
         !ImGui::IsAnyItemActive() && m_selection) {
         const auto& sel = m_selection->getSelection();
         if (!sel.empty()) {
@@ -1396,7 +1400,7 @@ void Application::handleShortcuts() {
     // host body (which stays selected to keep its face highlighted, per the
     // Ctrl+Z fix) doesn't get nuked under the user's nose. Outside sketch mode
     // Delete still removes selected bodies / sketches through history.
-    if (keyPressed(KeyAction::Delete)) {
+    if (!historyLocked && keyPressed(KeyAction::Delete)) {
         if (m_inSketchMode && m_activeSketch && m_sketchTool) {
             // Delete the sketch-element selection only - the host body (which
             // stays selected to keep its face highlighted) must not get nuked.

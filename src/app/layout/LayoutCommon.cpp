@@ -553,7 +553,9 @@ void Application::renderFileMenuItems(bool withSettings, bool withExit) {
     auto& formats = PluginRegistry::instance().ioFormats();
     bool hasImporters = false;
     for (auto& fmt : formats) { if (fmt.canImport) { hasImporters = true; break; } }
-    if (hasImporters && ImGui::BeginMenu(materializr::tr("Import"))) {
+    // Not under a live operation: its Cancel would take the import out again.
+    if (hasImporters && ImGui::BeginMenu(materializr::tr("Import"),
+                                         !anyInteractivePreviewActive())) {
         for (size_t i = 0; i < formats.size(); ++i) {
             auto& fmt = formats[i];
             if (!fmt.canImport || !fmt.importFn) continue;

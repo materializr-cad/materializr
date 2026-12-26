@@ -827,13 +827,13 @@ void Document::restoreState(const State& s) {
             if (sb.id == b.id) { saved = true; break; }
         if (!saved) goneBodies.push_back(b.id);
     }
-    auto planeDiff = [&](const std::vector<int>& now, const std::vector<int>& was,
+    auto idDiff = [&](const std::vector<int>& now, const std::vector<int>& was,
                          std::vector<int>& outGone, std::vector<int>& outNew,
-                         std::vector<int>& outChanged) {
+                         std::vector<int>& outKept) {
         for (int id : now) {
             bool inSave = std::find(was.begin(), was.end(), id) != was.end();
             if (!inSave) outGone.push_back(id);
-            else outChanged.push_back(id);
+            else outKept.push_back(id);
         }
         for (int id : was)
             if (std::find(now.begin(), now.end(), id) == now.end()) outNew.push_back(id);
@@ -843,10 +843,10 @@ void Document::restoreState(const State& s) {
     for (const auto& p : s.planes) savePlaneIds.push_back(p.id);
     for (const auto& a : m_axes) curAxisIds.push_back(a.id);
     for (const auto& a : s.axes) saveAxisIds.push_back(a.id);
-    std::vector<int> planesGone, planesNew, planesChanged;
-    std::vector<int> axesGone, axesNew, axesChanged;
-    planeDiff(curPlaneIds, savePlaneIds, planesGone, planesNew, planesChanged);
-    planeDiff(curAxisIds, saveAxisIds, axesGone, axesNew, axesChanged);
+    std::vector<int> planesGone, planesNew, planesKept;
+    std::vector<int> axesGone, axesNew, axesKept;
+    idDiff(curPlaneIds, savePlaneIds, planesGone, planesNew, planesKept);
+    idDiff(curAxisIds, saveAxisIds, axesGone, axesNew, axesKept);
 
     // Put everything back. The sketches come back as the SAME objects, with
     // the saved contents assigned into them: the open session and the steps
@@ -881,13 +881,13 @@ void Document::restoreState(const State& s) {
             m_eventBus->publish(materializr::PlaneRemovedEvent{id});
         for (int id : planesNew)
             m_eventBus->publish(materializr::PlaneAddedEvent{id});
-        for (int id : planesChanged)
+        for (int id : planesKept)
             m_eventBus->publish(materializr::PlaneChangedEvent{id});
         for (int id : axesGone)
             m_eventBus->publish(materializr::AxisRemovedEvent{id});
         for (int id : axesNew)
             m_eventBus->publish(materializr::AxisAddedEvent{id});
-        for (int id : axesChanged)
+        for (int id : axesKept)
             m_eventBus->publish(materializr::AxisChangedEvent{id});
         m_eventBus->publish(materializr::DocumentModifiedEvent{true});
     }

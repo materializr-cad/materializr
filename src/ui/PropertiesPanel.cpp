@@ -590,6 +590,8 @@ void PropertiesPanel::renderContent() {
         ImGui::TextColored(materializr::accentText(), "%s", selText);
         ImGui::Separator();
 
+        // These editors change the model too (constraints push a step).
+        ImGui::BeginDisabled(m_historyLocked);
         // Parametric-link hint for a selected sketch (what it drives, and whether
         // moving it independently has detached it from that body).
         if (sketchLike && parentSketchId >= 0 && m_linkInfo) {
@@ -633,6 +635,7 @@ void PropertiesPanel::renderContent() {
         } else {
             renderSubShapeProperties(*m_selection);
         }
+        ImGui::EndDisabled();
     }
     // Case 4: Nothing selected
     else {
@@ -646,10 +649,12 @@ void PropertiesPanel::renderContent() {
     // PluginRegistry::propertyContributions() until now; the loop was simply
     // missing, so registerPropertySection() had no reader at all.
     if (m_pluginContext && m_pluginContext->isBound()) {
+        ImGui::BeginDisabled(m_historyLocked);
         for (const auto& contrib : materializr::PluginRegistry::instance().propertyContributions()) {
             if (contrib.context != materializr::SelectionContext::Always) continue;
             if (contrib.render) contrib.render(*m_pluginContext);
         }
+        ImGui::EndDisabled();
     }
 }
 

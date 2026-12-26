@@ -3647,16 +3647,15 @@ void Application::run() {
             m_itemsPanel->setActiveSketchContext(m_inSketchMode, m_activeSketchId);
             m_itemsPanel->setMultiSelectArmed(m_multiSelectToggle);
         }
-        // Same reasoning for the History and Properties panels: while an
-        // interactive op owns the top of history every mutation route in
-        // them (value fields, Apply, enable/disable, delete) stays locked.
-        // Set HERE, before the layout switch below, so classic, modern and
-        // im-touch all draw with this frame's state - the old classic-only
-        // call site missed the other two layouts.
+        // Same reasoning while an interactive op is open: every route in the
+        // panels and the toolbar that changes steps or items stays locked.
+        // Set before the layout switch below, so all layouts use it.
         {
             const bool histLocked = anyInteractivePreviewActive();
             m_historyPanel->setHistoryLocked(histLocked);
             m_propertiesPanel->setHistoryLocked(histLocked);
+            if (m_itemsPanel) m_itemsPanel->setHistoryLocked(histLocked);
+            if (m_toolbar) m_toolbar->setHistoryLocked(histLocked);
         }
         // Per-layout chrome (src/app/layout/<name>/). A new layout gets a case
         // here; everything below this dispatch is layout-agnostic or gated on

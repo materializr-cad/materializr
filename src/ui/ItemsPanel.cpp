@@ -264,6 +264,7 @@ bool ItemsPanel::renderContent() {
                     m_renameBuffer[sizeof(m_renameBuffer) - 1] = '\0';
                 }
                 if (ImGui::BeginPopupContextItem("FolderContextMenu")) {
+                    ImGui::BeginDisabled(m_historyLocked);
                     if (ImGui::MenuItem(materializr::tr("Rename"))) {
                         m_renamingId = renameKey;
                         std::strncpy(m_renameBuffer, fname.c_str(), sizeof(m_renameBuffer) - 1);
@@ -271,10 +272,12 @@ bool ItemsPanel::renderContent() {
                     }
                     if (ImGui::MenuItem(materializr::tr("Delete folder (keeps bodies)"))) {
                         m_document->removeFolder(folderId);
+                        ImGui::EndDisabled();
                         ImGui::EndPopup();
                         ImGui::PopID();
                         continue;
                     }
+                    ImGui::EndDisabled();
                     ImGui::EndPopup();
                 }
             }
@@ -475,6 +478,7 @@ bool ItemsPanel::renderContent() {
                 }
 
                 if (ImGui::BeginPopupContextItem("SketchContextMenu")) {
+                    ImGui::BeginDisabled(m_historyLocked);
                     // The sketch currently being drawn: Edit Sketch would
                     // re-enter it mid-edit (clobbering the live solver/undo
                     // floor) and Delete would remove it from under the tool
@@ -571,6 +575,7 @@ bool ItemsPanel::renderContent() {
                         m_renamingId = -1;
                         deleted = true;
                     }
+                    ImGui::EndDisabled();
                     ImGui::EndPopup();
                 }
             }
@@ -649,6 +654,7 @@ bool ItemsPanel::renderContent() {
                 }
 
                 if (ImGui::BeginPopupContextItem("PlaneCtx")) {
+                    ImGui::BeginDisabled(m_historyLocked);
                     if (ImGui::MenuItem(materializr::tr("Rename"))) {
                         beginRename();
                     }
@@ -674,10 +680,12 @@ bool ItemsPanel::renderContent() {
                         deleteConstructionEntity(m_history, *m_document, false, id);
                         if (m_selection) m_selection->clear();
                         m_renamingId = -1;
+                        ImGui::EndDisabled();
                         ImGui::EndPopup();
                         ImGui::PopID();
                         break; // planeIds is stale
                     }
+                    ImGui::EndDisabled();
                     ImGui::EndPopup();
                 }
             }
@@ -751,6 +759,7 @@ bool ItemsPanel::renderContent() {
                 }
 
                 if (ImGui::BeginPopupContextItem("AxisCtx")) {
+                    ImGui::BeginDisabled(m_historyLocked);
                     if (ImGui::MenuItem(materializr::tr("Rename"))) {
                         beginRename();
                     }
@@ -762,10 +771,12 @@ bool ItemsPanel::renderContent() {
                         deleteConstructionEntity(m_history, *m_document, true, id);
                         if (m_selection) m_selection->clear();
                         m_renamingId = -1;
+                        ImGui::EndDisabled();
                         ImGui::EndPopup();
                         ImGui::PopID();
                         break;
                     }
+                    ImGui::EndDisabled();
                     ImGui::EndPopup();
                 }
             }
@@ -941,6 +952,7 @@ bool ItemsPanel::renderBodyRow(int id, int folderId) {
 
     bool deleted = false;
     if (ImGui::BeginPopupContextItem("BodyContextMenu")) {
+        ImGui::BeginDisabled(m_historyLocked);
         if (ImGui::MenuItem(materializr::tr("Rename"))) {
             m_renamingId = id;
             std::string bodyName = m_document->getBodyName(id);
@@ -1121,6 +1133,7 @@ bool ItemsPanel::renderBodyRow(int id, int folderId) {
             }
             ImGui::EndMenu();
         }
+        ImGui::EndDisabled();
         ImGui::EndPopup();
     }
 
