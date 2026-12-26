@@ -1,6 +1,7 @@
 #pragma once
 #include "../core/Operation.h"
 #include "../core/Document.h"
+#include <TopoDS_Face.hxx>
 #include <TopoDS_Shape.hxx>
 #include <gp_Ax2.hxx>
 #include <string>
@@ -54,4 +55,10 @@ private:
     double   m_newTopR     = 0.0;
     bool     m_isHole      = true;
     TopoDS_Shape m_previousShape; // for undo
+
+    // The cylinder being resized, and the body it is a face of. An earlier step can
+    // build the body again, longer or somewhere else; the numbers above then go with it.
+    void followCylinder(const TopoDS_Shape& body);
+    TopoDS_Face  m_face;
+    TopoDS_Shape m_faceOf;
 };
