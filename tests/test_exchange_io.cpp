@@ -9,6 +9,7 @@
 #include "../src/io/BrepIO.h"
 #include "../src/io/DxfExport.h"
 #include "../src/io/DxfImport.h"
+#include "../src/io/GltfExport.h"
 #include "../src/io/IgesIO.h"
 #include "../src/io/ObjExport.h"
 #include "../src/io/ThreeMfExport.h"
@@ -24,6 +25,8 @@
 #include <BRep_Builder.hxx>
 #include <Bnd_Box.hxx>
 #include <GProp_GProps.hxx>
+#include <TopExp_Explorer.hxx>
+#include <TopoDS_Compound.hxx>
 #include <gp_Ax2.hxx>
 
 #include <cstdint>
@@ -421,4 +424,75 @@ TEST(ThreeMfExport, FailsCleanlyWithNoBodies) {
     Document doc;
     const std::string path = tmpPath("empty.3mf");
     EXPECT_FALSE(ThreeMfExport::exportFile(path, doc).success);
+}
+
+// Each body came back as a handful of loose faces without a volume.
+TEST(IgesIO, OurOwnSolidsComeBackAsSolids) {
+    Document out;
+    out.addBody(BRepPrimAPI_MakeBox(gp_Pnt(0, 0, 0), 10, 20, 30).Shape(), "box");
+    out.addBody(BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(50, 5, 5), gp_Dir(0, 1, 0)), 4, 12).Shape(), "pin");
+    const std::string path = tmpPath("mzr_iges_solids.igs");
+    ASSERT_TRUE(IgesIO::exportFile(path, out).success);
+    Document in;
+    ASSERT_TRUE(IgesIO::import(path, in).success);
+    std::remove(path.c_str());
+    ASSERT_EQ(in.getAllBodyIds().size(), 2u);
+    double sum = 0;
+    for (int id : in.getAllBodyIds()) {
+        EXPECT_EQ(in.getBody(id).ShapeType(), TopAbs_SOLID);
+        GProp_GProps g;
+        BRepGProp::VolumeProperties(in.getBody(id), g);
+        EXPECT_GT(g.Mass(), 0) << "inside out";
+        sum += g.Mass();
+    }
+    EXPECT_NEAR(sum, 6000 + std::acos(-1.0) * 16 * 12, 0.5);
+}
+
+TEST(IgesIO, AnOpenSurfaceStaysASurface) {
+    Document out;
+    TopoDS_Compound two;
+    BRep_Builder b;
+    b.MakeCompound(two);
+    TopExp_Explorer ex(BRepPrimAPI_MakeBox(10, 20, 30).Shape(), TopAbs_FACE);
+    b.Add(two, ex.Current());
+    out.addBody(two, "face");
+    const std::string path = tmpPath("mzr_iges_open.igs");
+    ASSERT_TRUE(IgesIO::exportFile(path, out).success);
+    Document in;
+    ASSERT_TRUE(IgesIO::import(path, in).success);
+    std::remove(path.c_str());
+    ASSERT_EQ(in.getAllBodyIds().size(), 1u);
+    EXPECT_NE(in.getBody(in.getAllBodyIds()[0]).ShapeType(), TopAbs_SOLID);
+}
+
+TEST(BrepIO, SkipsHiddenBodies) {
+    Document out;
+    const int shown = out.addBody(BRepPrimAPI_MakeBox(1, 2, 3).Shape(), "shown");
+    const int hidden = out.addBody(BRepPrimAPI_MakeBox(5, 5, 5).Shape(), "hidden");
+    out.setBodyVisible(hidden, false);
+    const std::string path = tmpPath("mzr_brep_hidden.brep");
+    ASSERT_TRUE(BrepIO::exportFile(path, out).success);
+    Document in;
+    ASSERT_TRUE(BrepIO::import(path, in).success);
+    ASSERT_EQ(in.getAllBodyIds().size(), 1u);
+    GProp_GProps g;
+    BRepGProp::VolumeProperties(in.getBody(in.getAllBodyIds()[0]), g);
+    EXPECT_NEAR(g.Mass(), 6, 1e-6);
+    out.setBodyVisible(shown, false);
+    EXPECT_FALSE(BrepIO::exportFile(path, out).success);
+    std::remove(path.c_str());
+}
+
+TEST(GltfExport, WritesTheColourOfTheBody) {
+    Document out;
+    out.setBodyColor(out.addBody(BRepPrimAPI_MakeBox(1, 2, 3).Shape(), "red"), {1.0f, 0.0f, 0.0f});
+    const std::string path = tmpPath("mzr_colour.gltf");
+    ASSERT_TRUE(GltfExport::exportFile(path, out).success);
+    std::ifstream f(path, std::ios::binary);
+    std::stringstream text;
+    text << f.rdbuf();
+    f.close();
+    std::remove(path.c_str());
+    EXPECT_NE(text.str().find("\"baseColorFactor\":[1,0,0,1"), std::string::npos)
+        << text.str().substr(text.str().find("baseColor"), 60);
 }

@@ -1,6 +1,5 @@
 #include "GltfExport.h"
 #include "../core/Document.h"
-#include "../viewport/ShapeRenderer.h"
 
 #include <BRepMesh_IncrementalMesh.hxx>
 #include "core/MeshParams.h"
@@ -151,7 +150,6 @@ GltfExportResult GltfExport::exportFile(const std::string& filePath, const Docum
 
     // Tessellate all visible bodies
     std::vector<MeshBufferData> meshes;
-    int colorIndex = 0;
     for (int id : allIds) {
         if (!doc.isBodyVisible(id)) continue;
         const TopoDS_Shape& shape = doc.getBody(id);
@@ -159,7 +157,7 @@ GltfExportResult GltfExport::exportFile(const std::string& filePath, const Docum
 
         MeshBufferData md;
         md.name = doc.getBodyName(id);
-        md.color = ShapeRenderer::bodyColor(colorIndex);
+        md.color = doc.getBodyColor(id);
         // Mesh a COPY: meshing the live body in place would leave it carrying
         // an export-quality triangulation the viewport's mesh cache
         // (ShapeRenderer::m_meshedAt) still believes is viewport quality.
@@ -168,7 +166,6 @@ GltfExportResult GltfExport::exportFile(const std::string& filePath, const Docum
         if (!md.positions.empty()) {
             meshes.push_back(std::move(md));
         }
-        ++colorIndex;
     }
 
     if (meshes.empty()) {

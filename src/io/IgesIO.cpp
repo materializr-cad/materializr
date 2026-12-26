@@ -3,7 +3,13 @@
 
 #include <IGESControl_Reader.hxx>
 #include <IGESControl_Writer.hxx>
+#include <BRepBuilderAPI_MakeSolid.hxx>
+#include <BRepBuilderAPI_Sewing.hxx>
+#include <BRepLib.hxx>
+#include <BRep_Tool.hxx>
+#include <TopExp.hxx>
 #include <TopExp_Explorer.hxx>
+#include <TopTools_IndexedMapOfShape.hxx>
 #include <TopoDS.hxx>
 #include <TopoDS_Solid.hxx>
 #include <TopoDS_Shell.hxx>
@@ -19,11 +25,50 @@
 #include <Standard_ErrorHandler.hxx>
 
 #include <cmath>
+#include <vector>
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
 #endif
 
 namespace materializr {
+
+namespace {
+
+// The faces sewn together: closed skins as solids, what stays open as it is.
+// Returns `asRead` if nothing could be joined.
+std::vector<TopoDS_Shape> joinFaces(const TopTools_IndexedMapOfShape& faces,
+                                    std::vector<TopoDS_Shape> asRead) {
+    try {
+        OCC_CATCH_SIGNALS
+        BRepBuilderAPI_Sewing sewing(1e-3);
+        for (int i = 1; i <= faces.Extent(); ++i) sewing.Add(faces(i));
+        sewing.Perform();
+        const TopoDS_Shape sewn = sewing.SewedShape();
+        if (sewn.IsNull()) return asRead;
+
+        std::vector<TopoDS_Shape> out;
+        for (TopExp_Explorer ex(sewn, TopAbs_SHELL); ex.More(); ex.Next()) {
+            const TopoDS_Shell shell = TopoDS::Shell(ex.Current());
+            if (BRep_Tool::IsClosed(shell)) {
+                BRepBuilderAPI_MakeSolid make(shell);
+                if (make.IsDone()) {
+                    TopoDS_Solid solid = make.Solid();
+                    BRepLib::OrientClosedSolid(solid);
+                    out.push_back(solid);
+                    continue;
+                }
+            }
+            out.push_back(shell);
+        }
+        for (TopExp_Explorer ex(sewn, TopAbs_FACE, TopAbs_SHELL); ex.More(); ex.Next())
+            out.push_back(ex.Current());   // stayed on its own
+        return out.empty() ? asRead : out;
+    } catch (...) {
+        return asRead;
+    }
+}
+
+} // namespace
 
 ImportResult IgesIO::import(const std::string& filePath, Document& doc) {
     ImportResult result;
@@ -82,13 +127,28 @@ ImportResult IgesIO::import(const std::string& filePath, Document& doc) {
     zUpToYUp.SetRotation(gp_Ax1(gp_Pnt(0.0, 0.0, 0.0), gp_Dir(1.0, 0.0, 0.0)),
                          -M_PI * 0.5);
 
-    // Iterate over transferred shapes
+    // Most IGES files hold loose surfaces and no solids, our own exports too:
+    // every face came in as a body of its own, without a volume (#294). Join
+    // them where their edges meet, and make a solid of each closed skin.
+    std::vector<TopoDS_Shape> roots;
+    bool anySolid = false;
+    TopTools_IndexedMapOfShape looseFaces;
     for (Standard_Integer i = 1; i <= reader.NbShapes(); ++i) {
+        roots.push_back(reader.Shape(i));
+        if (TopExp_Explorer(roots.back(), TopAbs_SOLID).More()) anySolid = true;
+        TopExp::MapShapes(roots.back(), TopAbs_FACE, looseFaces);
+    }
+    const int kMaxFacesToJoin = 20000;   // sewing is slow on more
+    if (!anySolid && looseFaces.Extent() > 1 && looseFaces.Extent() <= kMaxFacesToJoin)
+        roots = joinFaces(looseFaces, std::move(roots));
+
+    // Iterate over transferred shapes
+    for (const TopoDS_Shape& root : roots) {
         if (importCount >= kMaxEntities) {
             result.errorMessage = "IGES file produced too many bodies to import";
             return result;
         }
-        TopoDS_Shape shape = reader.Shape(i);
+        TopoDS_Shape shape = root;
         try {
             BRepBuilderAPI_Transform xf(shape, zUpToYUp, /*copy=*/true);
             if (xf.IsDone() && !xf.Shape().IsNull()) shape = xf.Shape();
