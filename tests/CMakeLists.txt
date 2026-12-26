@@ -112,6 +112,7 @@ add_library(materializr_core STATIC
     ${CMAKE_SOURCE_DIR}/src/io/DxfExport.cpp
     ${CMAKE_SOURCE_DIR}/src/io/DxfImport.cpp
     ${CMAKE_SOURCE_DIR}/src/io/ThreeMfExport.cpp
+    ${CMAKE_SOURCE_DIR}/src/io/GltfExport.cpp
     ${CMAKE_SOURCE_DIR}/src/io/StlIO.cpp
     ${CMAKE_SOURCE_DIR}/src/io/RefMeshImport.cpp
     ${CMAKE_SOURCE_DIR}/src/io/MeshDecimate.cpp
@@ -634,6 +635,11 @@ add_executable(test_mode_change_undo test_mode_change_undo.cpp
 target_link_libraries(test_mode_change_undo PRIVATE materializr_core gtest gtest_main)
 add_test(NAME test_mode_change_undo COMMAND test_mode_change_undo)
 
+# test_edit_rollback - a refused edit puts every step and the document back
+add_executable(test_edit_rollback test_edit_rollback.cpp)
+target_link_libraries(test_edit_rollback PRIVATE materializr_core gtest gtest_main)
+add_test(NAME test_edit_rollback COMMAND test_edit_rollback)
+
 # Merge Faces: whole-body vs face-scoped repair of split coplanar faces (#81)
 add_executable(test_merge_faces test_merge_faces.cpp)
 target_link_libraries(test_merge_faces PRIVATE materializr_core gtest gtest_main)
@@ -677,6 +683,12 @@ add_test(NAME test_body_name_on_edit COMMAND test_body_name_on_edit)
 add_executable(test_refused_apply test_refused_apply.cpp)
 target_link_libraries(test_refused_apply PRIVATE materializr_core gtest gtest_main)
 add_test(NAME test_refused_apply COMMAND test_refused_apply)
+
+# test_unsaved_mark - an edited step counts as an unsaved change
+add_executable(test_unsaved_mark test_unsaved_mark.cpp)
+target_include_directories(test_unsaved_mark PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_unsaved_mark PRIVATE materializr_core gtest gtest_main)
+add_test(NAME test_unsaved_mark COMMAND test_unsaved_mark)
 
 # test_move_hole - moving a through-hole (round/square) re-cuts cleanly
 add_executable(test_move_hole test_move_hole.cpp)

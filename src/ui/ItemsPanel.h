@@ -42,7 +42,8 @@ public:
     // True if the panel was hovered last frame - the touch input layer uses this
     // to arm long-press (right-click) over the panel's rows for their context
     // menus, the same way it does over the viewport.
-    bool isHovered() const { return m_hovered; }
+    // False when the list is not on screen; it used to keep its last answer there.
+    bool isHovered() const;
     // Called whenever a rename / non-history mutation happens so the
     // Application can mark the project dirty (otherwise closing without a
     // manual Save silently drops the change).
@@ -177,6 +178,7 @@ private:
     bool m_showPlanes = true;
     bool m_bodyDeleted = false;
     bool m_hovered = false;   // panel hovered last frame (for touch long-press arming)
+    int m_renderedFrame = -10; // ImGui frame of the last render
     // Body whose appearance editor replaces the list, -1 = showing the list.
     int m_appearanceBodyId = -1;
     void renderAppearanceEditor(int id);

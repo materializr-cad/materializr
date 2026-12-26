@@ -56,9 +56,14 @@ void HistoryPanel::render() {
     ImGui::End();
 }
 
+bool HistoryPanel::isStepHovered() const {
+    return m_hoveredStep >= 0 && ImGui::GetFrameCount() - m_renderedFrame <= 1;
+}
+
 // Panel body without the window wrapper - see ItemsPanel::renderContent().
 void HistoryPanel::renderContent() {
     m_hoveredStep = -1; // recomputed below from whichever row the cursor is over
+    m_renderedFrame = ImGui::GetFrameCount();
 
     if (!m_history || !m_document) {
         ImGui::TextColored(materializr::dimText(), "%s", materializr::tr("No history available."));

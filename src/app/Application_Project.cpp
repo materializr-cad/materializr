@@ -126,7 +126,7 @@ void Application::stashActiveSessionState() {
     ProjectSession& out = *m_sessions[m_activeSession];
     out.projectPath = m_currentProjectPath;
     out.projectName = m_currentProjectName;
-    out.savedAtHistoryStep = m_savedAtHistoryStep;
+    out.savedMark = m_savedMark;
     out.unsavedNonHistoryChanges = m_unsavedNonHistoryChanges;
     if (m_viewport) out.camera = m_viewport->getCamera();
 }
@@ -141,7 +141,7 @@ void Application::applySessionState(size_t idx) {
     m_selection = in.selection.get();
     m_currentProjectPath = in.projectPath;
     m_currentProjectName = in.projectName;
-    m_savedAtHistoryStep = in.savedAtHistoryStep;
+    m_savedMark = in.savedMark;
     m_unsavedNonHistoryChanges = in.unsavedNonHistoryChanges;
     if (m_viewport) {
         m_viewport->getCamera() = in.camera;
@@ -1477,7 +1477,7 @@ void Application::doCloseProject() {
     m_selection->clear();
     m_currentProjectPath.clear();
     m_currentProjectName.clear();
-    m_savedAtHistoryStep = -1;
+    m_savedMark = m_history->contentMark();
     m_unsavedNonHistoryChanges = false;
     m_meshesDirty = true;
     // Home view (empty scene → sensible default at origin), same as ViewCube Home.
@@ -1487,7 +1487,7 @@ void Application::doCloseProject() {
 }
 
 bool Application::isDirty() const {
-    return (m_history && m_history->currentStep() != m_savedAtHistoryStep)
+    return (m_history && m_history->contentMark() != m_savedMark)
         || m_unsavedNonHistoryChanges;
 }
 
@@ -1500,7 +1500,7 @@ void Application::markDirty() {
 }
 
 void Application::markSaved() {
-    m_savedAtHistoryStep = m_history ? m_history->currentStep() : -1;
+    m_savedMark = m_history ? m_history->contentMark() : History::ContentMark{};
     m_unsavedNonHistoryChanges = false;
 }
 
@@ -2048,8 +2048,9 @@ void Application::writeProjectRecoveryIfDue() {
     // changes again. The old scheme re-serialized + re-gzipped the whole
     // project every 5 s for as long as it sat dirty (a periodic multi-MB
     // CPU/disk hit forever, even backgrounded).
-    if (curStep != m_lastSeenStepForRecovery) {
-        m_lastSeenStepForRecovery = curStep;   // history moved = a change
+    const History::ContentMark mark = m_history ? m_history->contentMark() : History::ContentMark{};
+    if (mark != m_lastSeenMarkForRecovery) {
+        m_lastSeenMarkForRecovery = mark;      // a step came, went or was edited
         m_lastChangeSeenAt = now;              // (markDirty stamps the rest)
     }
     // Nothing new since the last snapshot → nothing to protect; stay quiet.

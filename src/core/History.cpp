@@ -5,8 +5,10 @@
 #include "../modeling/Sketch.h"
 #include "../modeling/SketchEditOp.h"
 #include <algorithm>
+#include <cassert>
 #include <cstdio>
 #include <map>
+#include <optional>
 #include <set>
 
 History::History() = default;
@@ -303,8 +305,24 @@ static bool looksDamaged(const Operation& op, const std::set<int>& known) {
     return op.serializeParams() == op.lastGoodParams();
 }
 
+History::ContentMark History::contentMark() const {
+    ContentMark mark;
+    mark.position = m_currentIndex;
+    if (const Operation* op = getStep(m_currentIndex)) mark.step = op->serial();
+    mark.edits = m_edits;
+    return mark;
+}
+
 bool History::editStep(int index, Document& doc, bool transactional,
                        const std::set<int>* skipSteps) {
+    const bool ok = editStepImpl(index, doc, transactional, skipSteps);
+    // A refused transactional edit put everything back.
+    if (ok || !transactional) ++m_edits;
+    return ok;
+}
+
+bool History::editStepImpl(int index, Document& doc, bool transactional,
+                           const std::set<int>* skipSteps) {
     // Save-and-restore, not set-and-clear: the moment one guarded path reaches
     // another, an inner destructor clearing the flag outright would drop the
     // remaining replayed ops onto the interactive refusal and silently lose
@@ -313,38 +331,36 @@ bool History::editStep(int index, Document& doc, bool transactional,
 
     m_lastEditFailStep = -1;
     m_lastEditAborted = false;
-    ++m_revision;
+    const unsigned editRevision = ++m_revision;
     if (index < 0 || index >= static_cast<int>(m_operations.size())) {
         return false;
     }
 
-    // Transactional safety: snapshot the whole model up front so a replay that
-    // fails partway (a downstream fillet whose edges can't re-bind after the
-    // edited geometry moved, etc.) can be fully reverted - an edit must never
-    // strand a half-built model. TopoDS_Shape is a cheap handle; sketches copy
-    // by value. Only done when asked (one-shot Apply paths), not per preview frame.
-    const int savedIndex = m_currentIndex;
-    std::map<int, TopoDS_Shape> bodySnap;
-    std::map<int, materializr::Sketch> sketchSnap;
+    // Transactional safety: save the whole document and every step up front, so
+    // that a replay that fails partway (a downstream fillet whose edges can't
+    // re-bind after the edited geometry moved, etc.) can be fully reverted - an
+    // edit must never strand a half-built model. The steps count too: one that
+    // SUCCEEDED before a later one failed holds the bodies and edges of the
+    // failed replay, and its next undo would put those into the model. These are
+    // the same complete copies as for the Cancel of a drag (HistoryEditPreview).
+    // Only done when asked (one-shot Apply paths), not per preview frame.
+    std::optional<Document::State> savedDoc;
+    SavedSteps savedSteps;
     if (transactional) {
-        for (int id : doc.getAllBodyIds()) bodySnap[id] = doc.getBody(id);
-        for (int sid : doc.getAllSketchIdsIncludingGhosts())
-            if (auto sk = doc.getSketch(sid)) sketchSnap.emplace(sid, *sk);
-        // Op-internal edit state too: ops that SUCCEED during a replay that
-        // later fails have re-resolved their stored edges/refs against bodies
-        // the rollback below is about to discard. Restoring bodies but not
-        // that state wedges the step - the next attempt resolves against
-        // geometry that no longer exists (fails where a fresh session works).
-        for (auto& op : m_operations) op->snapshotForEdit();
+        savedDoc = doc.saveState();
+        savedSteps = saveSteps();
     }
-    auto restoreSnapshot = [&]() {
-        std::set<int> want;
-        for (const auto& [id, shp] : bodySnap) { doc.putBody(id, shp); want.insert(id); }
-        for (int id : doc.getAllBodyIds()) if (!want.count(id)) doc.removeBody(id);
-        for (const auto& [sid, sk] : sketchSnap)
-            if (auto live = doc.getSketch(sid)) *live = sk;
-        for (auto& op : m_operations) op->restoreForEdit();
-        m_currentIndex = savedIndex;
+    // Set m_lastEditFailStep / m_lastEditAborted AFTER this: restoreSteps puts
+    // back the value from before the edit.
+    auto rollBack = [&]() {
+        doc.restoreState(*savedDoc);
+        const bool restored = restoreSteps(savedSteps);
+        assert(restored && "editStep never adds or removes a step");
+        if (!restored)
+            std::fprintf(stderr, "[history-dbg] editStep: the step list changed, "
+                                 "steps not restored\n");
+        if (m_eventBus)
+            m_eventBus->publish(materializr::EditRolledBackEvent{editRevision});
     };
 
     // The last step that is in the model. Not the breakpoint: setBreakpoint only
@@ -360,7 +376,7 @@ bool History::editStep(int index, Document& doc, bool transactional,
             Operation* op = m_operations[i].get();
             if (op->isEnabled()) {
                 if (!op->execute(doc)) {
-                    if (transactional) { restoreSnapshot(); return false; }
+                    if (transactional) { rollBack(); return false; }
                     m_failedReplayAt = i;
                     return false;
                 }
@@ -404,7 +420,7 @@ bool History::editStep(int index, Document& doc, bool transactional,
     auto aborted = [&]() {
         if (!transactional || !m_editAbort || !m_editAbort()) return false;
         std::fprintf(stderr, "[history-dbg] editStep: aborted over budget, rolled back\n");
-        restoreSnapshot();
+        rollBack();
         m_lastEditAborted = true;
         return true;
     };
@@ -440,8 +456,9 @@ bool History::editStep(int index, Document& doc, bool transactional,
                 std::fprintf(stderr,
                     "[history-dbg] editStep: HARD FAILURE at step %d "
                     "(edited=%d transactional=%d)\n", i, index, transactional);
+                if (transactional) rollBack();
                 m_lastEditFailStep = i;
-                if (transactional) { restoreSnapshot(); return false; }
+                if (transactional) return false;
                 m_currentIndex = i - 1;
                 m_failedReplayAt = i;
                 return false;
@@ -570,6 +587,7 @@ bool History::removeStep(int index, Document& doc) {
         }
     }
 
+    ++m_edits;
     // The removed step is gone for good: no op may keep naming it as one of the
     // steps it switches off (its address could be reused by a later op).
     for (auto& o : m_operations) o->dropSuppressedStep(removed.get());
@@ -669,6 +687,7 @@ bool History::setStepEnabled(int index, bool enabled, Document& doc) {
     // switches off itself, after this returns).
     target->setCascadeSuspended(false);
     if (target->isEnabled() == enabled) return true; // no change
+    if (index <= m_currentIndex) ++m_edits;
 
     // Above the applied tip (redo region / breakpoint-suppressed): the step
     // isn't in the document right now, so just flip the flag - the next
@@ -736,6 +755,7 @@ History::SavedSteps History::saveSteps() const {
     s.currentIndex = m_currentIndex;
     s.failedReplayAt = m_failedReplayAt;
     s.lastEditFailStep = m_lastEditFailStep;
+    s.edits = m_edits;
     return s;
 }
 
@@ -757,6 +777,7 @@ bool History::restoreSteps(const SavedSteps& s) {
     m_currentIndex = s.currentIndex;
     m_failedReplayAt = s.failedReplayAt;
     m_lastEditFailStep = s.lastEditFailStep;
+    m_edits = s.edits;
     for (const auto& h : s.held)
         if (h.sketch) *h.sketch = h.contents;
     ++m_revision;
@@ -834,6 +855,7 @@ void History::clear() {
     m_currentIndex = -1;
     m_breakpoint = -1;
     m_failedReplayAt = -1;
+    m_edits = 0;
 }
 
 void History::dropRedoTail() {
@@ -1085,6 +1107,7 @@ bool History::insertStepAndReplay(int index, std::unique_ptr<Operation> op,
                         std::make_move_iterator(block.end()));
     if (m_breakpoint >= index) m_breakpoint++;
     m_currentIndex = limit + 1;
+    ++m_edits;   // the step on top can still be the same one
 
     // 4. The threads re-cut on the new geometry.
     const int thBase = opPos + 1;
