@@ -336,6 +336,13 @@ void ProjectSketchOp::setRegionFilter(std::vector<int> indices,
 void ProjectSketchOp::setDepth(double d) { m_depth = d; }
 void ProjectSketchOp::setMode(Mode m) { m_mode = m; }
 
+bool ProjectSketchOp::rebuildFromSketch(Document& doc) {
+    const auto sketch = doc.getSketch(m_sketchId);
+    if (!sketch) return false;
+    m_builtFrom = std::make_shared<materializr::Sketch>(*sketch);
+    return true;
+}
+
 bool ProjectSketchOp::execute(Document& doc) {
     if (m_bodyId < 0 || m_sketchId < 0 || m_targetFace.IsNull() ||
         m_depth < static_cast<double>(kMinProjectDepthMm)) {
@@ -947,9 +954,7 @@ bool ProjectSketchOp::rehydrateFromReload(const ReloadState& state,
     }
     m_targetFace = TopoDS::Face(resolved.front());
     m_targetOf = m_previousShape;
-    m_builtFrom.reset();
-    if (const auto sketch = doc.getSketch(m_sketchId))
-        m_builtFrom = std::make_shared<materializr::Sketch>(*sketch);
+    rebuildFromSketch(doc);
     return true;
 }
 

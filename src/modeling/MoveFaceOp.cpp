@@ -186,6 +186,19 @@ bool MoveFaceOp::execute(Document& doc) {
             }
             if (live) m_faceOf = m_previousShape;
         }
+        // No name, or not found by it: the face in the same place of the body, or the
+        // nearest one in the same plane. Going on with the face of the OLD body lofted
+        // from its outline to the new one: a lathe turned from 360 to 60 degrees came out
+        // as a full disc on a wedge. Without such a face the step cannot follow.
+        if (!m_faceOf.IsNull() && !m_faceOf.IsSame(m_previousShape)) {
+            std::vector<TopoDS_Shape> face{m_face};
+            if (!SubShapeIndex::rebindFaces(m_faceOf, m_previousShape, face)) {
+                std::fprintf(stderr, "[MoveFace] could not re-find the face on the rebuilt body\n");
+                return false;
+            }
+            m_face = TopoDS::Face(face.front());
+        }
+        m_faceOf = m_previousShape;
 
         // Outward face normal N and a point P0 on the face (BRepGProp_Face's
         // Normal is orientation-corrected, so it points out of the body).

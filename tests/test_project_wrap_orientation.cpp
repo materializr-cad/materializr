@@ -152,6 +152,7 @@ TEST(ProjectCascade, FollowsItsSketchAndGoesWhenTheSketchIsDeleted) {
     // Make the mark twice as tall; the replay engraves the new shape.
     sk->movePoint(ids[2], {3, 14});
     sk->movePoint(ids[3], {-3, 14});
+    EXPECT_EQ(rederiveSketchDrivenOps(hist, doc, sid), 0);
     ASSERT_TRUE(hist.editStep(0, doc, /*transactional=*/true));
     GProp_GProps g2; BRepGProp::VolumeProperties(doc.getBody(body), g2);
     EXPECT_LT(g2.Mass(), engraved - 1e-3) << "the engraving followed the edited sketch";

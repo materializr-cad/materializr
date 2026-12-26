@@ -233,12 +233,9 @@ inline int rederiveSketchDrivenOps(History& history, Document& doc, int sketchId
             ++matched;
             if (gl->rebuildFromSketches(doc) && earliest < 0) earliest = i;
         } else if (auto* pj = dynamic_cast<ProjectSketchOp*>(op)) {
-            // Reads the sketch when it runs, so there is no profile to rebuild -
-            // it only needs the chain replayed from here.
             if (pj->getSketchId() != sketchId) continue;
-            pj->readSketchAgain();
             ++matched;
-            if (earliest < 0) earliest = i;
+            if (pj->rebuildFromSketch(doc) && earliest < 0) earliest = i;
         }
     }
     if (matchedOut) *matchedOut = matched;

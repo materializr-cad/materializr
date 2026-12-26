@@ -68,8 +68,8 @@ public:
     bool deserializeParams(const std::string& blob) override;
     bool rehydrateFromReload(const ReloadState& state, Document& doc) override;
 
-    // The sketch changed: the next run reads it again instead of the one of the last run.
-    void readSketchAgain() { m_builtFrom.reset(); }
+    // The sketch changed: take it over for the next run, as an extrude rebuilds its outline.
+    bool rebuildFromSketch(Document& doc);
 
 private:
     int m_bodyId = -1;

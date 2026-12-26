@@ -48,6 +48,7 @@ All notable changes to Materializr are documented here. Format loosely follows
 - **Changing the sketch of a pocket after its body was moved:** the pocket was looked for at the new place of the body and was gone, or the change was refused. It now follows.
 - **Projection:** changing the engraved sketch and then any earlier value brought the old outline back.
 - **Tweak Face:** the other pieces of a body that is several separate pieces stay, and so does a closed cavity. Before, only one piece was left.
+- **Move Face:** when an earlier step gives the body other sides (a lathe turned less far, say), the step looks for its face in the same plane. It used to go on with the face of the old body, which gave a mix of both. Without such a face the change is refused.
 
 ## [1.8.1-beta.2] - 2026-12-19
 
