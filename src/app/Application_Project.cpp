@@ -1165,6 +1165,15 @@ bool Application::loadProjectAt(const std::string& path) {
     auto result = ProjectIO::load(path, *m_document, &hist);
     if (!result.success) {
         std::fprintf(stderr, "Load failed: %s\n", result.errorMessage.c_str());
+        // The project that was open here is gone from the screen (it was saved, or
+        // given up in the prompt before), but the tab still had its name and file:
+        // the next Save, or the periodic autosave, wrote an empty project over it.
+        m_document->clear();   // part of the bad file can be in it
+        m_history->clear();
+        m_currentProjectPath.clear();
+        m_currentProjectName.clear();
+        markSaved();
+        m_meshesDirty = true;
         return false;
     }
     const auto tPrewarm = std::chrono::steady_clock::now();
