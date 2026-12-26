@@ -60,6 +60,9 @@ public:
     // geometry; the pinned/edited step (getEditingStep) drives the persistent
     // one.
     int getHoveredStep() const { return m_hoveredStep; }
+    // True while the cursor or a finger is on a step row, so a press-and-hold may
+    // open its menu. Only the rows: the values below them are slid with a finger.
+    bool isStepHovered() const;
 
 private:
     History* m_history = nullptr;
@@ -72,6 +75,7 @@ private:
     int m_highlightStep = -1; // step owning the viewport-selected sketch element
     std::set<int> m_linkedSketches;   // sketches selected in the Items list
     int m_hoveredStep = -1;   // step row under the cursor this frame (hover preview)
+    int m_renderedFrame = -10; // ImGui frame of the last render, a hidden list has no hover
     int m_enableFailStep = -1; // re-enabled step that still can't compute (#54)
     bool m_showProperties = false;
     // Measured height of the inline step-properties content last frame, so the
