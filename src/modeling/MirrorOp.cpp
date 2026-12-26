@@ -1,11 +1,14 @@
 #include "MirrorOp.h"
+#include <BRepBndLib.hxx>
 #include <BRepBuilderAPI_Transform.hxx>
+#include <BRepGProp.hxx>
+#include <Bnd_Box.hxx>
+#include <GProp_GProps.hxx>
 #include <gp_Trsf.hxx>
 #include <gp_Ax2.hxx>
 #include <gp_Pnt.hxx>
 #include <gp_Dir.hxx>
 #include <imgui.h>
-#include "../i18n.h"
 #include "../i18n.h"
 
 MirrorOp::MirrorOp() = default;
@@ -136,10 +139,11 @@ std::string MirrorOp::serializeParams() const {
     const gp_Ax3 a(m_customPlane);
     char buf[380];
     std::snprintf(buf, sizeof(buf),
-                  "body=%d;mirrored=%d;keep=%d;"
+                  "body=%d;mirrored=%d;keep=%d;plane=%d;"
                   "ox=%.9g;oy=%.9g;oz=%.9g;nx=%.9g;ny=%.9g;nz=%.9g;"
                   "xx=%.9g;xy=%.9g;xz=%.9g",
                   m_bodyId, m_mirroredBodyId, m_keepOriginal ? 1 : 0,
+                  static_cast<int>(m_plane),
                   a.Location().X(), a.Location().Y(), a.Location().Z(),
                   a.Direction().X(), a.Direction().Y(), a.Direction().Z(),
                   a.XDirection().X(), a.XDirection().Y(), a.XDirection().Z());
@@ -149,6 +153,7 @@ std::string MirrorOp::serializeParams() const {
 bool MirrorOp::deserializeParams(const std::string& blob) {
     double v[9] = {0, 0, 0, 0, 0, 1, 1, 0, 0};
     bool any = false;
+    int plane = -1;
     size_t pos = 0;
     while (pos < blob.size()) {
         size_t eq = blob.find('=', pos);
@@ -160,6 +165,7 @@ bool MirrorOp::deserializeParams(const std::string& blob) {
         if      (key == "body")     { m_bodyId = static_cast<int>(d); any = true; }
         else if (key == "mirrored") { m_mirroredBodyId = static_cast<int>(d); any = true; }
         else if (key == "keep")     { m_keepOriginal = d != 0; any = true; }
+        else if (key == "plane")    { plane = static_cast<int>(d); any = true; }
         else if (key == "ox") v[0] = d; else if (key == "oy") v[1] = d;
         else if (key == "oz") v[2] = d; else if (key == "nx") v[3] = d;
         else if (key == "ny") v[4] = d; else if (key == "nz") v[5] = d;
@@ -172,11 +178,84 @@ bool MirrorOp::deserializeParams(const std::string& blob) {
                                gp_Dir(v[3], v[4], v[5]),
                                gp_Dir(v[6], v[7], v[8]));
     } catch (...) {}
+    // Files up to 1.8.1-beta.2 do not name the plane. A plane of its own is told
+    // by its values; which of the three through the origin it was, only the
+    // bodies can tell (findPlaneOfOldFile).
+    m_planeUnknown = false;
+    if (plane >= 0 && plane <= static_cast<int>(MirrorPlane::Custom)) {
+        m_plane = static_cast<MirrorPlane>(plane);
+    } else {
+        const bool own = v[0] != 0 || v[1] != 0 || v[2] != 0 ||
+                         v[3] != 0 || v[4] != 0 || v[5] != 1;
+        m_plane = own ? MirrorPlane::Custom : MirrorPlane::YZ;
+        m_planeUnknown = !own;
+    }
     return any;
 }
 
-bool MirrorOp::rehydrateFromReload(const ReloadState& state, Document&) {
+namespace {
+
+// Centre and extent of a body, to tell a mirrored twin.
+struct Place {
+    gp_Pnt centre, lo, hi;
+    bool ok = false;
+};
+
+Place placeOf(const TopoDS_Shape& s) {
+    Place p;
+    try {
+        GProp_GProps g;
+        BRepGProp::VolumeProperties(s, g);
+        Bnd_Box b;
+        BRepBndLib::AddOptimal(s, b, Standard_False, Standard_False);
+        if (b.IsVoid()) return p;
+        p.centre = g.CentreOfMass();
+        p.lo = b.CornerMin();
+        p.hi = b.CornerMax();
+        p.ok = true;
+    } catch (...) {}
+    return p;
+}
+
+bool isTwin(const TopoDS_Shape& source, const Place& twin, const gp_Ax2& mirror) {
+    gp_Trsf t;
+    t.SetMirror(mirror);
+    const Place p = placeOf(BRepBuilderAPI_Transform(source, t, true).Shape());
+    if (!p.ok) return false;
+    const double tol = 1e-3 + 1e-5 * twin.lo.Distance(twin.hi);
+    return p.centre.Distance(twin.centre) < tol && p.lo.Distance(twin.lo) < tol &&
+           p.hi.Distance(twin.hi) < tol;
+}
+
+} // namespace
+
+// An old file: try the three planes through the origin on the saved bodies and
+// take the one that gives the saved result. The source body can have changed
+// since (a later step); then none fits and the plane stays YZ, as before.
+void MirrorOp::findPlaneOfOldFile(const ReloadState& state, const Document& doc) {
+    if (!m_planeUnknown) return;
+    m_planeUnknown = false;
+    TopoDS_Shape source, result;
+    for (const auto& [id, shp] : state.modifiedBefore) if (id == m_bodyId) source = shp;
+    for (const auto& [id, shp] : state.modifiedAfter)  if (id == m_bodyId) result = shp;
+    if (source.IsNull() || result.IsNull()) {
+        try { source = doc.getBody(m_bodyId); } catch (...) { return; }
+        result.Nullify();
+        if (!state.createdAfter.empty()) result = state.createdAfter.front().second;
+    }
+    if (source.IsNull() || result.IsNull()) return;
+    const Place twin = placeOf(result);
+    if (!twin.ok) return;
+    for (MirrorPlane p : {MirrorPlane::YZ, MirrorPlane::XY, MirrorPlane::XZ}) {
+        m_plane = p;
+        if (isTwin(source, twin, getMirrorAxis())) return;
+    }
+    m_plane = MirrorPlane::YZ;
+}
+
+bool MirrorOp::rehydrateFromReload(const ReloadState& state, Document& doc) {
     if (m_bodyId < 0) return false;
+    findPlaneOfOldFile(state, doc);
     m_record.clear();
     // What the saved step DID decides the record, not Keep Original: that flag
     // can have been changed in the panel without Apply before the save.
