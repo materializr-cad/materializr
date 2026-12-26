@@ -5,8 +5,10 @@
 #include "../modeling/Sketch.h"
 #include "../modeling/SketchEditOp.h"
 #include <algorithm>
+#include <cassert>
 #include <cstdio>
 #include <map>
+#include <optional>
 #include <set>
 
 History::History() = default;
@@ -318,33 +320,29 @@ bool History::editStep(int index, Document& doc, bool transactional,
         return false;
     }
 
-    // Transactional safety: snapshot the whole model up front so a replay that
-    // fails partway (a downstream fillet whose edges can't re-bind after the
-    // edited geometry moved, etc.) can be fully reverted - an edit must never
-    // strand a half-built model. TopoDS_Shape is a cheap handle; sketches copy
-    // by value. Only done when asked (one-shot Apply paths), not per preview frame.
-    const int savedIndex = m_currentIndex;
-    std::map<int, TopoDS_Shape> bodySnap;
-    std::map<int, materializr::Sketch> sketchSnap;
+    // Transactional safety: save the whole document and every step up front, so
+    // that a replay that fails partway (a downstream fillet whose edges can't
+    // re-bind after the edited geometry moved, etc.) can be fully reverted - an
+    // edit must never strand a half-built model. The steps count too: one that
+    // SUCCEEDED before a later one failed holds the bodies and edges of the
+    // failed replay, and its next undo would put those into the model. These are
+    // the same complete copies as for the Cancel of a drag (HistoryEditPreview).
+    // Only done when asked (one-shot Apply paths), not per preview frame.
+    std::optional<Document::State> savedDoc;
+    SavedSteps savedSteps;
     if (transactional) {
-        for (int id : doc.getAllBodyIds()) bodySnap[id] = doc.getBody(id);
-        for (int sid : doc.getAllSketchIdsIncludingGhosts())
-            if (auto sk = doc.getSketch(sid)) sketchSnap.emplace(sid, *sk);
-        // Op-internal edit state too: ops that SUCCEED during a replay that
-        // later fails have re-resolved their stored edges/refs against bodies
-        // the rollback below is about to discard. Restoring bodies but not
-        // that state wedges the step - the next attempt resolves against
-        // geometry that no longer exists (fails where a fresh session works).
-        for (auto& op : m_operations) op->snapshotForEdit();
+        savedDoc = doc.saveState();
+        savedSteps = saveSteps();
     }
-    auto restoreSnapshot = [&]() {
-        std::set<int> want;
-        for (const auto& [id, shp] : bodySnap) { doc.putBody(id, shp); want.insert(id); }
-        for (int id : doc.getAllBodyIds()) if (!want.count(id)) doc.removeBody(id);
-        for (const auto& [sid, sk] : sketchSnap)
-            if (auto live = doc.getSketch(sid)) *live = sk;
-        for (auto& op : m_operations) op->restoreForEdit();
-        m_currentIndex = savedIndex;
+    // Set m_lastEditFailStep / m_lastEditAborted AFTER this: restoreSteps puts
+    // back the value from before the edit.
+    auto rollBack = [&]() {
+        doc.restoreState(*savedDoc);
+        const bool restored = restoreSteps(savedSteps);
+        assert(restored && "editStep never adds or removes a step");
+        if (!restored)
+            std::fprintf(stderr, "[history-dbg] editStep: the step list changed, "
+                                 "steps not restored\n");
     };
 
     // The last step that is in the model. Not the breakpoint: setBreakpoint only
@@ -360,7 +358,7 @@ bool History::editStep(int index, Document& doc, bool transactional,
             Operation* op = m_operations[i].get();
             if (op->isEnabled()) {
                 if (!op->execute(doc)) {
-                    if (transactional) { restoreSnapshot(); return false; }
+                    if (transactional) { rollBack(); return false; }
                     m_failedReplayAt = i;
                     return false;
                 }
@@ -404,7 +402,7 @@ bool History::editStep(int index, Document& doc, bool transactional,
     auto aborted = [&]() {
         if (!transactional || !m_editAbort || !m_editAbort()) return false;
         std::fprintf(stderr, "[history-dbg] editStep: aborted over budget, rolled back\n");
-        restoreSnapshot();
+        rollBack();
         m_lastEditAborted = true;
         return true;
     };
@@ -440,8 +438,9 @@ bool History::editStep(int index, Document& doc, bool transactional,
                 std::fprintf(stderr,
                     "[history-dbg] editStep: HARD FAILURE at step %d "
                     "(edited=%d transactional=%d)\n", i, index, transactional);
+                if (transactional) rollBack();
                 m_lastEditFailStep = i;
-                if (transactional) { restoreSnapshot(); return false; }
+                if (transactional) return false;
                 m_currentIndex = i - 1;
                 m_failedReplayAt = i;
                 return false;
