@@ -858,6 +858,8 @@ bool MoveFaceOp::deserializeParams(const std::string& blob) {
     // a step stays as the file shows it (a ReplayOp) instead of losing its tilt.
     if (m_kind == Kind::Rotate && !hasTilt) return false;
     if (m_kind == Kind::Scale && !hasScale) return false;
+    // Up to 1.6 not even the kind: a tilt, scale or twist reads as a move by nothing.
+    if (m_kind == Kind::Translate && m_move.Magnitude() < 1e-6) return false;
     return any;
 }
 

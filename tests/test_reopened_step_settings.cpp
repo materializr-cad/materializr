@@ -31,6 +31,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <functional>
 #include <map>
 #include <memory>
@@ -241,6 +242,25 @@ TEST(ReopenedStep, ATiltFromAnOlderFileIsNotLost) {
         SCOPED_TRACE(name);
         Moved m = moveTop(kinds().at(name));
         Part p = reopened(m.part, m.before, older);
+        expectWorks(p, m.plain, m.made, false);
+    }
+}
+
+// Up to 1.6 the file has not even the kind: every tilt and scale reads as a move by
+// nothing. It stays as the file shows it, too.
+TEST(ReopenedStep, ATiltFromAFileWithoutTheKindIsNotLost) {
+    const auto oldest = [](std::string& params) {
+        const size_t face = params.find(";face=");
+        ASSERT_NE(face, std::string::npos);
+        params = "body=" + std::to_string(std::atoi(params.c_str() + 5)) +
+                 ";mx=0.000000;my=0.000000;mz=0.000000" +
+                 params.substr(face, params.find(';', face + 1) - face);
+    };
+    for (const char* name : {"tilt about one axis", "tilt with the gizmo", "scale",
+                             "scale of one direction"}) {
+        SCOPED_TRACE(name);
+        Moved m = moveTop(kinds().at(name));
+        Part p = reopened(m.part, m.before, oldest);
         expectWorks(p, m.plain, m.made, false);
     }
 }
