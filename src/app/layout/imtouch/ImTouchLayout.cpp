@@ -566,7 +566,7 @@ void Application::renderImTouchLayout() {
                 if (ImGui::BeginPopup("bodyCtx")) {
                     if (ImGui::MenuItem(materializr::tr("Rename")))
                         startRename(id, m_document->getBodyName(id));
-                    if (ImGui::MenuItem(materializr::tr("Delete"))) {
+                    if (ImGui::MenuItem(materializr::tr("Delete"), nullptr, false, !anyInteractivePreviewActive())) {
                         if (m_history) {
                             auto op = std::make_unique<DeleteOp>();
                             op->setBodyId(id);
@@ -742,7 +742,7 @@ void Application::renderImTouchLayout() {
                             if (ImGui::MenuItem(materializr::tr("Rename"), nullptr, false, !isBeingDrawn))
                                 startRename(1000000 + id,
                                             m_document->getSketchName(id));
-                            if (ImGui::MenuItem(materializr::tr("Delete"), nullptr, false, !isBeingDrawn)) {
+                            if (ImGui::MenuItem(materializr::tr("Delete"), nullptr, false, !isBeingDrawn && !anyInteractivePreviewActive())) {
                                 deleteSketch(id);
                                 sgone = true;
                             }
@@ -783,7 +783,7 @@ void Application::renderImTouchLayout() {
                         if (ImGui::BeginPopup("planeCtx")) {
                             if (ImGui::MenuItem(materializr::tr("Rename")))
                                 startRename(4000000 + id, label);
-                            if (ImGui::MenuItem(materializr::tr("Delete"))) {
+                            if (ImGui::MenuItem(materializr::tr("Delete"), nullptr, false, !anyInteractivePreviewActive())) {
                                 deleteConstructionEntity(m_history, *m_document, false, id);
                                 if (m_selection) m_selection->clear();
                                 cgone = true;
@@ -814,7 +814,7 @@ void Application::renderImTouchLayout() {
                         if (ImGui::BeginPopup("axisCtx")) {
                             if (ImGui::MenuItem(materializr::tr("Rename")))
                                 startRename(5000000 + id, label);
-                            if (ImGui::MenuItem(materializr::tr("Delete"))) {
+                            if (ImGui::MenuItem(materializr::tr("Delete"), nullptr, false, !anyInteractivePreviewActive())) {
                                 deleteConstructionEntity(m_history, *m_document, true, id);
                                 if (m_selection) m_selection->clear();
                                 cgone = true;
@@ -1512,7 +1512,9 @@ void Application::renderImTouchLayout() {
                             ImGui::CalcTextSize("0000000").x +
                             2.0f * (ImGui::GetFrameHeight() +
                                     ImGui::GetStyle().ItemInnerSpacing.x));
+                        ImGui::BeginDisabled(histLocked);
                         const_cast<Operation*>(op)->renderProperties();
+                        ImGui::EndDisabled();
                         ImGui::PopItemWidth();
                         ImGui::EndChild();
                         ImGui::BeginDisabled(histLocked);

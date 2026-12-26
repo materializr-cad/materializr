@@ -1877,6 +1877,10 @@ private:
     // Cancel button on the re-cut modal: signal every worker, suspend the
     // affected Thread steps (body is sitting pre-thread), abandon futures.
     void cancelThreadRecuts();
+    // Same workers stopped WITHOUT the suspend / toast / perf-log interrupt:
+    // for callers that restore the model themselves (a drag Cancel), so no
+    // suspension mark is needed to keep the history honest.
+    void dropThreadRecuts();
     // Cancel token for the initial-Apply worker (m_threadFuture).
     std::shared_ptr<std::atomic<bool>> m_threadApplyCancel;
     // Abandoned std::async futures (their destructor BLOCKS): parked here and

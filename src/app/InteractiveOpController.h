@@ -111,6 +111,11 @@ struct IopContext {
     // profile's own triangulation (GhostMesh.h) and no mesher runs. Optional;
     // a controller falls back to showGhost when it is not wired.
     std::function<void(const std::vector<float>& vertices, bool cut)> showGhostMesh;
+
+    // Stop pending thread re-cut workers WITHOUT suspending their Thread steps,
+    // toasting or interrupting the perf log: for a caller that restores the
+    // model itself (a drag Cancel), where nothing was left half-changed.
+    std::function<void()> dropThreadRecuts;
 };
 
 // Base for "popup with live preview" modeling operations (Shell, Taper,

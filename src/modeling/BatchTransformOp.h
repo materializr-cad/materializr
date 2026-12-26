@@ -19,7 +19,7 @@
 // instead makes it reload as a REAL op that re-applies to the LIVE bodies, so
 // upstream edits propagate through it (parity with single-body TransformOp,
 // generalised to gp_GTrsf - which covers non-uniform scale - and N bodies).
-class BatchTransformOp : public Operation {
+class BatchTransformOp : public OperationOf<BatchTransformOp> {
 public:
     BatchTransformOp() = default;
     ~BatchTransformOp() override = default;

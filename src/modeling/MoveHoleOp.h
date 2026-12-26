@@ -18,7 +18,7 @@
 // body). No opposite-cap heuristic, so it never fills cavities the way a face
 // loft can. Pockets (blind holes) are detected and REFUSED for now - moving a
 // pocket is a separate feature (the cap/depth need their own handling).
-class MoveHoleOp : public Operation {
+class MoveHoleOp : public OperationOf<MoveHoleOp> {
 public:
     MoveHoleOp() = default;
     ~MoveHoleOp() override = default;

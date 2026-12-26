@@ -3346,7 +3346,6 @@ void Application::cancelThreadRecuts() {
     // already sitting at their pre-thread shapes, put there by whoever
     // started the re-cut.
     for (auto& p : m_threadRecuts) {
-        if (p.cancel) p.cancel->store(true);
         // The body is sitting at its pre-thread state with the Thread step
         // still claiming to be applied - suspend it (same explainer banner
         // as a failed re-cut) so the history stays honest.
@@ -3354,12 +3353,25 @@ void Application::cancelThreadRecuts() {
         for (int k = 0; k <= m_history->currentStep(); ++k)
             if (m_history->getStep(k) == p.op) { stepIdx = k; break; }
         if (stepIdx >= 0) m_history->suspendStep(stepIdx);
-        m_threadZombies.push_back(std::move(p.fut));
     }
-    m_threadRecuts.clear();
+    dropThreadRecuts();   // signal every worker and park its future
     m_perfLog.interrupt(platformTicksNs());   // not a finished edit
     showToast(materializr::tr("Thread re-cut cancelled - the Thread step is "
                               "suspended; re-enable it in History to re-cut."));
+}
+
+void Application::dropThreadRecuts() {
+    // Stop every pending re-cut leaving the history untouched: no suspension
+    // (the Thread steps are not marked), no toast, no perf-log interrupt -
+    // for callers that put the model back where it was cut from themselves,
+    // which makes everything the suspension would explain moot.
+    for (auto& p : m_threadRecuts) {
+        if (p.cancel) p.cancel->store(true);
+        // A std::async future BLOCKS in its destructor, so it cannot just
+        // die here: park it to be reaped once the worker actually exits.
+        m_threadZombies.push_back(std::move(p.fut));
+    }
+    m_threadRecuts.clear();
 }
 
 void Application::flushThreadRecuts() {

@@ -29,7 +29,7 @@ namespace materializr { class Sketch; }
 //   * 2 rails -> anisotropic scaling: rail 1 drives the scale along its own
 //     in-plane azimuth, rail 2 drives the perpendicular axis. Best when the
 //     rails sit roughly 90° apart around the base (the common corner case).
-class GuidedLoftOp : public Operation {
+class GuidedLoftOp : public OperationOf<GuidedLoftOp> {
 public:
     GuidedLoftOp();
     ~GuidedLoftOp() override = default;

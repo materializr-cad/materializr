@@ -277,7 +277,8 @@ TEST(SplitOnEdit, LiveExtrudeDistance) {
 }
 
 // The path of the app: EdgeOpController writes the radius and calls
-// HistoryEditPreview::replay for each frame, for the commit and for the cancel.
+// HistoryEditPreview::replay for each frame and for the commit. Cancel puts
+// the saved state back instead (see FilletDragCancelled).
 TEST(SplitOnEdit, FilletDrag) {
     Document doc;
     History hist;
@@ -303,8 +304,8 @@ TEST(SplitOnEdit, FilletDragCancelled) {
     drag.begin(doc, hist);
     stepAs<FilletOp>(hist, 1)->setRadius(3);
     ASSERT_TRUE(drag.replay(1, doc, hist));
-    stepAs<FilletOp>(hist, 1)->setRadius(1);
-    ASSERT_TRUE(drag.replay(1, doc, hist));
+    // What a Cancel does: put the saved state back, replay nothing.
+    ASSERT_TRUE(drag.restore(doc, hist));
     ASSERT_NO_FATAL_FAILURE(expectHalves(doc, h));
     expectVolumeWithFillet(doc, h, 1);
 }
@@ -345,6 +346,8 @@ TEST(SplitOnEdit, TwoRefusedFramesThenUndo) {
     drag.begin(doc, hist);
     stepAs<ExtrudeOp>(hist, 0)->setDistance(3);
     ASSERT_FALSE(drag.replay(0, doc, hist));
+    // The refused frame put the saved height back, so set it again.
+    stepAs<ExtrudeOp>(hist, 0)->setDistance(3);
     ASSERT_FALSE(drag.replay(0, doc, hist));
     stepAs<ExtrudeOp>(hist, 0)->setDistance(10);
     ASSERT_EQ(doc.getAllBodyIds().size(), 2u);
@@ -580,7 +583,7 @@ TEST(SplitOnEdit, LaterStepAppliedEditAfterReopen) { laterStep(true, true); }
 // ---- Right before the fix ---------------------------------------------------
 
 // Runs once, then refuses: makes a transactional edit below it roll back.
-class RunsOnceOp : public Operation {
+class RunsOnceOp : public OperationOf<RunsOnceOp> {
 public:
     bool execute(Document&) override { return m_runs++ == 0; }
     bool undo(Document&) override { return true; }

@@ -12,7 +12,7 @@
 // geometry and re-creates the absorbed sketches. So a "reference" sketch on the
 // same face can be folded into the working one - inferences then see all of it
 // and there's no overlapping-region ambiguity.
-class CombineSketchesOp : public Operation {
+class CombineSketchesOp : public OperationOf<CombineSketchesOp> {
 public:
     CombineSketchesOp() = default;
     ~CombineSketchesOp() override = default;

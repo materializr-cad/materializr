@@ -37,7 +37,7 @@
 // execute() refuses (and so adds no history step) when nothing merges, so
 // running it on clean geometry is a no-op the user is told about rather than an
 // empty step in the timeline.
-class MergeFacesOp : public Operation {
+class MergeFacesOp : public OperationOf<MergeFacesOp> {
 public:
     // Why a merge did not happen, so the UI can say which it was.
     //

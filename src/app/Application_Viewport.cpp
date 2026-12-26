@@ -7920,6 +7920,8 @@ void Application::renderViewport() {
     // context menus render their items flush against the popup edges.
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding,
                         ImVec2(8.0f * uiScale(), 8.0f * uiScale()));
+    // Not over a live operation: most entries change steps or items under it.
+    if (m_contextMenuPending && anyInteractivePreviewActive()) m_contextMenuPending = false;
     if (m_contextMenuPending) {
         ImGui::OpenPopup(m_contextMenuPlaneId >= 0 ? "PlaneContextMenu"
                                                    : "FaceContextMenu");

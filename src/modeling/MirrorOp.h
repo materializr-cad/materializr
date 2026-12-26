@@ -8,7 +8,7 @@
 
 enum class MirrorPlane { XY, XZ, YZ, Custom };
 
-class MirrorOp : public Operation {
+class MirrorOp : public OperationOf<MirrorOp> {
 public:
     MirrorOp();
     ~MirrorOp() override = default;

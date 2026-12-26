@@ -31,7 +31,7 @@
 // which welds geometry the user did not ask to be welded. So try tight, and only
 // reach for a looser one when the tight pass leaves the shell open - and report
 // which rung it took, since a millimetre-scale sew is worth knowing about.
-class SewOp : public Operation {
+class SewOp : public OperationOf<SewOp> {
 public:
     SewOp();
     ~SewOp() override = default;

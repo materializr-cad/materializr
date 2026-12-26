@@ -346,10 +346,10 @@ int EdgeOpController::onBegin(const IopContext& ctx) {
     else m_hasFaceDirs = false;
 
     if (editing) {
-        m_origValue  = m_value;   // restored on cancel
+        m_origValue  = m_value;   // only the replay fallback needs it now
         m_origValue2 = m_value2;
-        // Snapshot the WHOLE document + every op's edit state BEFORE the first
-        // preview replay - see HistoryEditPreview for why both halves matter.
+        // Save the WHOLE document state and every step BEFORE the first
+        // preview replay - Cancel puts the copies back without re-executing.
         m_editPreview.begin(ctx.doc, ctx.history);
         // Clear the face selection so the gizmo / overlay rendering doesn't
         // fight a stale "Face Operations" panel while editing.
@@ -393,7 +393,7 @@ void EdgeOpController::update(const IopContext& ctx) {
     // Partial remesh: re-tessellate only the bodies the replay changed.
     materializr::BodyChangeScope trackBodies(ctx.doc, ctx.markBodyDirty, ctx.markMeshesDirty);
     writeEditedParams(ctx, m_value, m_twoDist ? m_value2 : -1.0f);
-    setPreviewOk(m_editPreview.replay(m_editingIndex, ctx.doc, ctx.history));
+    setPreviewOk(replayEdit(ctx));
 }
 
 bool EdgeOpController::updateEdgeOp(const IopContext& ctx) {
@@ -465,6 +465,52 @@ void EdgeOpController::finish(const IopContext& ctx, bool keepSelection) {
     teardown();
 }
 
+// A restore can put back the colour or material that a body had at begin.
+// BodyChangeScope leaves those to whoever changes them.
+using BodyPaint = std::map<int, std::pair<glm::vec3, std::string>>;
+static BodyPaint paintOf(const Document& doc) {
+    BodyPaint p;
+    for (int id : doc.getAllBodyIds()) p[id] = {doc.getBodyColor(id), doc.getBodyMaterial(id)};
+    return p;
+}
+static void markRepainted(const BodyPaint& before, const IopContext& ctx) {
+    if (!ctx.markBodyDirty) return;
+    for (const auto& [id, paint] : paintOf(ctx.doc)) {
+        const auto old = before.find(id);
+        if (old != before.end() && old->second != paint) ctx.markBodyDirty(id);
+    }
+}
+
+bool EdgeOpController::replayEdit(const IopContext& ctx) {
+    const BodyPaint before = paintOf(ctx.doc);
+    if (m_editPreview.replay(m_editingIndex, ctx.doc, ctx.history)) return true;
+    markRepainted(before, ctx);
+    // Without usable copies only the model went back, not the op's value.
+    if (!ctx.history.sameSteps(m_editPreview.savedSteps()))
+        writeEditedParams(ctx, m_origValue, m_twoDist ? m_origValue2 : -1.0f);
+    // The threaded bodies are back too: a re-cut that a frame started would cut
+    // the thread a second time.
+    if (ctx.dropThreadRecuts) ctx.dropThreadRecuts();
+    return false;
+}
+
+void EdgeOpController::restoreEdit(const IopContext& ctx) {
+    // Nothing runs again, so a value that waits in the History panel stays
+    // waiting. No refreshAllEdgeOpFaces: the steps have their old faces back,
+    // and a rebind to the final body can lose them.
+    const BodyPaint before = paintOf(ctx.doc);
+    if (m_editPreview.restore(ctx.doc, ctx.history)) {
+        markRepainted(before, ctx);
+        if (ctx.dropThreadRecuts) ctx.dropThreadRecuts();
+        return;
+    }
+    // The step list changed during the drag, which the locked panels should not
+    // allow. The copies are of no use then: rebuild with the first value.
+    writeEditedParams(ctx, m_origValue, m_twoDist ? m_origValue2 : -1.0f);
+    replayEdit(ctx);
+    refreshAllEdgeOpFaces(ctx.history, ctx.doc);
+}
+
 void EdgeOpController::commit(const IopContext& ctx) {
     if (!active()) return;
     materializr::BodyChangeScope trackBodies(ctx.doc, ctx.markBodyDirty, ctx.markMeshesDirty);
@@ -479,15 +525,9 @@ void EdgeOpController::commit(const IopContext& ctx) {
 
     // Confirming with no size set is a no-op - cancel out. In EDIT mode a zero
     // value would mean "remove this fillet" - surprising semantics, so treat it
-    // as cancel too: restore the ORIGINAL parameter (the live preview mutates
-    // the real op) and replay.
+    // as cancel too: put the saved state back, replay nothing.
     if (m_value < 0.01f) {
-        if (editing) {
-            writeEditedParams(ctx, m_origValue,
-                              m_twoDist ? m_origValue2 : -1.0f);
-            m_editPreview.replay(m_editingIndex, ctx.doc, ctx.history);
-            refreshAllEdgeOpFaces(ctx.history, ctx.doc);
-        }
+        if (editing) restoreEdit(ctx);
         finish(ctx);
         return;
     }
@@ -496,15 +536,12 @@ void EdgeOpController::commit(const IopContext& ctx) {
         // Update the existing op's parameter and rerun from that point so any
         // downstream ops (cuts, fillets stacked on this one, …) recompute too.
         writeEditedParams(ctx, m_value, m_twoDist ? m_value2 : -1.0f);
-        if (!m_editPreview.replay(m_editingIndex, ctx.doc, ctx.history)) {
+        if (!replayEdit(ctx)) {
             // The step couldn't rebuild on the current body (its edges
             // reference geometry a later feature consumed - the classic case
             // for a chamfer/fillet originally applied BEFORE those features).
-            // replay() already restored the pre-edit snapshot; put the op's
-            // parameter back and tell the user the honest remedy.
-            writeEditedParams(ctx, m_origValue,
-                              m_twoDist ? m_origValue2 : -1.0f);
-            refreshAllEdgeOpFaces(ctx.history, ctx.doc);
+            // The model and the op's old value are already back; tell the user
+            // the honest remedy.
             if (ctx.toast)
                 ctx.toast(materializr::tr(isFillet
                     ? "This fillet can't be rebuilt on the current body - its edges "
@@ -592,17 +629,12 @@ void EdgeOpController::cancel(const IopContext& ctx) {
     if (!active()) { finish(ctx); return; }
     materializr::BodyChangeScope trackBodies(ctx.doc, ctx.markBodyDirty, ctx.markMeshesDirty);
     if (m_editingIndex >= 0) {
-        // The live preview mutated the real op - restore the parameter it had
-        // when the edit began, then replay so the committed state (including
-        // downstream ops) returns. Replaying at the original value can itself
-        // fail for a step that no longer rebuilds; replay() falls back to the
-        // pre-edit snapshot, so cancelling never strands the model.
-        writeEditedParams(ctx, m_origValue, m_twoDist ? m_origValue2 : -1.0f);
-        m_editPreview.replay(m_editingIndex, ctx.doc, ctx.history);
-    } else if (bodyId() >= 0 && !snapshot().IsNull()) {
-        ctx.doc.updateBody(bodyId(), snapshot());
+        restoreEdit(ctx);
+    } else {
+        if (bodyId() >= 0 && !snapshot().IsNull())
+            ctx.doc.updateBody(bodyId(), snapshot());
+        refreshAllEdgeOpFaces(ctx.history, ctx.doc);   // new shape - rebind
     }
-    refreshAllEdgeOpFaces(ctx.history, ctx.doc);   // body replayed - rebind
     finish(ctx, /*keepSelection=*/m_editingIndex < 0);
 }
 

@@ -37,7 +37,7 @@ static TopoDS_Shape makeRectProfile(double w, double h) {
 
 // ─── Extrude Operation (NewBody mode) ───────────────────────────────────────
 
-class ExtrudeNewBodyOp : public Operation {
+class ExtrudeNewBodyOp : public OperationOf<ExtrudeNewBodyOp> {
 public:
     ExtrudeNewBodyOp(const TopoDS_Shape& profile, double distance)
         : m_profile(profile), m_distance(distance) {}
@@ -72,7 +72,7 @@ private:
 
 // ─── Extrude Operation (Subtract mode) ─────────────────────────────────────
 
-class ExtrudeSubtractOp : public Operation {
+class ExtrudeSubtractOp : public OperationOf<ExtrudeSubtractOp> {
 public:
     ExtrudeSubtractOp(int targetBodyId, const TopoDS_Shape& profile, double distance)
         : m_targetBodyId(targetBodyId), m_profile(profile), m_distance(distance) {}
@@ -113,7 +113,7 @@ private:
 
 // ─── Fillet Operation ───────────────────────────────────────────────────────
 
-class FilletOp : public Operation {
+class FilletOp : public OperationOf<FilletOp> {
 public:
     FilletOp(int bodyId, double radius)
         : m_bodyId(bodyId), m_radius(radius) {}
@@ -155,7 +155,7 @@ private:
 
 // ─── Chamfer Operation ──────────────────────────────────────────────────────
 
-class ChamferOp : public Operation {
+class ChamferOp : public OperationOf<ChamferOp> {
 public:
     ChamferOp(int bodyId, double distance)
         : m_bodyId(bodyId), m_distance(distance) {}

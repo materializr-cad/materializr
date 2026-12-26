@@ -7,30 +7,45 @@
 //  - ModeChangeUndoGuard: right before the fix, and easy to break with it.
 #include <gtest/gtest.h>
 
+#include "app/EdgeOpController.h"
 #include "app/HistoryEditPreview.h"
 #include "core/Document.h"
 #include "core/History.h"
+#include "core/SelectionManager.h"
 #include "io/ProjectIO.h"
 #include "modeling/AlignOp.h"
 #include "modeling/BooleanOp.h"
+#include "modeling/ChamferOp.h"
+#include "modeling/ConstructionAxisOp.h"
+#include "modeling/ConstructionPlaneOp.h"
+#include "modeling/DeleteSketchOp.h"
+#include "modeling/DuplicateSketchOp.h"
 #include "modeling/ExtrudeOp.h"
 #include "modeling/FilletOp.h"
+#include "modeling/MateSolver.h"
 #include "modeling/MirrorOp.h"
 #include "modeling/OperationFactory.h"
+#include "modeling/PatternOp.h"
 #include "modeling/PushPullOp.h"
 #include "modeling/RevolveOp.h"
+#include "modeling/ShellOp.h"
 #include "modeling/Sketch.h"
 #include "modeling/TransformOp.h"
 #include "test_tmp_path.h"
 
+#include <BRepBndLib.hxx>
 #include <BRepGProp.hxx>
 #include <BRepPrimAPI_MakeBox.hxx>
+#include <Bnd_Box.hxx>
 #include <GProp_GProps.hxx>
+#include <TopExp.hxx>
 #include <TopExp_Explorer.hxx>
+#include <TopTools_IndexedMapOfShape.hxx>
 #include <TopoDS.hxx>
 #include <gp_Ax3.hxx>
 #include <gp_Pln.hxx>
 
+#include <cmath>
 #include <cstdio>
 #include <map>
 #include <memory>
@@ -114,7 +129,7 @@ struct Scene {
 };
 
 // A later step that cannot follow the edit when `fail` is set.
-struct LaterStep : Operation {
+struct LaterStep : OperationOf<LaterStep> {
     bool fail = false;
     bool execute(Document&) override { return !fail; }
     bool undo(Document&) override { return true; }
@@ -694,27 +709,26 @@ TEST(ModeChangeUndo, ExtrudeToSubtractIsRefusedWhenAFilletUsesItsBody) {
     EXPECT_NEAR(volumeOf(s.doc, made), rounded, 1e-3);
 }
 
-// A live preview takes one snapshot and restores after EVERY refused frame.
+// A live preview takes one save and restores after EVERY refused frame.
 TEST(ModeChangeUndo, UndoAfterTwoRefusedPreviewFrames) {
     Scene s;
     auto* ex = s.extrude(ExtrudeMode::NewBody);
     ASSERT_TRUE(ex);
-    const int made = ex->createdBodyId();
     auto later = std::make_unique<LaterStep>();
     auto* raw = later.get();
     ASSERT_TRUE(s.hist.pushOperation(std::move(later), s.doc));
-    const TopoDS_Shape body = s.doc.getBody(made), blockA = s.doc.getBody(s.a);
     const std::string before = ex->serializeParams();
-    s.hist.snapshotAllEditState();
-    raw->fail = true;
+    HistoryEditPreview preview;
+    preview.begin(s.doc, s.hist);
     for (int frame = 0; frame < 2; ++frame) {
+        SCOPED_TRACE(frame);
+        // The refused frame of the loop before put `fail` back to false with
+        // everything else, so set it again.
+        raw->fail = true;
         ex->setMode(ExtrudeMode::Subtract);
-        ASSERT_FALSE(s.hist.editStep(0, s.doc, /*transactional=*/false));
-        s.doc.putBody(made, body);
-        s.doc.putBody(s.a, blockA);
-        s.hist.restoreAllEditState();
-        s.hist.markFullyApplied();
-        ASSERT_TRUE(ex->deserializeParams(before));
+        ASSERT_FALSE(preview.replay(0, s.doc, s.hist));
+        // The refused frame restored the step as well as the model.
+        ASSERT_EQ(ex->serializeParams(), before);
     }
     ASSERT_TRUE(s.hist.undo(s.doc));
     ASSERT_TRUE(s.hist.undo(s.doc));
@@ -912,6 +926,13 @@ TEST(EditStepDrag, KeepsTheBodyOfAStepThatComesBack) {
             if (there) d.created.push_back(made);
             return d;
         }
+        // Derived from another mock: the inherited pair would slice this off.
+        std::unique_ptr<Operation> clone() const override {
+            return std::make_unique<Maker>(*this);
+        }
+        void copyFrom(const Operation& other) override {
+            *this = static_cast<const Maker&>(other);
+        }
     };
     auto op = std::make_unique<Maker>();
     auto* raw = op.get();
@@ -1051,8 +1072,9 @@ static void dragWithTwoRefusals(Scene& s, FilletOp* fillet, LaterStep* refuser, 
         return preview.replay(0, s.doc, s.hist);
     };
     ASSERT_TRUE(frame(1.5));
-    refuser->fail = true;
     for (int i = 0; i < 2; ++i) {
+        // A refused frame puts all steps back, this one too - set it again.
+        refuser->fail = true;
         ASSERT_FALSE(frame(2.0));
         afterRefusal(i);
     }
@@ -1135,6 +1157,534 @@ TEST(EditStepDrag, KeepsTheNewBodyWithABreakpointSet) {
         EXPECT_GT(volumeOf(s.doc, s.a), kA - 100) << "A keeps the pocket";
     }
     EXPECT_EQ(s.hist.getBreakpoint(), 0);
+}
+
+// ---- Cancel of a drag ---------------------------------------------------------
+//
+// These use the controller of the app: click the fillet, drag its arrow, Cancel.
+// Cancel puts the model back as it was before the drag. A change that waits in the
+// History panel is not in the model, and it keeps waiting.
+
+namespace {
+struct Drag : EdgeOpController {
+    Scene& s;
+    SelectionManager selection;
+    IopContext ctx{s.doc, s.hist, selection, [] {}};
+    explicit Drag(Scene& scene) : s(scene) {}
+    bool begin(int step, int body) { return beginEdgeOpEdit(ctx, step, body); }
+    // Pulls the arrow out until the value is `size`. The camera looks along the edge.
+    void to(double size) {
+        Bnd_Box bb;
+        BRepBndLib::Add(edgeStepBefore(), bb);
+        const gp_Pnt lo = bb.CornerMin(), hi = bb.CornerMax();
+        const glm::vec3 c((lo.X() + hi.X()) / 2, (lo.Y() + hi.Y()) / 2, (lo.Z() + hi.Z()) / 2);
+        glm::vec3 out = mid() - c, along(0.0f);
+        for (int i = 0; i < 3; ++i)
+            if (std::abs(out[i]) < 1e-3f) { out[i] = 0; along[i] = 1; }
+        IopViewport vp;
+        vp.toScreen = [](const glm::vec3&, glm::vec2& p) { p = {0, 0}; return true; };
+        vp.camPos = mid() - along * 100.0f;
+        vp.camTarget = mid();
+        vp.rayDir = along;
+        vp.rayOrigin = vp.camPos + glm::normalize(out) * (float)size;
+        vp.clicked = vp.down = vp.dragging = true;
+        onViewportInput(vp, ctx);
+        vp.clicked = vp.down = vp.dragging = false;
+        onViewportInput(vp, ctx);
+    }
+    TopoDS_Shape edgeStepBefore() const {
+        const Operation* op = s.hist.getStep(0);
+        if (auto* f = dynamic_cast<const FilletOp*>(op)) return f->getPreviousShape();
+        return dynamic_cast<const ChamferOp*>(op)->getPreviousShape();
+    }
+};
+
+// All that the user can see of the model.
+struct Look {
+    std::map<int, std::pair<double, double>> bodies;  // volume, centre X
+    std::map<int, std::pair<double, double>> sketches;
+    std::map<int, double> planes;
+    std::map<int, size_t> photos;  // plane id, bytes
+    std::vector<int> axes;
+    std::map<int, std::vector<std::vector<int>>> faceIds;
+    int step = -1, failed = -1;
+    explicit Look(const Scene& s) : step(s.hist.currentStep()), failed(s.hist.lastReplayFailure()) {
+        auto mm = [](double v) { return std::round(v * 1e4) / 1e4 + 0.0; };
+        for (int id : s.doc.getAllBodyIds()) {
+            bodies[id] = {mm(volumeOf(s.doc, id)), mm(centreX(s.doc, id))};
+            if (auto* ids = s.doc.bodyFaceIds(id))
+                for (const auto& f : *ids) faceIds[id].push_back(f.ids);
+        }
+        for (int id : s.doc.getAllSketchIds()) {
+            const gp_Pnt o = s.doc.getSketch(id)->getPlane().Location();
+            sketches[id] = {mm(o.X()), mm(o.Z())};
+        }
+        for (int id : s.doc.getAllPlaneIds()) {
+            planes[id] = mm(s.doc.getPlane(id)->plane.Location().Z());
+            if (auto* photo = s.doc.getRefImage(id)) photos[id] = photo->fileBytes.size();
+        }
+        axes = s.doc.getAllAxisIds();
+    }
+};
+void expectSame(const Look& now, const Look& before) {
+    EXPECT_EQ(now.bodies, before.bodies);
+    EXPECT_EQ(now.sketches, before.sketches);
+    EXPECT_EQ(now.planes, before.planes);
+    EXPECT_EQ(now.photos, before.photos);
+    EXPECT_EQ(now.axes, before.axes);
+    EXPECT_EQ(now.faceIds, before.faceIds);
+    EXPECT_EQ(now.step, before.step);
+    EXPECT_EQ(now.failed, before.failed);
+}
+// A hollow A, open on the side x = 20.
+bool shellOnA(Scene& s) {
+    auto op = std::make_unique<ShellOp>();
+    op->setBody(s.a);
+    op->setThickness(0.5);
+    for (TopExp_Explorer f(s.doc.getBody(s.a), TopAbs_FACE); f.More(); f.Next()) {
+        GProp_GProps g;
+        BRepGProp::SurfaceProperties(f.Current(), g);
+        if (std::abs(g.CentreOfMass().X() - 20) < 1e-6) op->addFaceToRemove(TopoDS::Face(f.Current()));
+    }
+    return s.hist.pushOperation(std::move(op), s.doc);
+}
+// The settings of every step, as the panel shows them.
+std::vector<std::string> settingsOf(const Scene& s) {
+    std::vector<std::string> all;
+    for (const auto& op : s.hist.operations()) all.push_back(op->serializeParams());
+    return all;
+}
+// A face id is of use only if its face is in the body.
+void expectFaceIdsNameRealFaces(const Scene& s) {
+    for (int id : s.doc.getAllBodyIds()) {
+        auto* ids = s.doc.bodyFaceIds(id);
+        if (!ids) continue;
+        TopTools_IndexedMapOfShape faces;
+        TopExp::MapShapes(s.doc.getBody(id), TopAbs_FACE, faces);
+        for (const auto& f : *ids)
+            EXPECT_TRUE(faces.Contains(f.face)) << "body " << id << " does not have a named face";
+    }
+}
+void dragAndCancel(Scene& s, double size = 3) {
+    const Look before(s);
+    const auto settings = settingsOf(s);
+    Drag drag(s);
+    ASSERT_TRUE(drag.begin(0, s.a));
+    drag.to(size);
+    drag.cancel(drag.ctx);
+    expectSame(Look(s), before);
+    EXPECT_EQ(settingsOf(s), settings);
+    expectFaceIdsNameRealFaces(s);
+}
+} // namespace
+
+TEST(EditStepDragCancel, TheDragReallyChangesTheModel) {
+    Scene s;
+    auto* fillet = filletOn(s, s.a);
+    ASSERT_TRUE(fillet);
+    const double before = volumeOf(s.doc, s.a);
+    Drag drag(s);
+    ASSERT_TRUE(drag.begin(0, s.a));
+    drag.to(3);
+    EXPECT_NEAR(fillet->getRadius(), 3, 1e-6);
+    EXPECT_LT(volumeOf(s.doc, s.a), before - 1);
+    drag.cancel(drag.ctx);
+    EXPECT_NEAR(volumeOf(s.doc, s.a), before, 1e-3);
+}
+
+TEST(EditStepDragCancel, AnUnappliedNewBodyExtrudeKeepsWaiting) {
+    Scene s;
+    auto* fillet = filletOn(s, s.a);
+    ASSERT_TRUE(fillet);
+    auto* ex = s.extrude(ExtrudeMode::Subtract);
+    ASSERT_TRUE(ex);
+    const Look applied(s);
+    ex->setMode(ExtrudeMode::NewBody);  // no Apply
+    for (int i = 0; i < 2; ++i) {
+        SCOPED_TRACE(i);
+        ASSERT_NO_FATAL_FAILURE(dragAndCancel(s));
+        EXPECT_EQ(ex->getMode(), ExtrudeMode::NewBody) << "the waiting change is gone";
+        EXPECT_EQ(fillet->getRadius(), 1);
+    }
+    // Undo and redo of the step, and then Apply, still work.
+    ASSERT_TRUE(s.hist.undo(s.doc));
+    EXPECT_EQ(s.bodies(), 2u);
+    EXPECT_GT(volumeOf(s.doc, s.a), kA - 100) << "undo left the pocket";
+    ex->setMode(ExtrudeMode::Subtract);
+    ASSERT_TRUE(s.hist.redo(s.doc));
+    expectSame(Look(s), applied);
+    ex->setMode(ExtrudeMode::NewBody);
+    ASSERT_TRUE(s.apply(1));
+    EXPECT_EQ(s.bodies(), 3u);
+}
+
+// Click the fillet and press Cancel at once. The click alone rebuilds the model.
+TEST(EditStepDragCancel, CancelWithoutADrag) {
+    Scene s;
+    ASSERT_TRUE(filletOn(s, s.a));
+    auto* ex = s.extrude(ExtrudeMode::Subtract);
+    ASSERT_TRUE(ex);
+    ex->setMode(ExtrudeMode::NewBody);  // no Apply
+    const Look before(s);
+    Drag drag(s);
+    ASSERT_TRUE(drag.begin(0, s.a));
+    drag.cancel(drag.ctx);
+    expectSame(Look(s), before);
+}
+
+// A drag to zero and Confirm means the same as Cancel.
+TEST(EditStepDragCancel, ConfirmAtZeroIsACancel) {
+    Scene s;
+    ASSERT_TRUE(filletOn(s, s.a));
+    auto* ex = s.extrude(ExtrudeMode::Subtract);
+    ASSERT_TRUE(ex);
+    ex->setMode(ExtrudeMode::NewBody);  // no Apply
+    const Look before(s);
+    Drag drag(s);
+    ASSERT_TRUE(drag.begin(0, s.a));
+    drag.to(3);
+    drag.to(-1);
+    drag.commit(drag.ctx);
+    expectSame(Look(s), before);
+    EXPECT_EQ(ex->getMode(), ExtrudeMode::NewBody);
+}
+
+// A step list that changes under a session makes its save unusable: restore
+// refuses and changes nothing - not even the steps it would have restored.
+TEST(EditStepDragCancel, AChangedStepListMakesRestoreRefuse) {
+    Scene s;
+    auto* fillet = filletOn(s, s.a);
+    ASSERT_TRUE(fillet);
+    ASSERT_TRUE(s.extrude(ExtrudeMode::Subtract));
+    HistoryEditPreview preview;
+    preview.begin(s.doc, s.hist);
+    fillet->setRadius(2);
+    ASSERT_TRUE(preview.replay(0, s.doc, s.hist));  // one good frame moves the model
+    ASSERT_TRUE(s.hist.removeStep(1, s.doc));       // the list changes under the drag
+    const Look afterRemove(s);
+    const auto settingsAfterRemove = settingsOf(s);
+    EXPECT_FALSE(preview.restore(s.doc, s.hist));
+    expectSame(Look(s), afterRemove);
+    EXPECT_EQ(settingsOf(s), settingsAfterRemove);
+    EXPECT_EQ(fillet->getRadius(), 2) << "restore touched a step it must not touch";
+}
+
+TEST(EditStepDragCancel, AfterARefusedFrame) {
+    Scene s;
+    ASSERT_TRUE(filletOn(s, s.a));
+    auto* ex = s.extrude(ExtrudeMode::Subtract);
+    ASSERT_TRUE(ex);
+    auto* refuser = pushLater(s);
+    ex->setMode(ExtrudeMode::NewBody);  // no Apply
+    const Look before(s);
+    Drag drag(s);
+    ASSERT_TRUE(drag.begin(0, s.a));
+    drag.to(2);
+    refuser->fail = true;
+    drag.to(3);
+    refuser->fail = false;
+    drag.cancel(drag.ctx);
+    expectSame(Look(s), before);
+}
+
+// The radius typed in the panel for the dragged fillet itself also waits.
+TEST(EditStepDragCancel, AWaitingRadiusOfTheDraggedFillet) {
+    Scene s;
+    auto* fillet = filletOn(s, s.a);
+    ASSERT_TRUE(fillet);
+    fillet->setRadius(2.123456789);  // no Apply
+    ASSERT_NO_FATAL_FAILURE(dragAndCancel(s));
+    EXPECT_EQ(fillet->getRadius(), 2.123456789);
+}
+
+TEST(EditStepDragCancel, AWaitingDistanceOfTheDraggedChamfer) {
+    Scene s;
+    auto op = std::make_unique<ChamferOp>();
+    op->setBody(s.a);
+    TopExp_Explorer edge(s.doc.getBody(s.a), TopAbs_EDGE);
+    op->setEdges({TopoDS::Edge(edge.Current())});
+    op->setDistance(1);
+    auto* chamfer = op.get();
+    ASSERT_TRUE(s.hist.pushOperation(std::move(op), s.doc));
+    chamfer->setDistance(1.5);
+    chamfer->setDistance2(2.5);  // no Apply
+    ASSERT_NO_FATAL_FAILURE(dragAndCancel(s));
+    EXPECT_EQ(chamfer->getDistance(), 1.5);
+    EXPECT_EQ(chamfer->getDistance2(), 2.5);
+}
+
+TEST(EditStepDragCancel, AWaitingMoveLeavesTheSketchInPlace) {
+    Scene s;
+    ASSERT_TRUE(filletOn(s, s.a));
+    ASSERT_TRUE(s.extrude(ExtrudeMode::Subtract));
+    const int onA = s.sketchRect(0, 0, 5, 5);
+    s.doc.getSketch(onA)->setSourceBody(s.a);
+    auto op = std::make_unique<TransformOp>();
+    op->setBodyId(s.a);
+    op->setType(TransformType::Translate);
+    op->setTranslation(5, 0, 0);
+    op->addFollowSketch(onA);
+    auto* move = op.get();
+    ASSERT_TRUE(s.hist.pushOperation(std::move(op), s.doc));
+    ASSERT_NEAR(s.doc.getSketch(onA)->getPlane().Location().X(), 5, 1e-6);
+    move->setTranslation(50, 0, 0);  // no Apply
+    ASSERT_NO_FATAL_FAILURE(dragAndCancel(s));
+}
+
+TEST(EditStepDragCancel, AWaitingOffsetOfAPlane) {
+    Scene s;
+    ASSERT_TRUE(filletOn(s, s.a));
+    auto op = std::make_unique<ConstructionPlaneOp>();
+    op->setType(PlaneCreationType::OffsetFromPlane);
+    op->setBasePlane(gp_Pln(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1)));
+    op->setOffset(10);
+    auto* plane = op.get();
+    ASSERT_TRUE(s.hist.pushOperation(std::move(op), s.doc));
+    plane->setOffset(25);  // no Apply
+    ASSERT_NO_FATAL_FAILURE(dragAndCancel(s));
+}
+
+// A step above the waiting change must know the block as it is in the model.
+TEST(EditStepDragCancel, UndoOfAShellAboveTheWaitingChange) {
+    Scene s;
+    ASSERT_TRUE(filletOn(s, s.a));
+    auto* ex = s.extrude(ExtrudeMode::Subtract);
+    ASSERT_TRUE(ex);
+    const Look beforeShell(s);
+    ASSERT_TRUE(shellOnA(s));
+    ASSERT_LT(volumeOf(s.doc, s.a), kA / 2);
+    ex->setMode(ExtrudeMode::NewBody);  // no Apply
+    ASSERT_NO_FATAL_FAILURE(dragAndCancel(s, 1.5));
+    ASSERT_TRUE(s.hist.undo(s.doc));
+    EXPECT_EQ(Look(s).bodies, beforeShell.bodies);
+}
+
+// The refused frame stops below these steps, so the frame took their results away.
+TEST(EditStepDragCancel, ARefusedLastFrameGivesBackWhatTheStepsAboveMade) {
+    Scene s;
+    ASSERT_TRUE(filletOn(s, s.a));
+    auto* refuser = pushLater(s);
+    ASSERT_TRUE(refuser);
+    ASSERT_TRUE(s.hist.pushOperation(std::make_unique<ConstructionAxisOp>(), s.doc));
+    auto planeOp = std::make_unique<ConstructionPlaneOp>();
+    planeOp->setType(PlaneCreationType::OffsetFromPlane);
+    planeOp->setBasePlane(gp_Pln(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1)));
+    planeOp->setOffset(10);
+    ASSERT_TRUE(s.hist.pushOperation(std::move(planeOp), s.doc));
+    RefImageEntry photo;
+    photo.fileBytes = {1, 2, 3};
+    s.doc.setRefImage(s.doc.getAllPlaneIds().at(0), photo);
+    const int first = s.sketchRect(0, 0, 5, 5), second = s.sketchRect(0, 0, 7, 7);
+    auto dup = std::make_unique<DuplicateSketchOp>();
+    dup->setCopy(std::make_shared<Sketch>(*s.doc.getSketch(first)), first, "Copy");
+    ASSERT_TRUE(s.hist.pushOperation(std::move(dup), s.doc));
+    auto del = std::make_unique<DeleteSketchOp>();
+    del->setSketchId(second);
+    ASSERT_TRUE(s.hist.pushOperation(std::move(del), s.doc));
+    ASSERT_EQ(s.doc.getAllSketchIds().size(), 2u);
+
+    const Look before(s);
+    const auto settings = settingsOf(s);
+    Drag drag(s);
+    ASSERT_TRUE(drag.begin(0, s.a));
+    refuser->fail = true;
+    drag.to(3);
+    drag.cancel(drag.ctx);
+    refuser->fail = false;
+    expectSame(Look(s), before);
+    EXPECT_EQ(settingsOf(s), settings);
+    ASSERT_TRUE(s.hist.undo(s.doc));
+    EXPECT_TRUE(s.doc.getSketch(second)) << "undo did not give the deleted sketch back";
+    ASSERT_TRUE(s.hist.undo(s.doc));
+    EXPECT_EQ(s.doc.getAllSketchIds(), (std::vector<int>{first, second}));
+}
+
+TEST(EditStepDragCancel, UndoOfADeletedSketchAndItsBody) {
+    Scene s;
+    ASSERT_TRUE(filletOn(s, s.a));
+    const int sid = s.sketchRect(0, 0, 5, 5);
+    const Look beforeDelete(s);
+    auto del = std::make_unique<DeleteSketchOp>();
+    del->setSketchId(sid);
+    del->addBodyDelete(s.b);
+    ASSERT_TRUE(s.hist.pushOperation(std::move(del), s.doc));
+    ASSERT_EQ(s.bodies(), 1u);
+    ASSERT_NO_FATAL_FAILURE(dragAndCancel(s));
+    ASSERT_TRUE(s.hist.undo(s.doc));
+    EXPECT_EQ(Look(s).bodies, beforeDelete.bodies);
+    EXPECT_EQ(Look(s).sketches, beforeDelete.sketches);
+}
+
+// The steps hold pointers to the sketch objects, so the same objects must come back,
+// with their old contents, also when the drag took one out or put another in.
+TEST(EditStepDragCancel, TheSameSketchObjectsComeBack) {
+    Scene s;
+    ASSERT_TRUE(filletOn(s, s.a));
+    const int out = s.sketchRect(0, 0, 5, 5), swapped = s.sketchRect(0, 0, 7, 7);
+    const auto outObj = s.doc.getSketch(out), swappedObj = s.doc.getSketch(swapped);
+    const gp_Pln moved(gp_Pnt(99, 0, 0), gp_Dir(0, 0, 1));
+    const Look before(s);
+    HistoryEditPreview preview;
+    preview.begin(s.doc, s.hist);
+    outObj->setPlane(moved);
+    s.doc.removeSketch(out);
+    swappedObj->setPlane(moved);
+    s.doc.putSketch(swapped, std::make_shared<Sketch>());
+    ASSERT_TRUE(preview.restore(s.doc, s.hist));
+    expectSame(Look(s), before);
+    EXPECT_EQ(s.doc.getSketch(out), outObj);
+    EXPECT_EQ(s.doc.getSketch(swapped), swappedObj);
+}
+
+// The screen must follow when Cancel puts an old colour back on another body.
+TEST(EditStepDragCancel, MarksABodyWhoseColourWentBack) {
+    Scene s;
+    ASSERT_TRUE(filletOn(s, s.a));
+    const glm::vec3 old = s.doc.getBodyColor(s.b);
+    std::vector<int> marked;
+    Drag drag(s);
+    drag.ctx.markBodyDirty = [&](int id) { marked.push_back(id); };
+    ASSERT_TRUE(drag.begin(0, s.a));
+    s.doc.setBodyColor(s.b, glm::vec3(1, 0, 0));
+    marked.clear();
+    drag.cancel(drag.ctx);
+    EXPECT_EQ(s.doc.getBodyColor(s.b), old);
+    EXPECT_EQ(std::count(marked.begin(), marked.end(), s.b), 1);
+}
+
+// Another part of the app adds a step during the drag, and then a step refuses a
+// frame. The copies do not fit the new list, but the model must not stay half built.
+TEST(EditStepDragCancel, ARefusedFrameAfterAnAddedStepKeepsTheModelWhole) {
+    Scene s;
+    ASSERT_TRUE(filletOn(s, s.a));
+    ASSERT_TRUE(s.extrude(ExtrudeMode::Subtract));
+    auto* refuser = pushLater(s);
+    Drag drag(s);
+    ASSERT_TRUE(drag.begin(0, s.a));
+    ASSERT_TRUE(s.mirror(true));
+    const double a = volumeOf(s.doc, s.a);
+    const size_t bodies = s.bodies();
+    const int current = s.hist.currentStep();
+    refuser->fail = true;
+    drag.to(3);
+    EXPECT_NEAR(volumeOf(s.doc, s.a), a, 1e-6);
+    EXPECT_EQ(s.bodies(), bodies);
+    EXPECT_EQ(s.hist.currentStep(), current);
+    EXPECT_NEAR(stepAs<FilletOp>(s.hist, 0)->getRadius(), 1, 1e-6);
+}
+
+// A thread re-cut that a frame started must not land after the model went back.
+TEST(EditStepDragCancel, StopsAThreadRecutThatTheDragStarted) {
+    Scene s;
+    ASSERT_TRUE(filletOn(s, s.a));
+    auto* refuser = pushLater(s);
+    int stops = 0;
+    Drag drag(s);
+    drag.ctx.dropThreadRecuts = [&] { ++stops; };
+    ASSERT_TRUE(drag.begin(0, s.a));
+    drag.to(2);
+    EXPECT_EQ(stops, 0) << "a good frame must keep its re-cut";
+    refuser->fail = true;
+    drag.to(3);
+    EXPECT_GT(stops, 0) << "a refused frame puts the model back too";
+    stops = 0;
+    drag.cancel(drag.ctx);
+    EXPECT_EQ(stops, 1);
+}
+
+// Confirm that a later step refuses leaves the waiting radius as it was typed.
+TEST(EditStepDragCancel, ARefusedConfirmKeepsTheWaitingRadius) {
+    Scene s;
+    auto* fillet = filletOn(s, s.a);
+    ASSERT_TRUE(fillet);
+    // A move gives every face a new place: the step must keep the faces it made.
+    auto move = std::make_unique<TransformOp>();
+    move->setBodyId(s.a);
+    move->setType(TransformType::Translate);
+    move->setTranslation(5, 0, 0);
+    ASSERT_TRUE(s.hist.pushOperation(std::move(move), s.doc));
+    auto* refuser = pushLater(s);
+    fillet->setRadius(2.123456789);  // no Apply
+    const Look before(s);
+    const auto settings = settingsOf(s);
+    Drag drag(s);
+    ASSERT_TRUE(drag.begin(0, s.a));
+    drag.to(3);
+    refuser->fail = true;
+    drag.commit(drag.ctx);
+    refuser->fail = false;
+    expectSame(Look(s), before);
+    EXPECT_EQ(settingsOf(s), settings);
+    EXPECT_EQ(fillet->getRadius(), 2.123456789);
+}
+
+// ---- Cancel with nothing waiting in the panel ---------------------------------
+
+TEST(EditStepDragCancelGuard, UndoOfAShell) {
+    Scene s;
+    ASSERT_TRUE(filletOn(s, s.a));
+    const Look beforeShell(s);
+    ASSERT_TRUE(shellOnA(s));
+    ASSERT_NO_FATAL_FAILURE(dragAndCancel(s, 1.5));
+    ASSERT_TRUE(s.hist.undo(s.doc));
+    EXPECT_EQ(Look(s).bodies, beforeShell.bodies);
+}
+
+TEST(EditStepDragCancelGuard, AnUndoneStepStaysUndone) {
+    Scene s;
+    ASSERT_TRUE(filletOn(s, s.a));
+    ASSERT_TRUE(s.extrude(ExtrudeMode::Subtract));
+    const Look applied(s);
+    ASSERT_TRUE(s.hist.undo(s.doc));
+    ASSERT_NO_FATAL_FAILURE(dragAndCancel(s));
+    ASSERT_TRUE(s.hist.canRedo());
+    ASSERT_TRUE(s.hist.redo(s.doc));
+    expectSame(Look(s), applied);
+}
+
+// The solver keeps the shape of a mated body from before the mate moved it.
+TEST(EditStepDragCancelGuard, AMatedBodyKeepsItsFilletAtTheNextStep) {
+    Scene s;
+    ASSERT_TRUE(filletOn(s, s.a));
+    s.doc.setGroundedBody(s.b);
+    Mate m{};
+    m.type = MateType::Fasten;
+    m.bodyA = s.b;
+    m.bodyB = s.a;
+    m.offset = 100;
+    s.doc.addMate(m);
+    ASSERT_TRUE(pushLater(s));
+    ASSERT_NEAR(centreX(s.doc, s.a), 110, 0.5);
+    ASSERT_NO_FATAL_FAILURE(dragAndCancel(s));
+    const Look before(s);
+    ASSERT_TRUE(pushLater(s));
+    EXPECT_EQ(Look(s).bodies, before.bodies);
+}
+
+// ---- Two refused frames in one drag -------------------------------------------
+
+TEST(EditStepDrag, UndoOfAPatternAfterTwoRefusedFrames) {
+    Scene s;
+    auto* fillet = filletOn(s, s.b);
+    ASSERT_TRUE(fillet);
+    auto* refuser = pushLater(s);
+    auto op = std::make_unique<PatternOp>();
+    op->setBody(s.a);
+    op->setType(PatternType::Linear);
+    op->setCount(3);
+    op->setLinearSpacing(50, 0, 0);
+    ASSERT_TRUE(s.hist.pushOperation(std::move(op), s.doc));
+    ASSERT_EQ(s.bodies(), 4u);
+    HistoryEditPreview preview;
+    preview.begin(s.doc, s.hist);
+    for (int i = 0; i < 2; ++i) {
+        refuser->fail = true;  // a refused frame puts all steps back, this one too
+        fillet->setRadius(2);
+        ASSERT_FALSE(preview.replay(0, s.doc, s.hist));
+    }
+    ASSERT_EQ(s.bodies(), 4u);
+    ASSERT_TRUE(s.hist.undo(s.doc));
+    EXPECT_EQ(s.bodies(), 2u) << "the pattern does not know its copies";
 }
 
 // Four steps; step 2 fails when step 0 is edited, so 2 and 3 wait above the tip.
@@ -1256,6 +1806,13 @@ TEST(EditStepBreakpoint, TheWarningFollowsItsStepWhenAStepGoesBelowAThread) {
             OperationDiff d;
             d.modifiedBefore.push_back({body, TopoDS_Shape()});
             return d;
+        }
+        // Derived from another mock: the inherited pair would slice this off.
+        std::unique_ptr<Operation> clone() const override {
+            return std::make_unique<OnA>(*this);
+        }
+        void copyFrom(const Operation& other) override {
+            *this = static_cast<const OnA&>(other);
         }
     };
     auto onBody = [](int body, const char* type) {

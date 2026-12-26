@@ -21,7 +21,7 @@ using namespace materializr;
 
 namespace {
 
-class MockAddBodyOp : public Operation {
+class MockAddBodyOp : public OperationOf<MockAddBodyOp> {
 public:
     bool execute(Document& doc) override {
         m_id = doc.addBody(BRepPrimAPI_MakeBox(10, 10, 10).Shape(), "Box");

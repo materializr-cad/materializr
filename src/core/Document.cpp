@@ -792,6 +792,107 @@ void Document::clear() {
     m_groundedBody = -1;
 }
 
+// ---- Save / restore of everything a drag can move ---------------------------
+
+Document::State Document::saveState() const {
+    State s;
+    s.bodies = m_bodies;
+    s.folders = m_folders;
+    s.bodyTombstones = m_bodyTombstones;
+    s.planes = m_planes;
+    s.refImages = m_refImages;
+    s.meshTraces = m_meshTraces;
+    s.axes = m_axes;
+    s.sketches = m_sketches;
+    for (const auto& e : m_sketches)
+        if (e.sketch) s.sketchContents.emplace(e.id, *e.sketch);
+    s.bodyFaceIds = m_bodyFaceIds;
+    s.bodyLedgers = m_bodyLedgers;
+    s.mates = m_mates;
+    s.mateBases = m_mateBases;
+    s.mateSketchPlanes = m_mateSketchPlanes;
+    s.groundedBody = m_groundedBody;
+    s.mateSolveError = m_mateSolveError;
+    return s;
+}
+
+void Document::restoreState(const State& s) {
+    // The event diff first: which ids are going and coming. Everything else
+    // is a wholesale put-back, so the lists below are computed before any of
+    // them is touched.
+    std::vector<int> goneBodies;
+    for (const auto& b : m_bodies) {
+        bool saved = false;
+        for (const auto& sb : s.bodies)
+            if (sb.id == b.id) { saved = true; break; }
+        if (!saved) goneBodies.push_back(b.id);
+    }
+    auto idDiff = [&](const std::vector<int>& now, const std::vector<int>& was,
+                         std::vector<int>& outGone, std::vector<int>& outNew,
+                         std::vector<int>& outKept) {
+        for (int id : now) {
+            bool inSave = std::find(was.begin(), was.end(), id) != was.end();
+            if (!inSave) outGone.push_back(id);
+            else outKept.push_back(id);
+        }
+        for (int id : was)
+            if (std::find(now.begin(), now.end(), id) == now.end()) outNew.push_back(id);
+    };
+    std::vector<int> curPlaneIds, savePlaneIds, curAxisIds, saveAxisIds;
+    for (const auto& p : m_planes) curPlaneIds.push_back(p.id);
+    for (const auto& p : s.planes) savePlaneIds.push_back(p.id);
+    for (const auto& a : m_axes) curAxisIds.push_back(a.id);
+    for (const auto& a : s.axes) saveAxisIds.push_back(a.id);
+    std::vector<int> planesGone, planesNew, planesKept;
+    std::vector<int> axesGone, axesNew, axesKept;
+    idDiff(curPlaneIds, savePlaneIds, planesGone, planesNew, planesKept);
+    idDiff(curAxisIds, saveAxisIds, axesGone, axesNew, axesKept);
+
+    // Put everything back. The sketches come back as the SAME objects, with
+    // the saved contents assigned into them: the open session and the steps
+    // point at those objects.
+    m_bodies = s.bodies;
+    m_folders = s.folders;
+    m_bodyTombstones = s.bodyTombstones;
+    m_planes = s.planes;
+    m_refImages = s.refImages;
+    m_meshTraces = s.meshTraces;
+    m_axes = s.axes;
+    m_bodyFaceIds = s.bodyFaceIds;
+    m_bodyLedgers = s.bodyLedgers;
+    m_mates = s.mates;
+    m_mateBases = s.mateBases;
+    m_mateSketchPlanes = s.mateSketchPlanes;
+    m_groundedBody = s.groundedBody;
+    m_mateSolveError = s.mateSolveError;
+    m_sketches = s.sketches;
+    for (const auto& [id, contents] : s.sketchContents)
+        *m_sketches[findSketchIndex(id)].sketch = contents;
+    // The id counters stay where the drag left them: an id given out during
+    // it is never given out again.
+
+    // Events only now, with every member in place. Bodies first (the renderer
+    // drops the slot before anything else queries the scene), then the
+    // planes and axes that go, come back or changed, then one modified event.
+    if (m_eventBus) {
+        for (int id : goneBodies)
+            m_eventBus->publish(materializr::BodyRemovedEvent{id});
+        for (int id : planesGone)
+            m_eventBus->publish(materializr::PlaneRemovedEvent{id});
+        for (int id : planesNew)
+            m_eventBus->publish(materializr::PlaneAddedEvent{id});
+        for (int id : planesKept)
+            m_eventBus->publish(materializr::PlaneChangedEvent{id});
+        for (int id : axesGone)
+            m_eventBus->publish(materializr::AxisRemovedEvent{id});
+        for (int id : axesNew)
+            m_eventBus->publish(materializr::AxisAddedEvent{id});
+        for (int id : axesKept)
+            m_eventBus->publish(materializr::AxisChangedEvent{id});
+        m_eventBus->publish(materializr::DocumentModifiedEvent{true});
+    }
+}
+
 // ---- Folders ---------------------------------------------------------------
 
 int Document::addFolder(const std::string& name) {

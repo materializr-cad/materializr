@@ -354,7 +354,12 @@ void PropertiesPanel::renderContent() {
                 ImGui::CalcTextSize("0000000").x +
                 2.0f * (ImGui::GetFrameHeight() +
                         ImGui::GetStyle().ItemInnerSpacing.x));
+            // While a live interactive op owns the top of history the panel
+            // must not change the model under it: value fields and Apply stay
+            // off until it commits or cancels (see HistoryPanel's lock).
+            ImGui::BeginDisabled(m_historyLocked);
             const_cast<Operation*>(op)->renderProperties();
+            ImGui::EndDisabled();
             ImGui::PopItemWidth();
 
             // Enter commits the edit directly - the Apply button stays as the
@@ -367,7 +372,15 @@ void PropertiesPanel::renderContent() {
             ImGui::Spacing();
             ImGui::Separator();
 
-            if (ImGui::Button(materializr::tr("Apply Changes"), ImVec2(-1, 0)) || enterCommits) {
+            // BeginDisabled alone would not stop the keyboard path:
+            // enterCommits reads ImGui input state directly, so test the
+            // lock flag too.
+            const bool applyEnabled = !m_historyLocked;
+            ImGui::BeginDisabled(m_historyLocked);
+            const bool applyClicked =
+                ImGui::Button(materializr::tr("Apply Changes"), ImVec2(-1, 0));
+            ImGui::EndDisabled();
+            if ((applyClicked || enterCommits) && applyEnabled) {
                 if (m_document) {
                     // Carry any inline circle-diameter edit into later snapshots
                     // of the same sketch before replaying (see HistoryPanel).
@@ -378,9 +391,14 @@ void PropertiesPanel::renderContent() {
 
             ImGui::Spacing();
 
-            // Enabled/disabled toggle
+            // Enabled/disabled toggle - off while the history is locked (a
+            // live op owns the model right now).
+            ImGui::BeginDisabled(m_historyLocked);
             bool enabled = op->isEnabled();
-            if (ImGui::Checkbox(materializr::tr("Enabled"), &enabled)) {
+            const bool enabledToggled =
+                ImGui::Checkbox(materializr::tr("Enabled"), &enabled);
+            ImGui::EndDisabled();
+            if (enabledToggled) {
                 if (m_document) {
                     // In-place toggle - preserves base bodies the op modifies
                     // (replayAll's doc.clear() would delete them).
@@ -572,6 +590,8 @@ void PropertiesPanel::renderContent() {
         ImGui::TextColored(materializr::accentText(), "%s", selText);
         ImGui::Separator();
 
+        // These editors change the model too (constraints push a step).
+        ImGui::BeginDisabled(m_historyLocked);
         // Parametric-link hint for a selected sketch (what it drives, and whether
         // moving it independently has detached it from that body).
         if (sketchLike && parentSketchId >= 0 && m_linkInfo) {
@@ -615,6 +635,7 @@ void PropertiesPanel::renderContent() {
         } else {
             renderSubShapeProperties(*m_selection);
         }
+        ImGui::EndDisabled();
     }
     // Case 4: Nothing selected
     else {
@@ -628,10 +649,12 @@ void PropertiesPanel::renderContent() {
     // PluginRegistry::propertyContributions() until now; the loop was simply
     // missing, so registerPropertySection() had no reader at all.
     if (m_pluginContext && m_pluginContext->isBound()) {
+        ImGui::BeginDisabled(m_historyLocked);
         for (const auto& contrib : materializr::PluginRegistry::instance().propertyContributions()) {
             if (contrib.context != materializr::SelectionContext::Always) continue;
             if (contrib.render) contrib.render(*m_pluginContext);
         }
+        ImGui::EndDisabled();
     }
 }
 

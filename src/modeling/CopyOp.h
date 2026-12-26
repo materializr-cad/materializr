@@ -3,7 +3,7 @@
 #include "../core/Document.h"
 #include <TopoDS_Shape.hxx>
 
-class CopyOp : public Operation {
+class CopyOp : public OperationOf<CopyOp> {
 public:
     CopyOp();
     ~CopyOp() override = default;

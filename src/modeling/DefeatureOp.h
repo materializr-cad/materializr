@@ -11,7 +11,7 @@
 // together (OCCT BRepAlgoAPI_Defeaturing). The headline use is taking a baked
 // fillet/chamfer back to a sharp edge so it can be re-applied - but it also
 // cleans up unwanted rounds/holes on imported STEP geometry.
-class DefeatureOp : public Operation {
+class DefeatureOp : public OperationOf<DefeatureOp> {
 public:
     DefeatureOp();
     ~DefeatureOp() override = default;

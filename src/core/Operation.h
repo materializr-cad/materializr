@@ -1,15 +1,18 @@
 #pragma once
 #include <algorithm>
+#include <cassert>
 #include <chrono>
 #include <optional>
 #include <string>
 #include <memory>
+#include <typeinfo>
 #include <vector>
 #include <utility>
 #include <functional>
 #include <TopoDS_Shape.hxx>
 
 class Document; // forward declare
+namespace materializr { class Sketch; } // forward declare; see heldSketch()
 
 // A non-destructive description of the body changes an operation made, read
 // straight from the op's stored undo data. Used to serialize history without
@@ -189,6 +192,23 @@ public:
         return nullptr;
     }
 
+    // Full copies of a step, for the drag-cancel save (History::SavedSteps).
+    // clone() makes a detached copy; copyFrom() writes another step's state
+    // back INTO this object, so the history list keeps its addresses - the
+    // suppressed-step lists and the thread re-cut hold raw pointers into it.
+    // Every concrete step gets both from OperationOf<Self> below. A class
+    // derived from a concrete step must override the pair itself.
+    virtual std::unique_ptr<Operation> clone() const = 0;
+    virtual void copyFrom(const Operation& other) = 0;
+
+    // The live sketch this step changes or gives back, which may not be in
+    // the document right now (a deleted sketch is held by its step until the
+    // undo). The drag-cancel save copies its contents beside the steps.
+    // Default: the step holds no sketch.
+    virtual std::shared_ptr<materializr::Sketch> heldSketch() const {
+        return nullptr;
+    }
+
     // Body ids this op will read/modify when executed - known BEFORE
     // execution for ops that carry explicit target ids. Used by the
     // thread-last reflow: an op that touches a threaded body is inserted
@@ -288,8 +308,7 @@ public:
 
     // What History calls: the op's own state above, and the parameters of its last
     // good run. Those describe the same run, so they must come back together. A
-    // restore must keep the snapshot: a drag restores it after every refused frame.
-    // PatternOp does not do so yet.
+    // restore must keep the snapshot, so that it can run again.
     void snapshotForEdit() {
         snapshotEditState();
         m_goodParamsSnap = m_lastGoodParams;
@@ -336,6 +355,23 @@ protected:
     std::optional<std::string> m_goodParamsSnap; // see snapshotForEdit()
     std::chrono::system_clock::time_point m_timestamp = std::chrono::system_clock::now();
     std::function<bool(float, const char*)> m_progress;
+};
+
+// Writes clone()/copyFrom() for a CONCRETE step: its copy constructor and its
+// assignment operator do the whole job, base members included. A debug build
+// stops on a class derived from a concrete step that forgets its own pair:
+// the derived part would be cut off.
+template <class Self>
+class OperationOf : public Operation {
+public:
+    std::unique_ptr<Operation> clone() const override {
+        assert(typeid(*this) == typeid(Self) && "OperationOf<Self>: object is not a Self");
+        return std::make_unique<Self>(static_cast<const Self&>(*this));
+    }
+    void copyFrom(const Operation& other) override {
+        assert(typeid(other) == typeid(Self) && "copyFrom: the other step is not a Self");
+        static_cast<Self&>(*this) = static_cast<const Self&>(other);
+    }
 };
 
 // The one place a type-id string is turned into a decision. Keep these values

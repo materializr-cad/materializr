@@ -10,7 +10,7 @@
 // modelling action (the geometric inputs aren't reconstructable), but it stores
 // the exact set of bodies before and after the step, so undo/redo reproduce the
 // change and the history list survives a reload.
-class ReplayOp : public Operation {
+class ReplayOp : public OperationOf<ReplayOp> {
 public:
     using BodyState = std::vector<std::pair<int, TopoDS_Shape>>;
 

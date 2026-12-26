@@ -17,7 +17,7 @@
 // walls, and any other features lean proportionally. Implemented as one affine
 // gp_GTrsf shear (BRepBuilderAPI_GTransform): no booleans, topology always
 // valid by construction. The move vector is projected onto the face plane.
-class MoveFaceOp : public Operation {
+class MoveFaceOp : public OperationOf<MoveFaceOp> {
 public:
     MoveFaceOp() = default;
     ~MoveFaceOp() override = default;

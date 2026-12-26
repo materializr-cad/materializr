@@ -440,7 +440,7 @@ std::string withoutOutline(std::string text) {
     return text;
 }
 
-class FailOnDemandOp : public Operation {
+class FailOnDemandOp : public OperationOf<FailOnDemandOp> {
 public:
     bool fail = false;
     bool execute(Document&) override { return !fail; }

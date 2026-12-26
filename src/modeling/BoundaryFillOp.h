@@ -20,7 +20,7 @@
 // overlap simply produce an empty intersection and the op fails cleanly.
 // Holes in a profile become channels: the hole's prism is subtracted from
 // that silhouette's prism before intersecting.
-class BoundaryFillOp : public Operation {
+class BoundaryFillOp : public OperationOf<BoundaryFillOp> {
 public:
     BoundaryFillOp();
     ~BoundaryFillOp() override = default;

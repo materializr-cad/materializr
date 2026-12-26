@@ -20,7 +20,7 @@
 // The params blob carries the entity's literal geometry so a step that comes
 // back from a saved project can still undo (the entity is gone from the saved
 // plane/axis list by then).
-class DeleteConstructionOp : public Operation {
+class DeleteConstructionOp : public OperationOf<DeleteConstructionOp> {
 public:
     DeleteConstructionOp() = default;
     ~DeleteConstructionOp() override = default;

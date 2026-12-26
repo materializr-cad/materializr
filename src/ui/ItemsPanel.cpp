@@ -494,7 +494,7 @@ bool ItemsPanel::renderContent() {
                     // Make an independent copy - edit it freely (e.g. resize
                     // holes) to derive a same-layout variant without touching
                     // this sketch or any body built from it.
-                    if (ImGui::MenuItem(materializr::tr("Duplicate Sketch"))) {
+                    if (ImGui::MenuItem(materializr::tr("Duplicate Sketch"), nullptr, false, !m_historyLocked)) {
                         if (m_duplicateSketch) m_duplicateSketch(id);
                     }
                     // Baked copy of this sketch into a fresh project file -
@@ -553,7 +553,7 @@ bool ItemsPanel::renderContent() {
                     bool activeSketchInvolved = m_sketchModeActive && m_activeSketchId >= 0;
                     if (sketchIds.size() > 1 &&
                         ImGui::MenuItem(materializr::tr("Combine coplanar into this"), nullptr, false,
-                                        !activeSketchInvolved)) {
+                                        !activeSketchInvolved && !m_historyLocked)) {
                         if (m_combineSketches) {
                             std::vector<int> ids{ id };
                             for (int other : sketchIds)
@@ -564,7 +564,7 @@ bool ItemsPanel::renderContent() {
                     if (ImGui::MenuItem(materializr::tr("Rename"), nullptr, false, !isBeingDrawn)) {
                         beginRename();
                     }
-                    if (ImGui::MenuItem(materializr::tr("Delete"), nullptr, false, !isBeingDrawn)) {
+                    if (ImGui::MenuItem(materializr::tr("Delete"), nullptr, false, !isBeingDrawn && !m_historyLocked)) {
                         if (m_deleteSketch) m_deleteSketch(id);
                         else m_document->removeSketch(id);
                         if (m_selection) m_selection->clear();
@@ -652,7 +652,7 @@ bool ItemsPanel::renderContent() {
                     if (ImGui::MenuItem(materializr::tr("Rename"))) {
                         beginRename();
                     }
-                    if (ImGui::MenuItem(materializr::tr("Move..."))) {
+                    if (ImGui::MenuItem(materializr::tr("Move..."), nullptr, false, !m_historyLocked)) {
                         // Select it (the gizmo follows the selection), then let
                         // the host arm Move exactly as the toolbar's Move does.
                         if (m_selection) {
@@ -667,10 +667,10 @@ bool ItemsPanel::renderContent() {
                         m_document->flipPlaneNormal(id);
                         if (m_markDirty) m_markDirty();
                     }
-                    if (ImGui::MenuItem(materializr::tr("Rotate About Axis..."))) {
+                    if (ImGui::MenuItem(materializr::tr("Rotate About Axis..."), nullptr, false, !m_historyLocked)) {
                         if (m_rotatePlane) m_rotatePlane(id);
                     }
-                    if (ImGui::MenuItem(materializr::tr("Delete"))) {
+                    if (ImGui::MenuItem(materializr::tr("Delete"), nullptr, false, !m_historyLocked)) {
                         deleteConstructionEntity(m_history, *m_document, false, id);
                         if (m_selection) m_selection->clear();
                         m_renamingId = -1;
@@ -758,7 +758,7 @@ bool ItemsPanel::renderContent() {
                         m_document->flipAxisDirection(id);
                         if (m_markDirty) m_markDirty();
                     }
-                    if (ImGui::MenuItem(materializr::tr("Delete"))) {
+                    if (ImGui::MenuItem(materializr::tr("Delete"), nullptr, false, !m_historyLocked)) {
                         deleteConstructionEntity(m_history, *m_document, true, id);
                         if (m_selection) m_selection->clear();
                         m_renamingId = -1;
@@ -947,7 +947,7 @@ bool ItemsPanel::renderBodyRow(int id, int folderId) {
             std::strncpy(m_renameBuffer, bodyName.c_str(), sizeof(m_renameBuffer) - 1);
             m_renameBuffer[sizeof(m_renameBuffer) - 1] = '\0';
         }
-        if (ImGui::MenuItem(materializr::tr("Delete"))) {
+        if (ImGui::MenuItem(materializr::tr("Delete"), nullptr, false, !m_historyLocked)) {
             if (m_history) {
                 auto op = std::make_unique<DeleteOp>();
                 op->setBodyId(id);
@@ -963,7 +963,7 @@ bool ItemsPanel::renderBodyRow(int id, int folderId) {
         // Mesh-only: sketch on 3 planes through the imported STL to trace it
         // back into parametric geometry. See Application::beginMeshTraceSetup.
         if (!deleted && isMesh && m_meshTrace &&
-            ImGui::MenuItem(materializr::tr("Set Up Tracing Planes"))) {
+            ImGui::MenuItem(materializr::tr("Set Up Tracing Planes"), nullptr, false, !m_historyLocked)) {
             m_meshTrace(id);
         }
         if (!deleted && ImGui::MenuItem(materializr::tr("Isolate"))) {
@@ -986,7 +986,7 @@ bool ItemsPanel::renderBodyRow(int id, int folderId) {
             [&] { try { return SeparateBodyOp::solidCount(
                                    m_document->getBody(id)) > 1; }
                   catch (...) { return false; } }()) {
-            if (ImGui::MenuItem(materializr::tr("Separate"))) {
+            if (ImGui::MenuItem(materializr::tr("Separate"), nullptr, false, !m_historyLocked)) {
                 separateBody(*m_document, *m_history, id, m_markBodyDirty);
                 if (m_markDirty) m_markDirty();
             }

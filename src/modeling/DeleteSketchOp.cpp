@@ -2,8 +2,8 @@
 #include <cstdio>
 
 void DeleteSketchOp::addBodyDelete(int bodyId) {
-    auto del = std::make_unique<DeleteOp>();
-    del->setBodyId(bodyId);
+    DeleteOp del;
+    del.setBodyId(bodyId);
     m_bodyDeletes.push_back(std::move(del));
 }
 
@@ -17,7 +17,7 @@ bool DeleteSketchOp::execute(Document& doc) {
     m_position = doc.sketchPosition(m_sketchId);
     // A body that is already gone (an earlier step removed it) is simply not
     // part of this delete.
-    for (auto& del : m_bodyDeletes) del->execute(doc);
+    for (auto& del : m_bodyDeletes) del.execute(doc);
     doc.removeSketch(m_sketchId);
     return true;
 }
@@ -29,14 +29,14 @@ bool DeleteSketchOp::undo(Document& doc) {
     // In the order they were deleted, not the reverse: the bodies are independent
     // of each other, and putBody appends, so the original order of the Items list
     // only survives if they go back the way they left.
-    for (auto& del : m_bodyDeletes) del->undo(doc);
+    for (auto& del : m_bodyDeletes) del.undo(doc);
     return true;
 }
 
 OperationDiff DeleteSketchOp::captureDiff() const {
     OperationDiff d;
     for (const auto& del : m_bodyDeletes) {
-        OperationDiff c = del->captureDiff();
+        OperationDiff c = del.captureDiff();
         d.deletedBefore.insert(d.deletedBefore.end(), c.deletedBefore.begin(),
                                c.deletedBefore.end());
     }

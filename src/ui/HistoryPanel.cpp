@@ -282,6 +282,10 @@ void HistoryPanel::renderContent() {
                 m_editingStep = i;
                 m_showProperties = true;
             }
+            // A live op owns history right now: mutating the list underneath
+            // it would corrupt the preview's frame-by-frame replay. Breakpoints,
+            // Edit Parameters, scrolling and folding stay usable.
+            ImGui::BeginDisabled(m_historyLocked);
             if (ImGui::MenuItem(op->isEnabled() ? "Disable" : "Enable")) {
                 // In-place toggle - preserves base bodies the op modifies
                 // (replayAll's doc.clear() would delete them).
@@ -293,6 +297,7 @@ void HistoryPanel::renderContent() {
                 // (#54). Say so, inline under the step.
                 m_enableFailStep = (enabling && !okTog) ? i : -1;
             }
+            ImGui::EndDisabled();
             if (ImGui::MenuItem(materializr::tr("Set Breakpoint Here"))) {
                 m_history->setBreakpoint(i);
             }
@@ -300,9 +305,11 @@ void HistoryPanel::renderContent() {
                 m_history->setBreakpoint(-1);
             }
             ImGui::Separator();
+            ImGui::BeginDisabled(m_historyLocked);
             if (ImGui::MenuItem(materializr::tr("Delete"))) {
                 deleteIndex = i;
             }
+            ImGui::EndDisabled();
             ImGui::EndPopup();
         }
         ImGui::PopID();
@@ -417,7 +424,9 @@ void HistoryPanel::renderContent() {
     // Apply a queued delete now that we're done iterating the (about-to-change)
     // list. removeStep rebuilds in place and refuses (returns false) if a later
     // operation depends on the one being removed.
-    if (deleteIndex >= 0) {
+    // (While history is locked the queue can't even fill - the Delete menu
+    // item is disabled - so this check is belt-and-suspenders.)
+    if (deleteIndex >= 0 && !m_historyLocked) {
         if (deleteStep(*m_history, *m_document, deleteIndex, m_markBodyDirty)) {
             if (m_editingStep == deleteIndex) { m_editingStep = -1; m_showProperties = false; }
             else if (m_editingStep > deleteIndex) m_editingStep--;
@@ -470,7 +479,11 @@ void HistoryPanel::renderContent() {
                 m_paramsSnapStep = m_editingStep;
                 m_paramsSnap = op->serializeParams();
             }
+            // A live interactive op owns the history top: its value fields
+            // and Apply stay disabled until it commits or cancels.
+            ImGui::BeginDisabled(m_historyLocked);
             const_cast<Operation*>(op)->renderProperties();
+            ImGui::EndDisabled();
             ImGui::PopItemWidth();
             // Measure the fields so next frame's block sizes to them. In a
             // scrolling child the cursor tracks the full content, so this is
@@ -485,7 +498,14 @@ void HistoryPanel::renderContent() {
                  ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false));
             ImGui::EndChild();
 
-            if (ImGui::Button(materializr::tr("Apply Changes"), ImVec2(-1, 0)) || enterInProps) {
+            // BeginDisabled alone would not stop the keyboard path: enterInProps
+            // is read straight from ImGui's input state, so test the lock flag too.
+            const bool applyEnabled = !m_historyLocked;
+            ImGui::BeginDisabled(m_historyLocked);
+            const bool applyClicked =
+                ImGui::Button(materializr::tr("Apply Changes"), ImVec2(-1, 0));
+            ImGui::EndDisabled();
+            if ((applyClicked || enterInProps) && applyEnabled) {
                 // Carry any inline circle-diameter edit forward into the later
                 // full-snapshot sketchedit steps FIRST - otherwise the next
                 // snapshot overwrites it before the extrude/pushpull reads it.

@@ -18,7 +18,7 @@
 // Neither is a bug version of the other - a designer tapering a part wants the
 // shear, a designer nudging a boss upright wants the rebuild - so they stay two
 // steps in the timeline, each replaying as what the user chose.
-class FaceTweakOp : public Operation {
+class FaceTweakOp : public OperationOf<FaceTweakOp> {
 public:
     FaceTweakOp() = default;
     ~FaceTweakOp() override = default;

@@ -4,6 +4,7 @@
 #include <set>
 #include "Operation.h"
 #include "../modeling/MateSolver.h"
+#include "../modeling/Sketch.h"
 #include "Document.h"
 
 #include <functional>
@@ -175,33 +176,39 @@ public:
     // doc.clear() would delete non-operation base bodies.
     bool setStepEnabled(int index, bool enabled, Document& doc);
 
-    // Mark every step applied and clear any replay-failure/suspend flags,
-    // WITHOUT re-executing anything. The caller is responsible for having
-    // restored the document bodies to the fully-applied (loaded) state by
-    // other means - used when an interactive edit can't rebuild and we revert
-    // to a saved body snapshot: those steps fail on execute() but were fine on
-    // load (rehydrate ≠ replay), so there is no execute-based path back to the
-    // clean state; this resets the bookkeeping to match the restored bodies.
-    void markFullyApplied() {
-        m_currentIndex = static_cast<int>(m_operations.size()) - 1;
-        m_failedReplayAt = -1;
-        m_lastEditFailStep = -1;
-        ++m_revision;
-    }
+    // Everything the interactive edit flows can move in the step list, saved
+    // whole when the session BEGINS and put back when it reverts (see
+    // HistoryEditPreview). The drag previews run editStep NON-transactionally
+    // per frame, which re-resolves every op against preview geometry and lets
+    // values waiting in the panel into the model; restoreSteps() writes the
+    // saved copies back INTO the steps already in the list, so their addresses
+    // stay (the suppressed-step lists and the thread re-cut hold raw pointers)
+    // and nothing re-executes.
+    struct SavedSteps {
+        // The step pointers in order: sameSteps() compares them to spot a
+        // list that changed under the session (a step added or removed).
+        std::vector<const Operation*> steps;
+        std::vector<std::unique_ptr<Operation>> clones;
+        int currentIndex = -1;
+        int failedReplayAt = -1;
+        int lastEditFailStep = -1;
+        // Every sketch a step holds that may be out of the document (a
+        // deleted one), with its contents by value. Deduplicated by object.
+        struct HeldSketch {
+            std::shared_ptr<materializr::Sketch> sketch;
+            materializr::Sketch contents;
+        };
+        std::vector<HeldSketch> held;
+    };
 
-    // Session-level edit-state protection for the interactive edit flows,
-    // which run editStep NON-transactionally per preview frame (too hot for
-    // per-frame snapshots). Snapshot every op's edit state once when the
-    // interactive session BEGINS, restore it when the session reverts to its
-    // body snapshot - otherwise ops that executed during doomed preview
-    // replays keep resolution state pointing at discarded geometry, and the
-    // step is wedged until reload (fails where a fresh session succeeds).
-    void snapshotAllEditState() {
-        for (auto& op : m_operations) op->snapshotForEdit();
-    }
-    void restoreAllEditState() {
-        for (auto& op : m_operations) op->restoreForEdit();
-    }
+    SavedSteps saveSteps() const;
+    // True when the list holds the same step objects in the same order as the
+    // save - the precondition for restoreSteps().
+    bool sameSteps(const SavedSteps& s) const;
+    // Puts the saved copies back with copyFrom, restores the numbers and the
+    // held sketch contents, and bumps revision(). False and NOTHING changed
+    // when sameSteps() is not so. Callable many times with the same save.
+    bool restoreSteps(const SavedSteps& s);
 
     // Clear history
     void clear();

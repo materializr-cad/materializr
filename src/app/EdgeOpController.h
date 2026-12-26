@@ -10,9 +10,10 @@ namespace materializr {
 enum class EdgeOpKind { None, Fillet, Chamfer };
 
 // Re-resolve every fillet/chamfer op's generated-face mapping against the
-// current bodies. Must run after ANY editStep replay (commit, cancel, or the
-// zero-value bail) because the replay re-runs each op's execute(), leaving its
-// faces at their pre-downstream-Transform positions until rebound. Also run
+// current bodies. Must run after an editStep replay that stays in the model,
+// because the replay re-runs each op's execute(), leaving its faces at their
+// pre-downstream-Transform positions until rebound. Not after a restore: that
+// gives the ops their old faces back. Also run
 // once after a project load, which is why it is a free function rather than a
 // controller method.
 void refreshAllEdgeOpFaces(History& hist, Document& doc);
@@ -30,7 +31,8 @@ void refreshAllEdgeOpFaces(History& hist, Document& doc);
 //             stacked on this fillet, a cut through it) have to recompute or
 //             they flicker out for the drag. So the preview mutates the real
 //             op's parameter and replays through History::editStep, guarded by
-//             HistoryEditPreview. See that header for the two hazards.
+//             HistoryEditPreview, which saves the whole model at begin and
+//             puts the copies back on Cancel without re-executing.
 //
 // The mode is fixed at begin (editingIndex() >= 0 means edit) and never
 // changes mid-gesture, so previewModel() answering differently per mode is
@@ -165,12 +167,18 @@ private:
     // the new radius and any comparison would read "unchanged".
     double m_prePickedVol  = 0.0;
     double m_prePickedArea = 0.0;
-    // The value(s) the op had at edit-begin. Cancel (and the confirm-at-zero
-    // "treat as cancel" path) restore them before replaying, since the edit
-    // preview mutates the real op's parameter.
+    // The value(s) the op had at edit-begin. The normal cancel / confirm-at-
+    // zero path restores the saved state instead (HistoryEditPreview); these
+    // are written back only when that restore cannot run - the step list
+    // changed mid-drag - and a replay has to stand in for it.
     float m_origValue = 0.0f;
     float m_origValue2 = 0.0f;
     HistoryEditPreview m_editPreview;
+    // One preview frame of an edit. False: refused, and the model is back as
+    // it was at begin.
+    bool replayEdit(const IopContext& ctx);
+    // Cancel of an edit: the model and the steps as they were at begin.
+    void restoreEdit(const IopContext& ctx);
 };
 
 } // namespace materializr

@@ -12,7 +12,7 @@
 // getBody(-1) - the crash that made axis/plane drags skip history in 0.6.0.
 // Pushed via History::pushExecuted. Holds a batch so a multi-axis drag is one
 // undo step.
-class AxisTransformOp : public Operation {
+class AxisTransformOp : public OperationOf<AxisTransformOp> {
 public:
     struct Entry {
         int     axisId;

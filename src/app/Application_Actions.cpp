@@ -148,6 +148,22 @@ void Application::redoWithCascade() {
 
 void Application::handleToolAction(int action) {
     ToolAction a = static_cast<ToolAction>(action);
+    // These start without beginIop, which cancels a live operation first. Under
+    // a live one, its Cancel would take their sketch, plane or step out again.
+    switch (a) {
+        case ToolAction::StartSketch:
+        case ToolAction::StartSketchXY:
+        case ToolAction::StartSketchXZ:
+        case ToolAction::StartSketchYZ:
+        case ToolAction::SketchOnFace:
+        case ToolAction::Mirror:
+        case ToolAction::Revolve:
+        case ToolAction::AddPlane:
+        case ToolAction::MergeFaces:
+            cancelAllInteractivePreviews();
+            break;
+        default: break;
+    }
     switch (a) {
         case ToolAction::StartSketch: enterSketchMode(); break;
         // Each plane is built so that alignCameraToActiveSketch (camera at +normal,
@@ -1065,7 +1081,10 @@ void Application::handleShortcuts() {
             }
         }
     }
-    if (keyPressed(KeyAction::ImportStep)) {
+    // Import, Duplicate and Delete below stay off while a live operation is open,
+    // as their menu entries do.
+    const bool historyLocked = anyInteractivePreviewActive();
+    if (!historyLocked && keyPressed(KeyAction::ImportStep)) {
         importStepFile();
     }
     if (keyPressed(KeyAction::ExportStep)) {
@@ -1122,7 +1141,7 @@ void Application::handleShortcuts() {
     // After the duplicate lands the SELECTION is replaced with the new
     // entity so the user immediately operates on the fresh copy. Skipped
     // when a text field has focus so it doesn't fire while typing.
-    if (keyPressed(KeyAction::Duplicate) &&
+    if (!historyLocked && keyPressed(KeyAction::Duplicate) &&
         !ImGui::IsAnyItemActive() && m_selection) {
         const auto& sel = m_selection->getSelection();
         if (!sel.empty()) {
@@ -1396,7 +1415,7 @@ void Application::handleShortcuts() {
     // host body (which stays selected to keep its face highlighted, per the
     // Ctrl+Z fix) doesn't get nuked under the user's nose. Outside sketch mode
     // Delete still removes selected bodies / sketches through history.
-    if (keyPressed(KeyAction::Delete)) {
+    if (!historyLocked && keyPressed(KeyAction::Delete)) {
         if (m_inSketchMode && m_activeSketch && m_sketchTool) {
             // Delete the sketch-element selection only - the host body (which
             // stays selected to keep its face highlighted) must not get nuked.

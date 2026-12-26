@@ -17,7 +17,7 @@
 //            Adds a tapered tip of length L beyond the current face.
 //   PINCH  - cut the last L off the body, intersect that tip piece with a
 //            pinching frustum, fuse it back. Reshapes existing material.
-class ScaleFaceOp : public Operation {
+class ScaleFaceOp : public OperationOf<ScaleFaceOp> {
 public:
     enum class Mode { Extend = 0, Pinch = 1 };
 

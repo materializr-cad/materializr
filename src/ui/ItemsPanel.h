@@ -30,6 +30,10 @@ public:
         m_activeSketchId = activeSketchId;
     }
 
+    // While a live operation is open, the menu entries that change steps or
+    // delete items stay off.
+    void setHistoryLocked(bool locked) { m_historyLocked = locked; }
+
     // The Multi toggle (touch stand-in for holding Ctrl). The viewport forces
     // io.KeyCtrl on only inside its own scope, so without this the rows here
     // never saw it and Multi did nothing in the Bodies / Sketches lists.
@@ -160,6 +164,7 @@ private:
     std::function<void(int)> m_rotatePlane;
     std::function<void(int)> m_movePlane;
     bool m_sketchModeActive = false;
+    bool m_historyLocked = false;
     bool m_multiArmed = false;   // Multi toggle: rows add/remove like Ctrl+click
     int m_activeSketchId = -1;
     int m_renamingId = -1;

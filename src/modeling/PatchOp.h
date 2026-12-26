@@ -52,7 +52,7 @@
 // different bodies, a ring that doesn't bound anything, a sew that leaves free
 // edges) the patch is added as its own surface body instead, which is still
 // the right answer for bridging geometry the user will sew up later.
-class PatchOp : public Operation {
+class PatchOp : public OperationOf<PatchOp> {
 public:
     // What became of the attempt to sew the patch into its body. The user sees
     // a loose surface either way, and the three reasons want three different

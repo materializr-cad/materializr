@@ -20,7 +20,7 @@
 //     at whatever angle it was drawn.
 // A closed profile gives a solid; a bend tighter than the section (the tube
 // would fold through itself) is refused rather than producing a bad body.
-class SweepOp : public Operation {
+class SweepOp : public OperationOf<SweepOp> {
 public:
     SweepOp();
     ~SweepOp() override = default;

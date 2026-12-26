@@ -9,7 +9,7 @@
 
 enum class BooleanMode { Union, Subtract, Intersect };
 
-class BooleanOp : public Operation {
+class BooleanOp : public OperationOf<BooleanOp> {
 public:
     BooleanOp();
     ~BooleanOp() override = default;

@@ -719,6 +719,50 @@ void History::setBreakpoint(int index) {
     m_breakpoint = index;
 }
 
+// ---- Save / restore of the whole step list ----------------------------------
+
+History::SavedSteps History::saveSteps() const {
+    SavedSteps s;
+    s.steps.reserve(m_operations.size());
+    s.clones.reserve(m_operations.size());
+    std::set<materializr::Sketch*> heldSeen;
+    for (const auto& op : m_operations) {
+        s.steps.push_back(op.get());
+        s.clones.push_back(op->clone());
+        auto sk = op->heldSketch();
+        if (sk && heldSeen.insert(sk.get()).second)
+            s.held.push_back({sk, *sk});
+    }
+    s.currentIndex = m_currentIndex;
+    s.failedReplayAt = m_failedReplayAt;
+    s.lastEditFailStep = m_lastEditFailStep;
+    return s;
+}
+
+bool History::sameSteps(const SavedSteps& s) const {
+    if (s.steps.size() != m_operations.size()) return false;
+    for (size_t i = 0; i < s.steps.size(); ++i)
+        if (s.steps[i] != m_operations[i].get()) return false;
+    return true;
+}
+
+bool History::restoreSteps(const SavedSteps& s) {
+    // The list changed under the session (a step was added or removed): the
+    // copies describe steps that are not there any more. Change nothing.
+    if (!sameSteps(s)) return false;
+    // copyFrom writes into the steps already in the list, so their addresses
+    // stay - the suppressed-step lists and the thread re-cut hold raw pointers.
+    for (size_t i = 0; i < m_operations.size(); ++i)
+        m_operations[i]->copyFrom(*s.clones[i]);
+    m_currentIndex = s.currentIndex;
+    m_failedReplayAt = s.failedReplayAt;
+    m_lastEditFailStep = s.lastEditFailStep;
+    for (const auto& h : s.held)
+        if (h.sketch) *h.sketch = h.contents;
+    ++m_revision;
+    return true;
+}
+
 int History::getBreakpoint() const {
     return m_breakpoint;
 }

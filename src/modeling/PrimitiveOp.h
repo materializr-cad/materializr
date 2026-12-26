@@ -10,7 +10,7 @@ namespace materializr {
 // stays in a single place. Each Kind has its own parameter set; unused fields
 // are ignored. Defaults land an axis-aligned shape at the world origin -
 // users place / size it afterwards via the gizmo.
-class PrimitiveOp : public Operation {
+class PrimitiveOp : public OperationOf<PrimitiveOp> {
 public:
     enum class Kind { Box, Cylinder, Sphere, Cone, Torus };
 

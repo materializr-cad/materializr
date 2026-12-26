@@ -10,7 +10,7 @@
 
 enum class PatternType { Linear, Radial };
 
-class PatternOp : public Operation {
+class PatternOp : public OperationOf<PatternOp> {
 public:
     PatternOp();
     ~PatternOp() override = default;

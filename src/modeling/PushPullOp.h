@@ -40,7 +40,7 @@ class BRepTools_History;
 gp_Vec correctedOutwardNormal(const TopoDS_Shape& solid, const TopoDS_Face& face,
                               const gp_Pnt& center, const gp_Vec& normal);
 
-class PushPullOp : public Operation {
+class PushPullOp : public OperationOf<PushPullOp> {
 public:
     struct Target {
         TopoDS_Face profile;

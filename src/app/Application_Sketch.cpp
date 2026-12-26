@@ -1890,6 +1890,7 @@ void Application::deleteSelectedSketchElements() {
 }
 
 void Application::editSketch(int sketchId) {
+    cancelAllInteractivePreviews();   // called straight from the Items list
     auto sketch = m_document->getSketch(sketchId);
     if (!sketch) return;
 
