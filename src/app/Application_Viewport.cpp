@@ -4141,6 +4141,9 @@ void Application::renderViewport() {
             // across frames, so the lag is harmless.
             bool allowLongPress = viewportHovered ||
                                   (m_itemsPanel && m_itemsPanel->isHovered()) ||
+                                  // The step rows of the History list, not the
+                                  // values under it.
+                                  (m_historyPanel && m_historyPanel->isStepHovered()) ||
                                   // im-touch has no ItemsPanel; its own tree
                                   // overlay reports hover the same way so a
                                   // press-and-hold on a row opens its menu.
