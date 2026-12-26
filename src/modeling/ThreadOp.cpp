@@ -2228,6 +2228,14 @@ std::string ThreadOp::serializeParams() const {
     return s;
 }
 
+// A setting that still waits for Apply is saved as it is, but the thread in the
+// file was cut with the old one. Say so, or the reloaded step takes that thread
+// for a finished cut with the new settings and Apply does nothing (#289). In
+// front, because faceref runs to the end; older versions skip the key.
+std::string ThreadOp::serializeForSave() const {
+    return (m_cutKey == cutKey() ? "" : "recut=1;") + serializeParams();
+}
+
 bool ThreadOp::deserializeParams(const std::string& blob) {
     bool any = false;
     size_t pos = 0;
@@ -2267,6 +2275,7 @@ bool ThreadOp::deserializeParams(const std::string& blob) {
         else if (key == "xx") { m_axXX = d; any = true; }
         else if (key == "xy") { m_axXY = d; any = true; }
         else if (key == "xz") { m_axXZ = d; any = true; }
+        else if (key == "recut") { m_recutOnLoad = (i != 0); }
         pos = end + 1;
     }
     // Rebuild the gp_Ax2 from the serialized components. buildResult reads
@@ -2288,6 +2297,7 @@ bool ThreadOp::rehydrateFromReload(const ReloadState& state, Document& /*doc*/) 
     m_previousShape.Nullify();
     for (const auto& [id, shp] : state.modifiedBefore)
         if (id == m_bodyId) { m_previousShape = shp; break; }
-    m_cutKey = cutKey();
+    m_cutKey = m_recutOnLoad ? std::string() : cutKey();
+    m_recutOnLoad = false;
     return !m_previousShape.IsNull();
 }

@@ -149,6 +149,7 @@ public:
     std::string typeId() const override { return "thread"; }
     OperationDiff captureDiff() const override;
     std::string serializeParams() const override;
+    std::string serializeForSave() const override;
     bool deserializeParams(const std::string& blob) override;
     bool rehydrateFromReload(const ReloadState& state, Document& doc) override;
 
@@ -181,7 +182,8 @@ private:
         std::string key;
     };
     KeptCut m_kept;
-    std::string m_cutKey;   // parameters of the cut now on the body
+    std::string m_cutKey;   // parameters of the cut now on the body; empty: not known
+    bool m_recutOnLoad = false;   // the file said so, see serializeForSave()
     std::string cutKey() const;
     TopoDS_Shape reuseKeptCut(const TopoDS_Shape& body) const;
 
