@@ -495,8 +495,10 @@ void SketchTool::onMouseUp(glm::vec2 /*pos*/) {
         // an existing point does. Without this, a corner dragged onto a line's end looked
         // closed but was two separate points, and the contour never closed (#203).
         if (m_sketch && singlePoint && dropped >= 0) {
-            if (m_sketch->mergePointIfCoincident(dropped) >= 0 && m_solver)
-                m_solver->solve(*m_sketch);
+            if (const int kept = m_sketch->mergePointIfCoincident(dropped); kept >= 0) {
+                if (m_selectedPoints.erase(dropped)) m_selectedPoints.insert(kept);
+                if (m_solver) m_solver->solve(*m_sketch);
+            }
         }
         // No more drag - clear any drag-time inference guides so the overlay
         // doesn't linger after the user releases the mouse.
@@ -3052,7 +3054,10 @@ glm::vec2 SketchTool::snapArcApex(glm::vec2 A, glm::vec2 B, glm::vec2 apex) cons
     const float deg = sweep * 180.0f / static_cast<float>(M_PI);
     const float step = 15.0f;
     const float target = std::round(deg / step) * step;
-    if (std::abs(target) >= 0.5f && std::abs(deg - target) <= 7.0f) {
+    // A full turn is no target: its apex is infinitely far away, so a click in
+    // line with the ends made an arc with a radius of kilometres.
+    if (std::abs(target) >= 0.5f && std::abs(target) < 359.5f &&
+        std::abs(deg - target) <= 7.0f) {
         glm::vec2 chord = B - A;
         float L = glm::length(chord);
         if (L > 1e-4f) {

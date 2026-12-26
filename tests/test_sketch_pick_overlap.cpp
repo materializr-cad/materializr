@@ -79,3 +79,17 @@ TEST(SketchPickOverlap, WhereOnlyOneLineIsNearThatLineIsPicked) {
     EXPECT_EQ(r.click({2, 0}), r.normalId) << "the construction line starts at x=5";
     EXPECT_EQ(r.click({2, 0}), r.normalId) << "nothing to cycle to";
 }
+
+// Two points on the same spot become one when the picked one is let go (#203).
+// The selection kept the id of the point that was gone.
+TEST(SketchPickOverlap, TheSelectionFollowsAPointThatJoinedAnother) {
+    Rig r;
+    const int end = r.sk.addPoint({20, 0}), far = r.sk.addPoint({20, 10});
+    r.sk.addLine(end, far);
+    const size_t before = r.sk.getPoints().size();
+    r.tool.onMouseDown({20, 0});
+    r.tool.onMouseUp({20, 0});
+    ASSERT_EQ(r.sk.getPoints().size(), before - 1) << "they are one point now";
+    ASSERT_EQ(r.tool.getSelectedPoints().size(), 1u);
+    EXPECT_NE(r.sk.getPoint(*r.tool.getSelectedPoints().begin()), nullptr);
+}

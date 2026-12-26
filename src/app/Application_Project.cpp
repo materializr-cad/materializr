@@ -1421,7 +1421,11 @@ void Application::openProjectPath(const std::string& path) {
     // save prompt resolves), then load + record in Open Recent.
     // Between frames with a progress bar - see openRecentProject.
     guardedOpen([this, path]() { m_deferredHeavy.queue([this, path]() {
-        if (!loadProjectWithProgress(path)) return;
+        if (!loadProjectWithProgress(path)) {   // damaged, or not a project at all
+            showToast(materializr::trFormat("Failed to open \"%s\".",
+                                            std::filesystem::path(path).filename().string()), 9.0);
+            return;
+        }
         // Record with a *persistable* ref: the SAF content:// URI on
         // Android (the `path` is a throwaway temp there), the real path
         // on desktop.

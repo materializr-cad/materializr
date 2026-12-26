@@ -230,3 +230,22 @@ TEST(ArcTypedDimension, MinRadiusIsZeroBeforeTheChordExists) {
     r.click(kB);
     EXPECT_NEAR(r.tool.arcMinRadius(), kL * 0.5f, 1e-3f);
 }
+
+// The sweep snap took a full turn for a target too. Its apex is infinitely far
+// away, so a third click nearly in line with the ends made an arc with a radius
+// of kilometres. With the ends 5 mm apart that was one click in five.
+TEST(ArcSweepSnap, NoArcOfKilometres) {
+    for (int len : {1, 5, 20})
+        for (int x = -40; x <= 40; x += 2)
+            for (int y = -39; y <= 40; y += 2) {
+                Rig r;
+                r.tool.setSnapToGridEnabled(true);
+                r.click({0, 0});
+                r.click({static_cast<float>(len), 0});
+                r.click({static_cast<float>(x), static_cast<float>(y)});
+                const SketchArc* a = r.lastArc();
+                ASSERT_NE(a, nullptr) << len << " mm, click at " << x << ", " << y;
+                // The circle through both ends and the click has at most this radius.
+                ASSERT_LT(a->radius, 2000.0) << len << " mm, click at " << x << ", " << y;
+            }
+}
