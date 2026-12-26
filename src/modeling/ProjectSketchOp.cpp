@@ -375,6 +375,8 @@ bool ProjectSketchOp::execute(Document& doc) {
                 rc.doc = &doc; rc.shape = m_previousShape;
                 rc.type = TopAbs_FACE;
                 rc.crossRebuild = true;
+                rc.was = m_targetOf;
+                rc.picks = {m_targetFace};
                 TopoDS_Shape f;
                 if (materializr::topo::resolve(m_targetRef, rc, f) &&
                     !f.IsNull() && f.ShapeType() == TopAbs_FACE) {
@@ -384,10 +386,13 @@ bool ProjectSketchOp::execute(Document& doc) {
                     gp_Vec nOld, nNew;
                     if (outwardNormal(m_targetFace, nOld) &&
                         outwardNormal(TopoDS::Face(f), nNew) &&
-                        nOld.Normalized().Dot(nNew.Normalized()) > 0.7)
+                        nOld.Normalized().Dot(nNew.Normalized()) > 0.7) {
                         m_targetFace = TopoDS::Face(f);
+                        live = true;
+                    }
                 }
             }
+            if (live) m_targetOf = m_previousShape;
         }
 
         // With nothing picked ("All regions"), the regions are the shapes drawn in
@@ -934,6 +939,7 @@ bool ProjectSketchOp::rehydrateFromReload(const ReloadState& state,
         return false;
     }
     m_targetFace = TopoDS::Face(resolved.front());
+    m_targetOf = m_previousShape;
     return true;
 }
 

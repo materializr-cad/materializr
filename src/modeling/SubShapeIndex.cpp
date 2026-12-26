@@ -2,7 +2,14 @@
 #include <TopExp.hxx>
 #include <TopTools_IndexedMapOfShape.hxx>
 #include <TopoDS.hxx>
+#include <TopoDS_Face.hxx>
+#include <BRep_Tool.hxx>
 #include <BRepAdaptor_Curve.hxx>
+#include <BRepAdaptor_Surface.hxx>
+#include <BRepGProp.hxx>
+#include <GProp_GProps.hxx>
+#include <TopExp_Explorer.hxx>
+#include <gp_Pln.hxx>
 #include <gp_Pnt.hxx>
 #include <gp_Lin.hxx>
 #include <gp_Circ.hxx>
@@ -220,6 +227,151 @@ bool rebindEdges(const TopoDS_Shape& shape, std::vector<TopoDS_Edge>& edges) {
             rebound.push_back(r);
         }
         edges = std::move(rebound);
+        return true;
+    } catch (...) {
+        return false;
+    }
+}
+
+namespace {
+
+// The way a face looks: a plane's normal out of the body, or the axis of a round
+// one. False for the others, which have no single direction.
+bool faceDirection(const TopoDS_Face& f, gp_Dir& d, bool& signedDir) {
+    BRepAdaptor_Surface s(f, Standard_False);
+    switch (s.GetType()) {
+        case GeomAbs_Plane:
+            d = s.Plane().Axis().Direction();
+            if (!s.Plane().Direct()) d.Reverse();
+            if (f.Orientation() == TopAbs_REVERSED) d.Reverse();
+            signedDir = true;
+            return true;
+        case GeomAbs_Cylinder: d = s.Cylinder().Axis().Direction(); break;
+        case GeomAbs_Cone:     d = s.Cone().Axis().Direction(); break;
+        case GeomAbs_Torus:    d = s.Torus().Axis().Direction(); break;
+        default: return false;
+    }
+    signedDir = false;
+    return true;
+}
+
+bool sameWay(const TopoDS_Face& a, const TopoDS_Face& b) {
+    constexpr double kDot = 0.95;   // some 18 degrees: a draft or a turned body
+    gp_Dir da, db;
+    bool sa = false, sb = false;
+    const bool ha = faceDirection(a, da, sa), hb = faceDirection(b, db, sb);
+    if (ha != hb) return false;
+    if (!ha) return true;
+    const double dot = da.Dot(db);
+    return (sa ? dot : std::abs(dot)) > kDot;
+}
+
+// Same faces and edges, joined the same way and facing the same way.
+bool sameStructure(const TopoDS_Shape& a, const TopoDS_Shape& b) {
+    TopTools_IndexedMapOfShape va, vb, ea, eb, fa, fb;
+    TopExp::MapShapes(a, TopAbs_FACE, fa);
+    TopExp::MapShapes(b, TopAbs_FACE, fb);
+    if (fa.IsEmpty() || fa.Extent() != fb.Extent()) return false;
+    TopExp::MapShapes(a, TopAbs_EDGE, ea);
+    TopExp::MapShapes(b, TopAbs_EDGE, eb);
+    if (ea.Extent() != eb.Extent()) return false;
+    TopExp::MapShapes(a, TopAbs_VERTEX, va);
+    TopExp::MapShapes(b, TopAbs_VERTEX, vb);
+    if (va.Extent() != vb.Extent()) return false;
+
+    // The members of two parents, one by one, by their place in the whole.
+    auto sameParts = [](const TopoDS_Shape& x, const TopoDS_Shape& y, TopAbs_ShapeEnum t,
+                        const TopTools_IndexedMapOfShape& mx,
+                        const TopTools_IndexedMapOfShape& my) {
+        TopExp_Explorer ex(x, t), ey(y, t);
+        for (; ex.More() && ey.More(); ex.Next(), ey.Next())
+            if (mx.FindIndex(ex.Current()) != my.FindIndex(ey.Current())) return false;
+        return !ex.More() && !ey.More();
+    };
+    for (int i = 1; i <= ea.Extent(); ++i) {
+        if (!sameParts(ea(i), eb(i), TopAbs_VERTEX, va, vb)) return false;
+        const bool ga = BRep_Tool::Degenerated(TopoDS::Edge(ea(i)));
+        if (ga != BRep_Tool::Degenerated(TopoDS::Edge(eb(i)))) return false;
+        if (!ga && BRepAdaptor_Curve(TopoDS::Edge(ea(i))).GetType() !=
+                   BRepAdaptor_Curve(TopoDS::Edge(eb(i))).GetType())
+            return false;
+    }
+    for (int i = 1; i <= fa.Extent(); ++i) {
+        const TopoDS_Face &x = TopoDS::Face(fa(i)), &y = TopoDS::Face(fb(i));
+        if (BRepAdaptor_Surface(x, Standard_False).GetType() !=
+            BRepAdaptor_Surface(y, Standard_False).GetType())
+            return false;
+        if (!sameParts(x, y, TopAbs_EDGE, ea, eb) || !sameWay(x, y)) return false;
+    }
+    return true;
+}
+
+} // namespace
+
+bool counterparts(const TopoDS_Shape& was, const TopoDS_Shape& now,
+                  const std::vector<TopoDS_Shape>& subs, TopAbs_ShapeEnum type,
+                  std::vector<TopoDS_Shape>& out) {
+    out.clear();
+    if (was.IsNull() || now.IsNull() || subs.empty()) return false;
+    try {
+        TopTools_IndexedMapOfShape mw, mn;
+        TopExp::MapShapes(was, type, mw);
+        TopExp::MapShapes(now, type, mn);
+        if (mw.Extent() != mn.Extent()) return false;
+        for (const TopoDS_Shape& s : subs)
+            if (s.IsNull() || mw.FindIndex(s) <= 0) return false;
+        if (!was.IsSame(now) && !sameStructure(was, now)) return false;
+        for (const TopoDS_Shape& s : subs) out.push_back(mn.FindKey(mw.FindIndex(s)));
+        return true;
+    } catch (...) {
+        out.clear();
+        return false;
+    }
+}
+
+bool rebindFaces(const TopoDS_Shape& was, const TopoDS_Shape& now,
+                 std::vector<TopoDS_Shape>& faces) {
+    if (now.IsNull() || faces.empty()) return false;
+    try {
+        TopTools_IndexedMapOfShape map;
+        TopExp::MapShapes(now, TopAbs_FACE, map);
+        bool live = true;
+        for (const TopoDS_Shape& f : faces) live = live && map.Contains(f);
+        if (live) return true;
+
+        std::vector<TopoDS_Shape> found;
+        if (counterparts(was, now, faces, TopAbs_FACE, found)) {
+            faces = std::move(found);
+            return true;
+        }
+        auto centre = [](const TopoDS_Shape& f) {
+            GProp_GProps g;
+            BRepGProp::SurfaceProperties(f, g);
+            return g.CentreOfMass();
+        };
+        for (const TopoDS_Shape& f : faces) {
+            const TopoDS_Face& old = TopoDS::Face(f);
+            BRepAdaptor_Surface so(old, Standard_False);
+            if (so.GetType() != GeomAbs_Plane) return false;
+            const gp_Pnt c = centre(old);
+            TopoDS_Shape best;
+            double bestD = 1e100;
+            for (int i = 1; i <= map.Extent(); ++i) {
+                const TopoDS_Face& cand = TopoDS::Face(map(i));
+                BRepAdaptor_Surface sc(cand, Standard_False);
+                if (sc.GetType() != GeomAbs_Plane || !sameWay(old, cand) ||
+                    sc.Plane().Distance(c) > 1e-3 ||
+                    !sc.Plane().Axis().IsParallel(so.Plane().Axis(), 1e-4))
+                    continue;
+                bool taken = false;
+                for (const TopoDS_Shape& t : found) taken = taken || t.IsSame(cand);
+                const double d = centre(cand).Distance(c);
+                if (!taken && d < bestD) { bestD = d; best = cand; }
+            }
+            if (best.IsNull()) return false;
+            found.push_back(best);
+        }
+        faces = std::move(found);
         return true;
     } catch (...) {
         return false;

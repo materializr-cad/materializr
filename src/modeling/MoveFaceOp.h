@@ -108,6 +108,7 @@ public:
 private:
     int m_bodyId = -1;
     TopoDS_Face m_face;
+    TopoDS_Shape m_faceOf;   // the body it is a face of, once run
     Kind m_kind = Kind::Translate;
     gp_Vec m_move{0.0, 0.0, 0.0};
     gp_Dir m_rotAxis{1.0, 0.0, 0.0};

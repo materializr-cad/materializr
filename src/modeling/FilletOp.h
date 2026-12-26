@@ -68,6 +68,7 @@ public:
 private:
     int m_bodyId = -1;
     std::vector<TopoDS_Edge> m_edges;
+    TopoDS_Shape m_edgesOf;   // the body they are edges of, see findCounterparts()
     double m_radius = 1.0;
     // Ids minted for faces of the input nobody had named; reused on a replay of the
     // same faces (see topo::completeStable).
@@ -127,7 +128,7 @@ private:
         std::vector<materializr::topo::Ref> refs;
         std::vector<std::pair<int,int>> pairs;
         materializr::topo::FaceIdMap prevFaceIds;
-        TopoDS_Shape previousShape, resultShape;
+        TopoDS_Shape previousShape, resultShape, edgesOf;
         std::vector<TopoDS_Shape> generatedFaces;
         std::vector<int> genFaceIds;
         std::vector<StoredResult> storedResults;
@@ -168,4 +169,7 @@ private:
     // Replace m_edges by re-finding each anchor at the sketch feature's CURRENT
     // position in `base`. Returns false unless EVERY edge resolves.
     bool resolveAnchors(Document& doc, const TopoDS_Shape& base);
+    // The edges in `base`, if that is the body they were picked on at another size.
+    // `strict`: only where the sketch anchors do not object.
+    bool findCounterparts(Document& doc, const TopoDS_Shape& base, bool strict);
 };

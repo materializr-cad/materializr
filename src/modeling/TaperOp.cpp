@@ -83,6 +83,8 @@ bool TaperOp::execute(Document& doc) {
                 rc.doc = &doc; rc.shape = m_previousShape;
                 rc.type = TopAbs_FACE;
                 rc.crossRebuild = true;
+                rc.was = m_facesOf;
+                for (const TopoDS_Shape& f : m_faces) rc.picks.push_back(f);
                 if (!named ||
                     !materializr::topo::resolveSet(m_faceRefs, rc, out) ||
                     out.size() != static_cast<size_t>(m_faces.Size())) {
@@ -93,6 +95,7 @@ bool TaperOp::execute(Document& doc) {
                 m_faces.Clear();
                 for (const auto& f : out) m_faces.Append(TopoDS::Face(f));
             }
+            m_facesOf = m_previousShape;
         }
 
         // The worker already drafted this exact body with this exact
@@ -260,6 +263,7 @@ bool TaperOp::rehydrateFromReload(const ReloadState& state, Document& /*doc*/) {
         if (id == m_bodyId) { m_previousShape = shp; break; }
     if (m_previousShape.IsNull()) return false;
 
+    m_facesOf = m_previousShape;
     m_faces.Clear();
     std::vector<TopoDS_Shape> resolved;
     if (!SubShapeIndex::resolveAll(m_previousShape, m_faceIndices,
