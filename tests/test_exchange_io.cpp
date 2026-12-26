@@ -9,23 +9,30 @@
 #include "../src/io/BrepIO.h"
 #include "../src/io/DxfExport.h"
 #include "../src/io/DxfImport.h"
+#include "../src/io/GltfExport.h"
 #include "../src/io/IgesIO.h"
 #include "../src/io/ObjExport.h"
 #include "../src/io/ThreeMfExport.h"
 #include "../src/modeling/Sketch.h"
 
+#include <BRepAlgoAPI_Cut.hxx>
 #include <BRepBndLib.hxx>
 #include <BRepGProp.hxx>
 #include <IFSelect_ReturnStatus.hxx>
 #include <IGESControl_Reader.hxx>
 #include <BRepPrimAPI_MakeBox.hxx>
 #include <BRepPrimAPI_MakeCylinder.hxx>
+#include <BRepPrimAPI_MakeSphere.hxx>
 #include <BRepTools.hxx>
 #include <BRep_Builder.hxx>
 #include <Bnd_Box.hxx>
 #include <GProp_GProps.hxx>
+#include <TopExp_Explorer.hxx>
+#include <TopoDS_Compound.hxx>
 #include <gp_Ax2.hxx>
 
+#include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
@@ -421,4 +428,140 @@ TEST(ThreeMfExport, FailsCleanlyWithNoBodies) {
     Document doc;
     const std::string path = tmpPath("empty.3mf");
     EXPECT_FALSE(ThreeMfExport::exportFile(path, doc).success);
+}
+
+// Each body came back as a handful of loose faces without a volume.
+TEST(IgesIO, OurOwnSolidsComeBackAsSolids) {
+    Document out;
+    out.addBody(BRepPrimAPI_MakeBox(gp_Pnt(0, 0, 0), 10, 20, 30).Shape(), "box");
+    out.addBody(BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(50, 5, 5), gp_Dir(0, 1, 0)), 4, 12).Shape(), "pin");
+    const std::string path = tmpPath("mzr_iges_solids.igs");
+    ASSERT_TRUE(IgesIO::exportFile(path, out).success);
+    Document in;
+    ASSERT_TRUE(IgesIO::import(path, in).success);
+    std::remove(path.c_str());
+    ASSERT_EQ(in.getAllBodyIds().size(), 2u);
+    double sum = 0;
+    for (int id : in.getAllBodyIds()) {
+        EXPECT_EQ(in.getBody(id).ShapeType(), TopAbs_SOLID);
+        GProp_GProps g;
+        BRepGProp::VolumeProperties(in.getBody(id), g);
+        EXPECT_GT(g.Mass(), 0) << "inside out";
+        sum += g.Mass();
+    }
+    EXPECT_NEAR(sum, 6000 + std::acos(-1.0) * 16 * 12, 0.5);
+}
+
+TEST(IgesIO, EachBodyComesBackAsItself) {
+    Document out;
+    // Two that share a whole side, a hollow one and a ball, which is one face.
+    out.addBody(BRepPrimAPI_MakeBox(gp_Pnt(0, 0, 0), 10, 20, 30).Shape(), "left");
+    out.addBody(BRepPrimAPI_MakeBox(gp_Pnt(10, 0, 0), 5, 20, 30).Shape(), "right");
+    out.addBody(BRepAlgoAPI_Cut(BRepPrimAPI_MakeBox(gp_Pnt(100, 0, 0), 20, 20, 20).Shape(),
+                                BRepPrimAPI_MakeBox(gp_Pnt(105, 5, 5), 10, 10, 10).Shape()).Shape(), "hollow");
+    out.addBody(BRepPrimAPI_MakeSphere(gp_Pnt(200, 0, 0), 5).Shape(), "ball");
+    const std::string path = tmpPath("mzr_iges_each.igs");
+    ASSERT_TRUE(IgesIO::exportFile(path, out).success);
+    Document in;
+    ASSERT_TRUE(IgesIO::import(path, in).success);
+    std::remove(path.c_str());
+    std::vector<double> volumes;
+    for (int id : in.getAllBodyIds()) {
+        EXPECT_EQ(in.getBody(id).ShapeType(), TopAbs_SOLID);
+        GProp_GProps g;
+        BRepGProp::VolumeProperties(in.getBody(id), g);
+        volumes.push_back(g.Mass());
+    }
+    std::sort(volumes.begin(), volumes.end());
+    ASSERT_EQ(volumes.size(), 4u);
+    EXPECT_NEAR(volumes[0], std::acos(-1.0) * 500 / 3, 0.5);
+    EXPECT_NEAR(volumes[1], 3000, 0.01);
+    EXPECT_NEAR(volumes[2], 6000, 0.01);
+    EXPECT_NEAR(volumes[3], 7000, 0.01);
+}
+
+TEST(IgesIO, AnOpenSurfaceStaysASurface) {
+    Document out;
+    TopoDS_Compound two;
+    BRep_Builder b;
+    b.MakeCompound(two);
+    TopExp_Explorer ex(BRepPrimAPI_MakeBox(10, 20, 30).Shape(), TopAbs_FACE);
+    b.Add(two, ex.Current());
+    out.addBody(two, "face");
+    const std::string path = tmpPath("mzr_iges_open.igs");
+    ASSERT_TRUE(IgesIO::exportFile(path, out).success);
+    Document in;
+    ASSERT_TRUE(IgesIO::import(path, in).success);
+    std::remove(path.c_str());
+    ASSERT_EQ(in.getAllBodyIds().size(), 1u);
+    EXPECT_NE(in.getBody(in.getAllBodyIds()[0]).ShapeType(), TopAbs_SOLID);
+}
+
+TEST(BrepIO, SkipsHiddenBodies) {
+    Document out;
+    const int shown = out.addBody(BRepPrimAPI_MakeBox(1, 2, 3).Shape(), "shown");
+    const int hidden = out.addBody(BRepPrimAPI_MakeBox(5, 5, 5).Shape(), "hidden");
+    out.setBodyVisible(hidden, false);
+    const std::string path = tmpPath("mzr_brep_hidden.brep");
+    ASSERT_TRUE(BrepIO::exportFile(path, out).success);
+    Document in;
+    ASSERT_TRUE(BrepIO::import(path, in).success);
+    ASSERT_EQ(in.getAllBodyIds().size(), 1u);
+    GProp_GProps g;
+    BRepGProp::VolumeProperties(in.getBody(in.getAllBodyIds()[0]), g);
+    EXPECT_NEAR(g.Mass(), 6, 1e-6);
+    out.setBodyVisible(shown, false);
+    EXPECT_FALSE(BrepIO::exportFile(path, out).success);
+    std::remove(path.c_str());
+}
+
+TEST(GltfExport, WritesTheColourOfTheBody) {
+    Document out;
+    out.setBodyColor(out.addBody(BRepPrimAPI_MakeBox(1, 2, 3).Shape(), "red"), {1.0f, 0.0f, 0.0f});
+    const std::string path = tmpPath("mzr_colour.gltf");
+    ASSERT_TRUE(GltfExport::exportFile(path, out).success);
+    std::ifstream f(path, std::ios::binary);
+    std::stringstream text;
+    text << f.rdbuf();
+    f.close();
+    std::remove(path.c_str());
+    EXPECT_NE(text.str().find("\"baseColorFactor\":[1,0,0,1"), std::string::npos)
+        << text.str().substr(text.str().find("baseColor"), 60);
+}
+
+// .gltf is text with the data inside, .glb the same in binary.
+TEST(GltfExport, TheTwoFormsHoldTheSame) {
+    Document out;
+    out.addBody(BRepPrimAPI_MakeBox(1, 2, 3).Shape(), "box");
+    auto written = [&](const char* name) {
+        const std::string path = tmpPath(name);
+        EXPECT_TRUE(GltfExport::exportFile(path, out).success);
+        std::ifstream f(path, std::ios::binary);
+        std::stringstream text;
+        text << f.rdbuf();
+        f.close();
+        std::remove(path.c_str());
+        return text.str();
+    };
+    const std::string text = written("mzr_two.gltf"), binary = written("mzr_two.glb");
+    ASSERT_EQ(text.substr(0, 1), "{");
+    ASSERT_EQ(binary.substr(0, 4), "glTF");
+    uint32_t json = 0;
+    std::memcpy(&json, binary.data() + 12, 4);
+    const std::string data = binary.substr(12 + 8 + json + 8);
+    ASSERT_GT(data.size(), 100u);
+
+    const std::string mark = ";base64,";
+    const size_t from = text.find(mark);
+    ASSERT_NE(from, std::string::npos);
+    const std::string digits = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    std::string decoded;
+    uint32_t bits = 0;
+    int have = 0;
+    for (size_t i = from + mark.size(); i < text.size() && digits.find(text[i]) != std::string::npos; ++i) {
+        bits = (bits << 6) | static_cast<uint32_t>(digits.find(text[i]));
+        have += 6;
+        if (have >= 8) { have -= 8; decoded += static_cast<char>((bits >> have) & 255); }
+    }
+    EXPECT_EQ(decoded, data);
 }
