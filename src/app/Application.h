@@ -1864,6 +1864,7 @@ private:
         TopoDS_Shape launchedFrom;   // doc body at launch - stale-guard
         std::future<TopoDS_Shape> fut;
         int attempts = 1;            // relaunch-on-stale counter (cap 3)
+        unsigned revision = 0;       // History::revision() at launch
         float meshDefl = 0.0f;       // renderer's (linear, angular) request at
         float meshAng = 0.0f;        // launch - see ShapeRenderer::notePreMeshed
         std::shared_ptr<std::atomic<bool>> cancel; // per-job worker token
@@ -1879,8 +1880,10 @@ private:
     void cancelThreadRecuts();
     // Same workers stopped WITHOUT the suspend / toast / perf-log interrupt:
     // for callers that restore the model themselves (a drag Cancel), so no
-    // suspension mark is needed to keep the history honest.
-    void dropThreadRecuts();
+    // suspension mark is needed to keep the history honest. With a revision, only
+    // the ones launched at it or later (a refused edit, EditRolledBackEvent): an
+    // older one belongs to an edit that stays.
+    void dropThreadRecuts(unsigned sinceRevision = 0);
     // Cancel token for the initial-Apply worker (m_threadFuture).
     std::shared_ptr<std::atomic<bool>> m_threadApplyCancel;
     // Abandoned std::async futures (their destructor BLOCKS): parked here and
