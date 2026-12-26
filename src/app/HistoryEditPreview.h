@@ -1,6 +1,7 @@
 #pragma once
 #include "../core/Document.h"
 #include "../core/History.h"
+#include <optional>
 
 namespace materializr {
 

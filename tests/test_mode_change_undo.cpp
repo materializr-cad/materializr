@@ -1515,14 +1515,61 @@ TEST(EditStepDragCancel, UndoOfADeletedSketchAndItsBody) {
     EXPECT_EQ(Look(s).sketches, beforeDelete.sketches);
 }
 
+// The steps hold pointers to the sketch objects, so the same objects must come back,
+// with their old contents, also when the drag took one out or put another in.
+TEST(EditStepDragCancel, TheSameSketchObjectsComeBack) {
+    Scene s;
+    ASSERT_TRUE(filletOn(s, s.a));
+    const int out = s.sketchRect(0, 0, 5, 5), swapped = s.sketchRect(0, 0, 7, 7);
+    const auto outObj = s.doc.getSketch(out), swappedObj = s.doc.getSketch(swapped);
+    const gp_Pln moved(gp_Pnt(99, 0, 0), gp_Dir(0, 0, 1));
+    const Look before(s);
+    HistoryEditPreview preview;
+    preview.begin(s.doc, s.hist);
+    outObj->setPlane(moved);
+    s.doc.removeSketch(out);
+    swappedObj->setPlane(moved);
+    s.doc.putSketch(swapped, std::make_shared<Sketch>());
+    ASSERT_TRUE(preview.restore(s.doc, s.hist));
+    expectSame(Look(s), before);
+    EXPECT_EQ(s.doc.getSketch(out), outObj);
+    EXPECT_EQ(s.doc.getSketch(swapped), swappedObj);
+}
+
+// A thread re-cut that a frame started must not land after the model went back.
+TEST(EditStepDragCancel, StopsAThreadRecutThatTheDragStarted) {
+    Scene s;
+    ASSERT_TRUE(filletOn(s, s.a));
+    auto* refuser = pushLater(s);
+    int stops = 0;
+    Drag drag(s);
+    drag.ctx.dropThreadRecuts = [&] { ++stops; };
+    ASSERT_TRUE(drag.begin(0, s.a));
+    drag.to(2);
+    EXPECT_EQ(stops, 0) << "a good frame must keep its re-cut";
+    refuser->fail = true;
+    drag.to(3);
+    EXPECT_GT(stops, 0) << "a refused frame puts the model back too";
+    stops = 0;
+    drag.cancel(drag.ctx);
+    EXPECT_EQ(stops, 1);
+}
+
 // Confirm that a later step refuses leaves the waiting radius as it was typed.
 TEST(EditStepDragCancel, ARefusedConfirmKeepsTheWaitingRadius) {
     Scene s;
     auto* fillet = filletOn(s, s.a);
     ASSERT_TRUE(fillet);
+    // A move gives every face a new place: the step must keep the faces it made.
+    auto move = std::make_unique<TransformOp>();
+    move->setBodyId(s.a);
+    move->setType(TransformType::Translate);
+    move->setTranslation(5, 0, 0);
+    ASSERT_TRUE(s.hist.pushOperation(std::move(move), s.doc));
     auto* refuser = pushLater(s);
     fillet->setRadius(2.123456789);  // no Apply
     const Look before(s);
+    const auto settings = settingsOf(s);
     Drag drag(s);
     ASSERT_TRUE(drag.begin(0, s.a));
     drag.to(3);
@@ -1530,6 +1577,7 @@ TEST(EditStepDragCancel, ARefusedConfirmKeepsTheWaitingRadius) {
     drag.commit(drag.ctx);
     refuser->fail = false;
     expectSame(Look(s), before);
+    EXPECT_EQ(settingsOf(s), settings);
     EXPECT_EQ(fillet->getRadius(), 2.123456789);
 }
 

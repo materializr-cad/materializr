@@ -10,9 +10,10 @@ namespace materializr {
 enum class EdgeOpKind { None, Fillet, Chamfer };
 
 // Re-resolve every fillet/chamfer op's generated-face mapping against the
-// current bodies. Must run after ANY editStep replay (commit, cancel, or the
-// zero-value bail) because the replay re-runs each op's execute(), leaving its
-// faces at their pre-downstream-Transform positions until rebound. Also run
+// current bodies. Must run after an editStep replay that stays in the model,
+// because the replay re-runs each op's execute(), leaving its faces at their
+// pre-downstream-Transform positions until rebound. Not after a restore: that
+// gives the ops their old faces back. Also run
 // once after a project load, which is why it is a free function rather than a
 // controller method.
 void refreshAllEdgeOpFaces(History& hist, Document& doc);
@@ -173,6 +174,11 @@ private:
     float m_origValue = 0.0f;
     float m_origValue2 = 0.0f;
     HistoryEditPreview m_editPreview;
+    // One preview frame of an edit. False: refused, and the model is back as
+    // it was at begin.
+    bool replayEdit(const IopContext& ctx);
+    // Cancel of an edit: the model and the steps as they were at begin.
+    void restoreEdit(const IopContext& ctx);
 };
 
 } // namespace materializr

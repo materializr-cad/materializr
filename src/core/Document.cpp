@@ -848,11 +848,9 @@ void Document::restoreState(const State& s) {
     planeDiff(curPlaneIds, savePlaneIds, planesGone, planesNew, planesChanged);
     planeDiff(curAxisIds, saveAxisIds, axesGone, axesNew, axesChanged);
 
-    // Put everything back. The sketches keep their live objects: an entry
-    // still in the document gets the saved contents assigned INTO its
-    // shared_ptr's sketch (*obj = saved), because the open session and the
-    // steps point at that object. An entry the document lost meanwhile goes
-    // back with the saved list's pointer - the very object a step holds.
+    // Put everything back. The sketches come back as the SAME objects, with
+    // the saved contents assigned into them: the open session and the steps
+    // point at those objects.
     m_bodies = s.bodies;
     m_folders = s.folders;
     m_bodyTombstones = s.bodyTombstones;
@@ -867,23 +865,9 @@ void Document::restoreState(const State& s) {
     m_mateSketchPlanes = s.mateSketchPlanes;
     m_groundedBody = s.groundedBody;
     m_mateSolveError = s.mateSolveError;
-    {
-        std::vector<SketchEntry> restored;
-        restored.reserve(s.sketches.size());
-        for (const auto& e : s.sketches) {
-            SketchEntry entry = e;
-            int liveIdx = findSketchIndex(e.id);
-            if (liveIdx >= 0 && m_sketches[liveIdx].sketch) {
-                // Keep the live object; replace only what it holds.
-                entry.sketch = m_sketches[liveIdx].sketch;
-                auto contents = s.sketchContents.find(e.id);
-                if (contents != s.sketchContents.end() && entry.sketch)
-                    *entry.sketch = contents->second;
-            }
-            restored.push_back(std::move(entry));
-        }
-        m_sketches = std::move(restored);
-    }
+    m_sketches = s.sketches;
+    for (const auto& [id, contents] : s.sketchContents)
+        *m_sketches[findSketchIndex(id)].sketch = contents;
     // The id counters stay where the drag left them: an id given out during
     // it is never given out again.
 

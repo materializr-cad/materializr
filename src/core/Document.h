@@ -493,10 +493,9 @@ public:
         std::vector<RefImageEntry> refImages;
         std::vector<MeshTraceEntry> meshTraces;
         std::vector<AxisEntry> axes;
-        // The sketch list as it was, slot order and ghosts included. Its
-        // shared_ptrs are the save-time ones; a sketch still in the document
-        // keeps ITS object on restore and only gets these contents assigned
-        // into it, because the open session and the steps point at that one.
+        // The sketch list as it was, slot order and ghosts included, and what
+        // each sketch held. Restore puts the same objects back and assigns the
+        // old contents into them: the open session and the steps point at them.
         std::vector<SketchEntry> sketches;
         std::map<int, materializr::Sketch> sketchContents;
         std::map<int, materializr::topo::FaceIdMap> bodyFaceIds;

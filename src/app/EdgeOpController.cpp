@@ -393,7 +393,7 @@ void EdgeOpController::update(const IopContext& ctx) {
     // Partial remesh: re-tessellate only the bodies the replay changed.
     materializr::BodyChangeScope trackBodies(ctx.doc, ctx.markBodyDirty, ctx.markMeshesDirty);
     writeEditedParams(ctx, m_value, m_twoDist ? m_value2 : -1.0f);
-    setPreviewOk(m_editPreview.replay(m_editingIndex, ctx.doc, ctx.history));
+    setPreviewOk(replayEdit(ctx));
 }
 
 bool EdgeOpController::updateEdgeOp(const IopContext& ctx) {
@@ -465,6 +465,29 @@ void EdgeOpController::finish(const IopContext& ctx, bool keepSelection) {
     teardown();
 }
 
+bool EdgeOpController::replayEdit(const IopContext& ctx) {
+    if (m_editPreview.replay(m_editingIndex, ctx.doc, ctx.history)) return true;
+    // The threaded bodies are back too: a re-cut that a frame started would cut
+    // the thread a second time.
+    if (ctx.dropThreadRecuts) ctx.dropThreadRecuts();
+    return false;
+}
+
+void EdgeOpController::restoreEdit(const IopContext& ctx) {
+    // Nothing runs again, so a value that waits in the History panel stays
+    // waiting. No refreshAllEdgeOpFaces: the steps have their old faces back,
+    // and a rebind to the final body can lose them.
+    if (m_editPreview.restore(ctx.doc, ctx.history)) {
+        if (ctx.dropThreadRecuts) ctx.dropThreadRecuts();
+        return;
+    }
+    // The step list changed during the drag, which the locked panels should not
+    // allow. The copies are of no use then: rebuild with the first value.
+    writeEditedParams(ctx, m_origValue, m_twoDist ? m_origValue2 : -1.0f);
+    replayEdit(ctx);
+    refreshAllEdgeOpFaces(ctx.history, ctx.doc);
+}
+
 void EdgeOpController::commit(const IopContext& ctx) {
     if (!active()) return;
     materializr::BodyChangeScope trackBodies(ctx.doc, ctx.markBodyDirty, ctx.markMeshesDirty);
@@ -479,17 +502,9 @@ void EdgeOpController::commit(const IopContext& ctx) {
 
     // Confirming with no size set is a no-op - cancel out. In EDIT mode a zero
     // value would mean "remove this fillet" - surprising semantics, so treat it
-    // as cancel too: put the saved state back, replay nothing (see cancel()).
+    // as cancel too: put the saved state back, replay nothing.
     if (m_value < 0.01f) {
-        if (editing) {
-            if (!m_editPreview.restore(ctx.doc, ctx.history)) {
-                writeEditedParams(ctx, m_origValue,
-                                  m_twoDist ? m_origValue2 : -1.0f);
-                m_editPreview.replay(m_editingIndex, ctx.doc, ctx.history);
-                refreshAllEdgeOpFaces(ctx.history, ctx.doc);   // replay rebuilt
-            }
-            // A successful restore re-executed NOTHING - see cancel().
-        }
+        if (editing) restoreEdit(ctx);
         finish(ctx);
         return;
     }
@@ -498,15 +513,12 @@ void EdgeOpController::commit(const IopContext& ctx) {
         // Update the existing op's parameter and rerun from that point so any
         // downstream ops (cuts, fillets stacked on this one, …) recompute too.
         writeEditedParams(ctx, m_value, m_twoDist ? m_value2 : -1.0f);
-        if (!m_editPreview.replay(m_editingIndex, ctx.doc, ctx.history)) {
+        if (!replayEdit(ctx)) {
             // The step couldn't rebuild on the current body (its edges
             // reference geometry a later feature consumed - the classic case
             // for a chamfer/fillet originally applied BEFORE those features).
-            // replay() already restored the pre-edit state, including the op's
-            // exact old value - writing it back again would only lose digits
-            // (float round-trip) and can change a chamfer. Tell the user the
-            // honest remedy instead.
-            refreshAllEdgeOpFaces(ctx.history, ctx.doc);
+            // The model and the op's exact old value are already back; tell the
+            // user the honest remedy.
             if (ctx.toast)
                 ctx.toast(materializr::tr(isFillet
                     ? "This fillet can't be rebuilt on the current body - its edges "
@@ -593,32 +605,13 @@ void EdgeOpController::commit(const IopContext& ctx) {
 void EdgeOpController::cancel(const IopContext& ctx) {
     if (!active()) { finish(ctx); return; }
     materializr::BodyChangeScope trackBodies(ctx.doc, ctx.markBodyDirty, ctx.markMeshesDirty);
-    bool pureRestore = false;
     if (m_editingIndex >= 0) {
-        // Put back what the drag began with: the saved document state and the
-        // saved steps (HistoryEditPreview). Nothing re-executes, so values
-        // that were WAITING in the History panel stay waiting instead of
-        // being replayed into the model. Only if that cannot run - the step
-        // list changed under the drag - fall back to writing the first value
-        // back and replaying; replay() then falls back to the saved state on
-        // its own failure, so cancelling never strands the model.
-        const bool ok = m_editPreview.restore(ctx.doc, ctx.history);
-        if (!ok) {
-            writeEditedParams(ctx, m_origValue, m_twoDist ? m_origValue2 : -1.0f);
-            m_editPreview.replay(m_editingIndex, ctx.doc, ctx.history);
-        } else {
-            // A successful restore put back copies and re-executed NOTHING,
-            // so there is no rebuilt geometry to rebind. Refreshing anyway
-            // would re-point every generated face at the CURRENT body's
-            // faces, which serializeParams cannot index against the op's own
-            // result shape - that silently drops gen= from the step.
-            pureRestore = true;
-        }
-    } else if (bodyId() >= 0 && !snapshot().IsNull()) {
-        ctx.doc.updateBody(bodyId(), snapshot());
+        restoreEdit(ctx);
+    } else {
+        if (bodyId() >= 0 && !snapshot().IsNull())
+            ctx.doc.updateBody(bodyId(), snapshot());
+        refreshAllEdgeOpFaces(ctx.history, ctx.doc);   // new shape - rebind
     }
-    if (!pureRestore)
-        refreshAllEdgeOpFaces(ctx.history, ctx.doc);   // geometry put back - rebind
     finish(ctx, /*keepSelection=*/m_editingIndex < 0);
 }
 

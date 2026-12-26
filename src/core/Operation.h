@@ -359,9 +359,9 @@ protected:
 };
 
 // Writes clone()/copyFrom() for a CONCRETE step: its copy constructor and its
-// assignment operator do the whole job, base members included. Both check the
-// dynamic type against Self, so a class derived from a concrete step that
-// forgets its own pair fails loudly instead of slicing the derived part off.
+// assignment operator do the whole job, base members included. A debug build
+// stops on a class derived from a concrete step that forgets its own pair:
+// the derived part would be cut off.
 template <class Self>
 class OperationOf : public Operation {
 public:
