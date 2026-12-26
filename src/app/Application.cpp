@@ -1225,7 +1225,10 @@ materializr::IopContext Application::iopContext() {
             if (slot < 0) return;
             m_shapeRenderer->setSubtractPreview(slot, cut);
             m_shapeRenderer->setColor(slot, glm::vec3(0.55f, 0.75f, 1.0f));
-        }};
+        },
+        // Last in DECLARATION order: stop thread re-cuts without the suspend /
+        // toast / perf-log interrupt (a drag Cancel restores the model itself).
+        [this]() { dropThreadRecuts(); }};
 }
 
 // Seed the placement rotation (shared by the Text and SVG tools) so the
@@ -3644,6 +3647,17 @@ void Application::run() {
             m_itemsPanel->setActiveSketchContext(m_inSketchMode, m_activeSketchId);
             m_itemsPanel->setMultiSelectArmed(m_multiSelectToggle);
         }
+        // Same reasoning for the History and Properties panels: while an
+        // interactive op owns the top of history every mutation route in
+        // them (value fields, Apply, enable/disable, delete) stays locked.
+        // Set HERE, before the layout switch below, so classic, modern and
+        // im-touch all draw with this frame's state - the old classic-only
+        // call site missed the other two layouts.
+        {
+            const bool histLocked = anyInteractivePreviewActive();
+            m_historyPanel->setHistoryLocked(histLocked);
+            m_propertiesPanel->setHistoryLocked(histLocked);
+        }
         // Per-layout chrome (src/app/layout/<name>/). A new layout gets a case
         // here; everything below this dispatch is layout-agnostic or gated on
         // the layout helpers. While the landing page is up the modern and
@@ -4074,7 +4088,6 @@ void Application::run() {
             // History / Items / Properties are the RIGHT docked column; they
             // collapse with the right edge handle (or Hide Panels).
             if (!m_rightPanelHidden) {
-                m_historyPanel->setHistoryLocked(anyInteractivePreviewActive());
                 // Reverse-link viewport → history: when exactly one sketch
                 // element is selected with the sketch select tool, highlight the
                 // step that introduced it so it's obvious where to edit it.
