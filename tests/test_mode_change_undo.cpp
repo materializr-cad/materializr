@@ -16,7 +16,10 @@
 #include "modeling/AlignOp.h"
 #include "modeling/BooleanOp.h"
 #include "modeling/ChamferOp.h"
+#include "modeling/ConstructionAxisOp.h"
 #include "modeling/ConstructionPlaneOp.h"
+#include "modeling/DeleteSketchOp.h"
+#include "modeling/DuplicateSketchOp.h"
 #include "modeling/ExtrudeOp.h"
 #include "modeling/FilletOp.h"
 #include "modeling/MateSolver.h"
@@ -35,7 +38,9 @@
 #include <BRepPrimAPI_MakeBox.hxx>
 #include <Bnd_Box.hxx>
 #include <GProp_GProps.hxx>
+#include <TopExp.hxx>
 #include <TopExp_Explorer.hxx>
+#include <TopTools_IndexedMapOfShape.hxx>
 #include <TopoDS.hxx>
 #include <gp_Ax3.hxx>
 #include <gp_Pln.hxx>
@@ -1192,25 +1197,34 @@ struct Look {
     std::map<int, std::pair<double, double>> bodies;  // volume, centre X
     std::map<int, std::pair<double, double>> sketches;
     std::map<int, double> planes;
-    std::map<int, size_t> faceIds;
+    std::map<int, size_t> photos;  // plane id, bytes
+    std::vector<int> axes;
+    std::map<int, std::vector<std::vector<int>>> faceIds;
     int step = -1, failed = -1;
     explicit Look(const Scene& s) : step(s.hist.currentStep()), failed(s.hist.lastReplayFailure()) {
         auto mm = [](double v) { return std::round(v * 1e4) / 1e4 + 0.0; };
         for (int id : s.doc.getAllBodyIds()) {
             bodies[id] = {mm(volumeOf(s.doc, id)), mm(centreX(s.doc, id))};
-            if (auto* ids = s.doc.bodyFaceIds(id)) faceIds[id] = ids->size();
+            if (auto* ids = s.doc.bodyFaceIds(id))
+                for (const auto& f : *ids) faceIds[id].push_back(f.ids);
         }
         for (int id : s.doc.getAllSketchIds()) {
             const gp_Pnt o = s.doc.getSketch(id)->getPlane().Location();
             sketches[id] = {mm(o.X()), mm(o.Z())};
         }
-        for (int id : s.doc.getAllPlaneIds()) planes[id] = mm(s.doc.getPlane(id)->plane.Location().Z());
+        for (int id : s.doc.getAllPlaneIds()) {
+            planes[id] = mm(s.doc.getPlane(id)->plane.Location().Z());
+            if (auto* photo = s.doc.getRefImage(id)) photos[id] = photo->fileBytes.size();
+        }
+        axes = s.doc.getAllAxisIds();
     }
 };
 void expectSame(const Look& now, const Look& before) {
     EXPECT_EQ(now.bodies, before.bodies);
     EXPECT_EQ(now.sketches, before.sketches);
     EXPECT_EQ(now.planes, before.planes);
+    EXPECT_EQ(now.photos, before.photos);
+    EXPECT_EQ(now.axes, before.axes);
     EXPECT_EQ(now.faceIds, before.faceIds);
     EXPECT_EQ(now.step, before.step);
     EXPECT_EQ(now.failed, before.failed);
@@ -1227,13 +1241,33 @@ bool shellOnA(Scene& s) {
     }
     return s.hist.pushOperation(std::move(op), s.doc);
 }
+// The settings of every step, as the panel shows them.
+std::vector<std::string> settingsOf(const Scene& s) {
+    std::vector<std::string> all;
+    for (const auto& op : s.hist.operations()) all.push_back(op->serializeParams());
+    return all;
+}
+// A face id is of use only if its face is in the body.
+void expectFaceIdsNameRealFaces(const Scene& s) {
+    for (int id : s.doc.getAllBodyIds()) {
+        auto* ids = s.doc.bodyFaceIds(id);
+        if (!ids) continue;
+        TopTools_IndexedMapOfShape faces;
+        TopExp::MapShapes(s.doc.getBody(id), TopAbs_FACE, faces);
+        for (const auto& f : *ids)
+            EXPECT_TRUE(faces.Contains(f.face)) << "body " << id << " does not have a named face";
+    }
+}
 void dragAndCancel(Scene& s, double size = 3) {
     const Look before(s);
+    const auto settings = settingsOf(s);
     Drag drag(s);
     ASSERT_TRUE(drag.begin(0, s.a));
     drag.to(size);
     drag.cancel(drag.ctx);
     expectSame(Look(s), before);
+    EXPECT_EQ(settingsOf(s), settings);
+    expectFaceIdsNameRealFaces(s);
 }
 } // namespace
 
@@ -1398,7 +1432,81 @@ TEST(EditStepDragCancel, UndoOfAShellAboveTheWaitingChange) {
     EXPECT_EQ(Look(s).bodies, beforeShell.bodies);
 }
 
-// ---- Cancel: right before the fix, and easy to break with it ------------------
+// The refused frame stops below these steps, so the frame took their results away.
+TEST(EditStepDragCancel, ARefusedLastFrameGivesBackWhatTheStepsAboveMade) {
+    Scene s;
+    ASSERT_TRUE(filletOn(s, s.a));
+    auto* refuser = pushLater(s);
+    ASSERT_TRUE(refuser);
+    ASSERT_TRUE(s.hist.pushOperation(std::make_unique<ConstructionAxisOp>(), s.doc));
+    auto planeOp = std::make_unique<ConstructionPlaneOp>();
+    planeOp->setType(PlaneCreationType::OffsetFromPlane);
+    planeOp->setBasePlane(gp_Pln(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1)));
+    planeOp->setOffset(10);
+    ASSERT_TRUE(s.hist.pushOperation(std::move(planeOp), s.doc));
+    RefImageEntry photo;
+    photo.fileBytes = {1, 2, 3};
+    s.doc.setRefImage(s.doc.getAllPlaneIds().at(0), photo);
+    const int first = s.sketchRect(0, 0, 5, 5), second = s.sketchRect(0, 0, 7, 7);
+    auto dup = std::make_unique<DuplicateSketchOp>();
+    dup->setCopy(std::make_shared<Sketch>(*s.doc.getSketch(first)), first, "Copy");
+    ASSERT_TRUE(s.hist.pushOperation(std::move(dup), s.doc));
+    auto del = std::make_unique<DeleteSketchOp>();
+    del->setSketchId(second);
+    ASSERT_TRUE(s.hist.pushOperation(std::move(del), s.doc));
+    ASSERT_EQ(s.doc.getAllSketchIds().size(), 2u);
+
+    const Look before(s);
+    const auto settings = settingsOf(s);
+    Drag drag(s);
+    ASSERT_TRUE(drag.begin(0, s.a));
+    refuser->fail = true;
+    drag.to(3);
+    drag.cancel(drag.ctx);
+    refuser->fail = false;
+    expectSame(Look(s), before);
+    EXPECT_EQ(settingsOf(s), settings);
+    ASSERT_TRUE(s.hist.undo(s.doc));
+    EXPECT_TRUE(s.doc.getSketch(second)) << "undo did not give the deleted sketch back";
+    ASSERT_TRUE(s.hist.undo(s.doc));
+    EXPECT_EQ(s.doc.getAllSketchIds(), (std::vector<int>{first, second}));
+}
+
+TEST(EditStepDragCancel, UndoOfADeletedSketchAndItsBody) {
+    Scene s;
+    ASSERT_TRUE(filletOn(s, s.a));
+    const int sid = s.sketchRect(0, 0, 5, 5);
+    const Look beforeDelete(s);
+    auto del = std::make_unique<DeleteSketchOp>();
+    del->setSketchId(sid);
+    del->addBodyDelete(s.b);
+    ASSERT_TRUE(s.hist.pushOperation(std::move(del), s.doc));
+    ASSERT_EQ(s.bodies(), 1u);
+    ASSERT_NO_FATAL_FAILURE(dragAndCancel(s));
+    ASSERT_TRUE(s.hist.undo(s.doc));
+    EXPECT_EQ(Look(s).bodies, beforeDelete.bodies);
+    EXPECT_EQ(Look(s).sketches, beforeDelete.sketches);
+}
+
+// Confirm that a later step refuses leaves the waiting radius as it was typed.
+TEST(EditStepDragCancel, ARefusedConfirmKeepsTheWaitingRadius) {
+    Scene s;
+    auto* fillet = filletOn(s, s.a);
+    ASSERT_TRUE(fillet);
+    auto* refuser = pushLater(s);
+    fillet->setRadius(2.123456789);  // no Apply
+    const Look before(s);
+    Drag drag(s);
+    ASSERT_TRUE(drag.begin(0, s.a));
+    drag.to(3);
+    refuser->fail = true;
+    drag.commit(drag.ctx);
+    refuser->fail = false;
+    expectSame(Look(s), before);
+    EXPECT_EQ(fillet->getRadius(), 2.123456789);
+}
+
+// ---- Cancel with nothing waiting in the panel ---------------------------------
 
 TEST(EditStepDragCancelGuard, UndoOfAShell) {
     Scene s;
@@ -1457,8 +1565,8 @@ TEST(EditStepDrag, UndoOfAPatternAfterTwoRefusedFrames) {
     ASSERT_EQ(s.bodies(), 4u);
     HistoryEditPreview preview;
     preview.begin(s.doc, s.hist);
-    refuser->fail = true;
     for (int i = 0; i < 2; ++i) {
+        refuser->fail = true;  // a refused frame puts all steps back, this one too
         fillet->setRadius(2);
         ASSERT_FALSE(preview.replay(0, s.doc, s.hist));
     }
