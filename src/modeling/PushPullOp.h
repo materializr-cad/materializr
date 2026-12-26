@@ -116,6 +116,7 @@ public:
     std::string serializeParams() const override;
     bool deserializeParams(const std::string& blob) override;
     bool rehydrateFromReload(const ReloadState& state, Document& doc) override;
+    std::vector<std::pair<int, TopoDS_Shape>> pickedOn() const override;
     void snapshotEditState() override;
     void restoreEditState() override;
 
@@ -183,6 +184,8 @@ private:
     // rebuilt the source body - so a pushed/pulled face FOLLOWS the edit.
     // Serialized additively as per-target `tr<i>=`.
     std::vector<materializr::topo::Ref> m_targetRefs;
+    // The body each of those profiles is a face of (zip-aligned, not saved).
+    std::vector<TopoDS_Shape> m_profileOf;
     // Capture/refresh face-driven target profiles against the current bodies.
     void refreshFaceTargets(Document& doc);
 

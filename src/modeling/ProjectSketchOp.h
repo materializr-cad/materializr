@@ -74,6 +74,7 @@ private:
     // first execute, resolved when the handle goes stale because an upstream
     // edit rebuilt/moved the face - a stale handle stamps at the OLD plane.
     materializr::topo::Ref m_targetRef;
+    TopoDS_Shape m_targetOf;   // the body the target is a face of, once run
     std::vector<int> m_regionFilter; // region indices; empty = all
     std::vector<glm::vec2> m_regionAnchors; // parallel to m_regionFilter, or empty (legacy)
     double m_depth = 1.0;

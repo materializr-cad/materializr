@@ -511,8 +511,9 @@ bool BooleanOp::rehydrateFromReload(const ReloadState& state, Document& /*doc*/)
     // A reloaded step is a run the file already holds: fill the record from
     // the bodies ReloadState carried, so undo()/captureDiff() answer for IT
     // whatever the panel does to the settings afterwards.
-    m_record.reloadedChange(m_targetBodyId, reloadBefore);
     m_tool = ToolUndo{};
+    if (state.stepIsOff) { m_record.clear(); return true; }
+    m_record.reloadedChange(m_targetBodyId, reloadBefore);
     if (!m_keepTool) {
         m_tool.bodyId = m_toolBodyId;
         m_tool.shape  = reloadTool;

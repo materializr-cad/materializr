@@ -34,6 +34,34 @@
 
 namespace materializr {
 
+Operation::ReloadState reloadStateOf(const ProjectHistoryStep& step,
+                                     const std::map<int, TopoDS_Shape>& before) {
+    Operation::ReloadState r;
+    if (!step.enabled) {
+        r.stepIsOff = true;
+        for (const auto& [id, shape] : before) {
+            r.modifiedBefore.push_back({id, shape});
+            r.deletedBefore.push_back({id, shape});
+        }
+        return r;
+    }
+    for (const auto& [id, shape] : step.changed) {
+        const auto had = before.find(id);
+        if (had == before.end()) {
+            r.created.push_back(id);
+            r.createdAfter.push_back({id, shape});
+        } else {
+            r.modifiedBefore.push_back({id, had->second});
+            r.modifiedAfter.push_back({id, shape});
+        }
+    }
+    for (int id : step.deleted) {
+        const auto had = before.find(id);
+        if (had != before.end()) r.deletedBefore.push_back({id, had->second});
+    }
+    return r;
+}
+
 // Project format history:
 //   v1 - bodies only (name, visible, BREP).
 //   v2 - adds per-body colour, a SKETCH section, and an optional HISTORY
@@ -597,6 +625,7 @@ ProjectSaveResult ProjectIO::save(const std::string& filePath, const Document& d
             ofs << "DESC \"" << st.description << "\"\n";
             ofs << "ENABLED " << (st.enabled ? 1 : 0) << "\n";
             if (st.suspended) ofs << "SUSPENDED 1\n";
+            if (st.offOutdated) ofs << "OFF_OUTDATED 1\n";
             // Per-op parameter blob. v3 uses a length-prefixed binary-safe
             // form (PARAMS_LEN + raw bytes) so the blob can carry multi-line
             // content like the SketchEditOp before/after sketch snapshots.
@@ -1545,6 +1574,7 @@ ProjectLoadResult loadImpl(const std::string& filePath, Document& doc,
                         st.params = std::move(data);
                     } else if (t == "ENABLED") { int e = 1; ls >> e; st.enabled = (e != 0); }
                     else if (t == "SUSPENDED") { int e = 0; ls >> e; st.suspended = (e != 0); }
+                    else if (t == "OFF_OUTDATED") { int e = 0; ls >> e; st.offOutdated = (e != 0); }
                     else if (t == "CHANGED_COUNT") {
                         int m = 0; ls >> m;
                         for (int j = 0; j < m; ++j) {

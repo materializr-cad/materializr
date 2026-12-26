@@ -159,6 +159,13 @@ Anchor classify(const TopoDS_Face& face, int sketchId,
             const auto* pa = sk.getPoint(L.startPointId);
             const auto* pb = sk.getPoint(L.endPointId);
             if (!pa || !pb) continue;
+            // A turned body can have a side whose middle happens to be over a
+            // line. The wall of a line also runs along it.
+            const double dx = pb->pos.x - pa->pos.x, dy = pb->pos.y - pa->pos.y;
+            const double nu = n.Dot(f.xd), nv = n.Dot(f.yd);
+            if (std::abs(nu * dx + nv * dy) >
+                0.05 * std::hypot(dx, dy) * std::hypot(nu, nv))
+                continue;
             double t;
             if (onSegment(cu, cv, pa->pos.x, pa->pos.y, pb->pos.x, pb->pos.y,
                           tol, t))
@@ -303,6 +310,20 @@ bool resolve(const std::vector<Anchor>& anchors,
         out.push_back(best);
     }
     return true;
+}
+
+bool matches(const Anchor& anchor, const std::vector<SketchRef>& sketches,
+             const TopoDS_Face& face) {
+    if (anchor.kind == Anchor::None) return true;
+    for (const auto& [sid, sk] : sketches) {
+        if (sid != anchor.sketchId) continue;
+        const Frame f = frameOf(*sk);
+        for (double tol : { kUVTol, kDriftTol }) {
+            const Anchor c = classify(face, sid, *sk, f, tol);
+            if (c.kind == anchor.kind && (anchor.kind == Anchor::Cap || c.elemId == anchor.elemId)) return true;
+        }
+    }
+    return false;
 }
 
 std::string serialize(const std::vector<Anchor>& anchors) {
