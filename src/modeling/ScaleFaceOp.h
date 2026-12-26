@@ -55,6 +55,7 @@ public:
 private:
     int m_bodyId = -1;
     TopoDS_Face m_face;             // live ref (fresh ops)
+    TopoDS_Shape m_faceOf;          // the body it is a face of, once run
     std::vector<int> m_faceIndices; // SubShapeIndex ordinal (reloaded ops)
     double m_scaleU = 30.0; // percent along the face plane's XDirection
     double m_scaleV = 30.0; // percent along the face plane's YDirection

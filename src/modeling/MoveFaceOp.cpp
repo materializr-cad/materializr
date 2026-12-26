@@ -153,6 +153,8 @@ bool MoveFaceOp::execute(Document& doc) {
                 materializr::topo::Context rc;
                 rc.doc = &doc; rc.shape = m_previousShape; rc.type = TopAbs_FACE;
                 rc.crossRebuild = true;   // body was rebuilt upstream
+                rc.was = m_faceOf;
+                rc.picks = {m_face};
                 TopoDS_Shape f;
                 if (materializr::topo::resolve(m_faceRef, rc, f) &&
                     !f.IsNull() && f.ShapeType() == TopAbs_FACE) {
@@ -174,10 +176,13 @@ bool MoveFaceOp::execute(Document& doc) {
                     gp_Vec nOld, nNew;
                     if (normalOf(m_face, nOld) &&
                         normalOf(TopoDS::Face(f), nNew) &&
-                        nOld.Normalized().Dot(nNew.Normalized()) > 0.7)
+                        nOld.Normalized().Dot(nNew.Normalized()) > 0.7) {
                         m_face = TopoDS::Face(f);
+                        live = true;
+                    }
                 }
             }
+            if (live) m_faceOf = m_previousShape;
         }
 
         // Outward face normal N and a point P0 on the face (BRepGProp_Face's
@@ -770,5 +775,6 @@ bool MoveFaceOp::rehydrateFromReload(const ReloadState& state, Document& /*doc*/
         return false;
     }
     m_face = TopoDS::Face(resolved.front());
+    m_faceOf = m_previousShape;
     return true;
 }

@@ -309,6 +309,7 @@ bool PushPullOp::rebuildProfileFromSketch(Document& doc, int sketchId, bool adop
 void PushPullOp::refreshFaceTargets(Document& doc) {
     if (m_targetRefs.size() != m_targets.size())
         m_targetRefs.resize(m_targets.size());
+    m_profileOf.resize(m_targets.size());
     for (size_t i = 0; i < m_targets.size(); ++i) {
         Target& t = m_targets[i];
         if (t.sourceBodyId < 0) continue;            // free-floating
@@ -340,11 +341,16 @@ void PushPullOp::refreshFaceTargets(Document& doc) {
             materializr::topo::Context rc;
             rc.doc = &doc; rc.shape = src; rc.type = TopAbs_FACE;
             rc.crossRebuild = true;   // source body was rebuilt upstream
+            rc.was = m_profileOf[i];
+            rc.picks = {t.profile};
             TopoDS_Shape f;
             if (materializr::topo::resolve(m_targetRefs[i], rc, f) &&
-                !f.IsNull() && f.ShapeType() == TopAbs_FACE)
+                !f.IsNull() && f.ShapeType() == TopAbs_FACE) {
                 t.profile = TopoDS::Face(f);
+                live = true;
+            }
         }
+        if (live) m_profileOf[i] = src;
     }
 }
 
@@ -1310,6 +1316,8 @@ bool PushPullOp::rehydrateFromReload(const ReloadState& state, Document& doc) {
         TopoDS_Shape f = SubShapeIndex::at(*before, m_faceIndices[i], TopAbs_FACE);
         if (f.IsNull() || f.ShapeType() != TopAbs_FACE) return false;
         m_targets[i].profile = TopoDS::Face(f);
+        m_profileOf.resize(m_targets.size());
+        m_profileOf[i] = *before;
     }
     // A sketch target may legitimately come back empty (its region is gone, or
     // it duplicated another target's region - see rebuildProfileFromSketch);

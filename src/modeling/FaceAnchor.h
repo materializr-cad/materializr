@@ -58,6 +58,11 @@ bool resolve(const std::vector<Anchor>& anchors,
              const std::vector<SketchRef>& sketches,
              const TopoDS_Shape& base, std::vector<TopoDS_Face>& out);
 
+// Whether `face` comes from the sketch element that `anchor` names. An anchor of
+// Kind::None says nothing about any, so it does not object.
+bool matches(const Anchor& anchor, const std::vector<SketchRef>& sketches,
+             const TopoDS_Face& face);
+
 // Serialize as "v1~<a0>~<a1>..." where each face token is
 // "W,<sid>,<lid>,<h>,<cu>,<cv>" (wall) | "Y,<sid>,<cid>,<h>,<cu>,<cv>" (cyl) |
 // "E,<sid>,<spid>,<h>,<cu>,<cv>" (curve wall) | "P,<sid>,<h>,<cu>,<cv>" (cap) |
