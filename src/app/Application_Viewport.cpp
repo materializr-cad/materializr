@@ -6896,9 +6896,10 @@ void Application::renderViewport() {
                             // the SketchTool below. A physical Ctrl+click remains a
                             // selection gesture; the touch Multi-Select toggle must
                             // not disable move/rotate handles.
-                            if (!gizmoOwnsInput && hover != SketchGizmoHandle::None &&
-                                !keyboardCtrlHeld &&
-                                ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+                             if (!gizmoOwnsInput && hover != SketchGizmoHandle::None &&
+                                 !keyboardCtrlHeld &&
+                                 !(materializr::touchMode() && m_multiSelectToggle) &&
+                                 ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
                                 m_sketchGizmoHandle = hover;
                                 m_sketchGizmoCenter = c;
                                 m_sketchGizmoAnchor = sketchCoord;
@@ -7271,6 +7272,7 @@ void Application::renderViewport() {
                     recordSketchMutation([&]{ m_sketchTool->onConfirm(); });
                 } else if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) &&
                            !m_dimEditingClickedThisFrame && !m_moveModeToggle) {
+                    if (materializr::touchMode()) m_touchSketchSelectionBeforePress.reset();
                     // m_dimEditingClickedThisFrame is set when a click landed
                     // on a dimension-label hit-rect this frame; swallow the
                     // click here so it doesn't ALSO place a sketch point at
@@ -7528,12 +7530,14 @@ void Application::renderViewport() {
                 if (ImGui::IsMouseReleased(ImGuiMouseButton_Left) && !m_sketchBoxSelectActive) {
                     m_sketchTool->onMouseUp(sketchCoord);
                     if (materializr::touchMode() && m_touchSketchSelectionBeforePress) {
-                        if (m_window && m_window->lastLeftReleaseWasGesture()) {
-                            const auto& selection = *m_touchSketchSelectionBeforePress;
-                            m_sketchTool->setSelectionFull(
-                                selection.points, selection.lines, selection.circles,
-                                selection.arcs, selection.splines);
-                        }
+                        const auto& before = *m_touchSketchSelectionBeforePress;
+                        bool removed = m_multiSelectToggle && m_window && m_window->lastLeftReleaseWasGesture() && (
+                            [&]{ for (int p : before.points) if (!m_sketchTool->getSelectedPoints().count(p)) return true; return false; }() ||
+                            [&]{ for (int l : before.lines) if (!m_sketchTool->getSelectedLines().count(l)) return true; return false; }() ||
+                            [&]{ for (int c : before.circles) if (!m_sketchTool->getSelectedCircles().count(c)) return true; return false; }() ||
+                            [&]{ for (int a : before.arcs) if (!m_sketchTool->getSelectedArcs().count(a)) return true; return false; }() ||
+                            [&]{ for (int s : before.splines) if (!m_sketchTool->getSelectedSplines().count(s)) return true; return false; }());
+                        if (removed) m_sketchTool->setSelectionFull(before.points, before.lines, before.circles, before.arcs, before.splines);
                         m_touchSketchSelectionBeforePress.reset();
                     }
                     if (materializr::touchMode()) {
