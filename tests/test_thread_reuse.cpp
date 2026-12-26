@@ -26,7 +26,10 @@
 #include <TopTools_IndexedMapOfShape.hxx>
 #include <TopoDS.hxx>
 #include <cmath>
+#include <functional>
 #include <memory>
+#include <string>
+#include <vector>
 
 using namespace materializr;
 
@@ -191,6 +194,70 @@ TEST_F(ThreadReuse, WorksOnAReloadedStep) {
     Operation::ReloadState state;
     state.modifiedBefore.push_back({body, plainHub()});
     ASSERT_TRUE(fresh->rehydrateFromReload(state, doc));
+    ASSERT_TRUE(fresh->undo(doc));
+    ASSERT_TRUE(fresh->execute(doc));
+    expectCarried(plainHub());
+}
+
+// Save and open the thread step again, as the app does.
+static std::unique_ptr<ThreadOp> reopened(const Operation& step, int body, Document& doc) {
+    auto fresh = std::make_unique<ThreadOp>();
+    Operation::ReloadState state;
+    state.modifiedBefore.push_back({body, plainHub()});
+    if (!fresh->deserializeParams(step.serializeForSave()) ||
+        !fresh->rehydrateFromReload(state, doc))
+        return nullptr;
+    return fresh;
+}
+
+TEST_F(ThreadReuse, SavedAndReopenedStepIsStillCarriedOver) {
+    auto fresh = reopened(*history.getStep(0), body, doc);
+    ASSERT_NE(fresh, nullptr);
+    ASSERT_TRUE(fresh->undo(doc));
+    ASSERT_TRUE(fresh->execute(doc));
+    expectCarried(plainHub());
+}
+
+// #289: a setting changed without Apply is in the file, but the thread in the
+// file was cut without it. Apply after the reopen must cut again.
+TEST_F(ThreadReuse, ChangeSavedWithoutApplyCutsAgainAfterReopen) {
+    const std::vector<std::function<void(ThreadOp&)>> changes = {
+        [](ThreadOp& t) { t.setPitch(1.5); },
+        [](ThreadOp& t) { t.setDepth(0.9); },
+        [](ThreadOp& t) { t.setStarts(2); },
+        [](ThreadOp& t) { t.setClearance(0.3); },
+        [](ThreadOp& t) { t.setGrooveWidth(0.7); },
+        [](ThreadOp& t) { t.setRightHanded(false); },
+        [](ThreadOp& t) { t.setProfile(ThreadProfile::Square); },
+    };
+    const auto* step = dynamic_cast<const ThreadOp*>(history.getStep(0));
+    ASSERT_NE(step, nullptr);
+    for (size_t i = 0; i < changes.size(); ++i) {
+        SCOPED_TRACE(i);
+        for (int saves : {1, 2}) {   // the second save is of a step that never ran
+            SCOPED_TRACE(saves);
+            ThreadOp waiting = *step;
+            changes[i](waiting);
+            auto fresh = reopened(waiting, body, doc);
+            ASSERT_NE(fresh, nullptr);
+            if (saves == 2) fresh = reopened(*fresh, body, doc);
+            ASSERT_NE(fresh, nullptr);
+            EXPECT_EQ(fresh->serializeParams(), waiting.serializeParams());
+            doc.updateBody(body, threadedHub());
+            cuts = 0;
+            ASSERT_TRUE(fresh->undo(doc));
+            ASSERT_TRUE(fresh->execute(doc));
+            EXPECT_EQ(cuts, 1);
+        }
+    }
+}
+
+TEST_F(ThreadReuse, ChangePutBackBeforeTheSaveIsCarriedOver) {
+    ThreadOp step = *dynamic_cast<const ThreadOp*>(history.getStep(0));
+    step.setPitch(1.5);
+    step.setPitch(2.0);
+    auto fresh = reopened(step, body, doc);
+    ASSERT_NE(fresh, nullptr);
     ASSERT_TRUE(fresh->undo(doc));
     ASSERT_TRUE(fresh->execute(doc));
     expectCarried(plainHub());
