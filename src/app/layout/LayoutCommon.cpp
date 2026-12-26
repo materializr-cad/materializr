@@ -230,9 +230,7 @@ std::string Application::sessionDisplayLabel(size_t i) const {
 bool Application::sessionDirty(size_t i) const {
     if (i >= m_sessions.size()) return false;
     if (i == m_activeSession) return isDirty();
-    const ProjectSession& s = *m_sessions[i];
-    return (s.history && s.history->currentStep() != s.savedAtHistoryStep) ||
-           s.unsavedNonHistoryChanges;
+    return m_sessions[i]->dirty();
 }
 
 bool Application::activateTabFor(size_t i) {

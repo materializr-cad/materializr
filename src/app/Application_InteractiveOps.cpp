@@ -56,6 +56,7 @@
 #include "plugin/PluginContext.h"
 #include "i18n.h"
 #include <algorithm>
+#include <optional>
 #include <cctype>
 #include <filesystem>
 #include "modeling/ConstructionAxisOp.h"
@@ -1381,6 +1382,8 @@ std::string Application::linkHintFor(bool isBody, int id) const {
 // A completed cascade (nothing deferred, nothing rolled back for being over budget)
 // means the model now matches the active sketch as it stands.
 bool Application::cascadeFromSketchEdit(int sketchId, double budgetMs, bool resync) {
+    std::optional<History::FollowGuard> follows;   // the sketch edit is the change, not this
+    if (m_history) follows.emplace(*m_history);
     const bool done = cascadeFromSketchEditImpl(sketchId, budgetMs, resync);
     if (done && m_inSketchMode && m_activeSketch && sketchId == m_activeSketchId)
         markSketchSynced();

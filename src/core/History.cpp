@@ -305,8 +305,24 @@ static bool looksDamaged(const Operation& op, const std::set<int>& known) {
     return op.serializeParams() == op.lastGoodParams();
 }
 
+History::ContentMark History::contentMark() const {
+    ContentMark mark;
+    mark.position = m_currentIndex;
+    if (const Operation* op = getStep(m_currentIndex)) mark.step = op->serial();
+    mark.edits = m_edits;
+    return mark;
+}
+
 bool History::editStep(int index, Document& doc, bool transactional,
                        const std::set<int>* skipSteps) {
+    const bool ok = editStepImpl(index, doc, transactional, skipSteps);
+    // A refused transactional edit put everything back.
+    if (ok || !transactional) ++m_edits;
+    return ok;
+}
+
+bool History::editStepImpl(int index, Document& doc, bool transactional,
+                           const std::set<int>* skipSteps) {
     // Save-and-restore, not set-and-clear: the moment one guarded path reaches
     // another, an inner destructor clearing the flag outright would drop the
     // remaining replayed ops onto the interactive refusal and silently lose
@@ -571,6 +587,7 @@ bool History::removeStep(int index, Document& doc) {
         }
     }
 
+    ++m_edits;
     // The removed step is gone for good: no op may keep naming it as one of the
     // steps it switches off (its address could be reused by a later op).
     for (auto& o : m_operations) o->dropSuppressedStep(removed.get());
@@ -670,6 +687,7 @@ bool History::setStepEnabled(int index, bool enabled, Document& doc) {
     // switches off itself, after this returns).
     target->setCascadeSuspended(false);
     if (target->isEnabled() == enabled) return true; // no change
+    if (index <= m_currentIndex) ++m_edits;
 
     // Above the applied tip (redo region / breakpoint-suppressed): the step
     // isn't in the document right now, so just flip the flag - the next
@@ -737,6 +755,7 @@ History::SavedSteps History::saveSteps() const {
     s.currentIndex = m_currentIndex;
     s.failedReplayAt = m_failedReplayAt;
     s.lastEditFailStep = m_lastEditFailStep;
+    s.edits = m_edits;
     return s;
 }
 
@@ -758,6 +777,7 @@ bool History::restoreSteps(const SavedSteps& s) {
     m_currentIndex = s.currentIndex;
     m_failedReplayAt = s.failedReplayAt;
     m_lastEditFailStep = s.lastEditFailStep;
+    m_edits = s.edits;
     for (const auto& h : s.held)
         if (h.sketch) *h.sketch = h.contents;
     ++m_revision;
@@ -835,6 +855,7 @@ void History::clear() {
     m_currentIndex = -1;
     m_breakpoint = -1;
     m_failedReplayAt = -1;
+    m_edits = 0;
 }
 
 void History::dropRedoTail() {
@@ -1086,6 +1107,7 @@ bool History::insertStepAndReplay(int index, std::unique_ptr<Operation> op,
                         std::make_move_iterator(block.end()));
     if (m_breakpoint >= index) m_breakpoint++;
     m_currentIndex = limit + 1;
+    ++m_edits;   // the step on top can still be the same one
 
     // 4. The threads re-cut on the new geometry.
     const int thBase = opPos + 1;
