@@ -188,7 +188,9 @@ bool probe(const TopoDS_Shape& shape, const std::vector<TopoDS_Edge>& edges,
         const auto deadline = std::chrono::steady_clock::now() +
                               std::chrono::duration<double>(budget);
         if (slot->cv.wait_until(lk, deadline, [&] { return slot->done; })) {
-            ok = slot->ok;
+            // No time at all is never enough, also when the worker happens to be done
+            // before this thread gets here (a busy machine, one test in twenty).
+            ok = slot->ok && budget > 0.0;
         } else {
             // Timed out. Mark the slot spent so the worker knows nobody is
             // listening, and leave it running - there is no way to stop it.
