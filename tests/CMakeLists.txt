@@ -112,6 +112,7 @@ add_library(materializr_core STATIC
     ${CMAKE_SOURCE_DIR}/src/io/DxfExport.cpp
     ${CMAKE_SOURCE_DIR}/src/io/DxfImport.cpp
     ${CMAKE_SOURCE_DIR}/src/io/ThreeMfExport.cpp
+    ${CMAKE_SOURCE_DIR}/src/io/GltfExport.cpp
     ${CMAKE_SOURCE_DIR}/src/io/StlIO.cpp
     ${CMAKE_SOURCE_DIR}/src/io/RefMeshImport.cpp
     ${CMAKE_SOURCE_DIR}/src/io/MeshDecimate.cpp
