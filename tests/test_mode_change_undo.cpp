@@ -1536,6 +1536,22 @@ TEST(EditStepDragCancel, TheSameSketchObjectsComeBack) {
     EXPECT_EQ(s.doc.getSketch(swapped), swappedObj);
 }
 
+// The screen must follow when Cancel puts an old colour back on another body.
+TEST(EditStepDragCancel, MarksABodyWhoseColourWentBack) {
+    Scene s;
+    ASSERT_TRUE(filletOn(s, s.a));
+    const glm::vec3 old = s.doc.getBodyColor(s.b);
+    std::vector<int> marked;
+    Drag drag(s);
+    drag.ctx.markBodyDirty = [&](int id) { marked.push_back(id); };
+    ASSERT_TRUE(drag.begin(0, s.a));
+    s.doc.setBodyColor(s.b, glm::vec3(1, 0, 0));
+    marked.clear();
+    drag.cancel(drag.ctx);
+    EXPECT_EQ(s.doc.getBodyColor(s.b), old);
+    EXPECT_EQ(std::count(marked.begin(), marked.end(), s.b), 1);
+}
+
 // Another part of the app adds a step during the drag, and then a step refuses a
 // frame. The copies do not fit the new list, but the model must not stay half built.
 TEST(EditStepDragCancel, ARefusedFrameAfterAnAddedStepKeepsTheModelWhole) {
@@ -1554,6 +1570,7 @@ TEST(EditStepDragCancel, ARefusedFrameAfterAnAddedStepKeepsTheModelWhole) {
     EXPECT_NEAR(volumeOf(s.doc, s.a), a, 1e-6);
     EXPECT_EQ(s.bodies(), bodies);
     EXPECT_EQ(s.hist.currentStep(), current);
+    EXPECT_NEAR(stepAs<FilletOp>(s.hist, 0)->getRadius(), 1, 1e-6);
 }
 
 // A thread re-cut that a frame started must not land after the model went back.

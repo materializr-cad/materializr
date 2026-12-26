@@ -465,8 +465,29 @@ void EdgeOpController::finish(const IopContext& ctx, bool keepSelection) {
     teardown();
 }
 
+// A restore can put back the colour or material that a body had at begin.
+// BodyChangeScope leaves those to whoever changes them.
+using BodyPaint = std::map<int, std::pair<glm::vec3, std::string>>;
+static BodyPaint paintOf(const Document& doc) {
+    BodyPaint p;
+    for (int id : doc.getAllBodyIds()) p[id] = {doc.getBodyColor(id), doc.getBodyMaterial(id)};
+    return p;
+}
+static void markRepainted(const BodyPaint& before, const IopContext& ctx) {
+    if (!ctx.markBodyDirty) return;
+    for (const auto& [id, paint] : paintOf(ctx.doc)) {
+        const auto old = before.find(id);
+        if (old != before.end() && old->second != paint) ctx.markBodyDirty(id);
+    }
+}
+
 bool EdgeOpController::replayEdit(const IopContext& ctx) {
+    const BodyPaint before = paintOf(ctx.doc);
     if (m_editPreview.replay(m_editingIndex, ctx.doc, ctx.history)) return true;
+    markRepainted(before, ctx);
+    // Without usable copies only the model went back, not the op's value.
+    if (!ctx.history.sameSteps(m_editPreview.savedSteps()))
+        writeEditedParams(ctx, m_origValue, m_twoDist ? m_origValue2 : -1.0f);
     // The threaded bodies are back too: a re-cut that a frame started would cut
     // the thread a second time.
     if (ctx.dropThreadRecuts) ctx.dropThreadRecuts();
@@ -477,7 +498,9 @@ void EdgeOpController::restoreEdit(const IopContext& ctx) {
     // Nothing runs again, so a value that waits in the History panel stays
     // waiting. No refreshAllEdgeOpFaces: the steps have their old faces back,
     // and a rebind to the final body can lose them.
+    const BodyPaint before = paintOf(ctx.doc);
     if (m_editPreview.restore(ctx.doc, ctx.history)) {
+        markRepainted(before, ctx);
         if (ctx.dropThreadRecuts) ctx.dropThreadRecuts();
         return;
     }
@@ -517,8 +540,8 @@ void EdgeOpController::commit(const IopContext& ctx) {
             // The step couldn't rebuild on the current body (its edges
             // reference geometry a later feature consumed - the classic case
             // for a chamfer/fillet originally applied BEFORE those features).
-            // The model and the op's exact old value are already back; tell the
-            // user the honest remedy.
+            // The model and the op's old value are already back; tell the user
+            // the honest remedy.
             if (ctx.toast)
                 ctx.toast(materializr::tr(isFillet
                     ? "This fillet can't be rebuilt on the current body - its edges "

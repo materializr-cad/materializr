@@ -212,6 +212,13 @@ const char* Toolbar::contextKey() const {
     return "none";
 }
 
+// Union, Subtract, Intersect, Mate, Duplicate and Delete push a step at once.
+// The other plugin tools go through requestInteractiveOp, which cancels a live
+// operation first.
+static bool worksOnBodies(SelectionContext c) {
+    return c == SelectionContext::HasBodies || c == SelectionContext::MultipleBodies;
+}
+
 std::vector<Toolbar::RailTool> Toolbar::railToolsForRail(bool chamferLast) const {
     std::vector<RailTool> t = railTools();
     if (std::strcmp(contextKey(), "face") != 0) return t;
@@ -252,7 +259,7 @@ std::vector<Toolbar::RailTool> Toolbar::railTools() const {
         for (size_t i = 0; i < contribs.size(); ++i) {
             const auto& c = contribs[i];
             if (!((1 << static_cast<int>(c.context)) & contextMask)) continue;
-            if (m_historyLocked && c.context != SelectionContext::Always) continue;
+            if (m_historyLocked && worksOnBodies(c.context)) continue;
             // Base construction creation is covered by the shared Construct
             // menu ("New Plane/Axis…", renderConstructionMenuItems) which the
             // rail's Construct group and the im-touch + FAB both host - rail
@@ -679,7 +686,7 @@ void Toolbar::renderPluginButtons(int contextMask) {
     for (size_t i = 0; i < contribs.size(); ++i) {
         auto& c = contribs[i];
         if (!((1 << static_cast<int>(c.context)) & contextMask)) continue;
-        if (m_historyLocked && c.context != SelectionContext::Always) continue;
+        if (m_historyLocked && worksOnBodies(c.context)) continue;
         if (c.section != lastSection) {
             if (!lastSection.empty()) ImGui::Separator();
             ImGui::TextColored(materializr::accentText(), "%s", materializr::tr(c.section.c_str()));

@@ -99,15 +99,6 @@ TEST(BodyChanges, HidingCounts) {
     EXPECT_EQ(changedBodies(before, d.doc), std::vector<int>{d.c});
 }
 
-TEST(BodyChanges, ColourAndMaterialCount) {
-    // Cancel of a drag puts the old ones back without a call to the panel's setters.
-    Doc d;
-    const BodySnapshot before = snapshotBodies(d.doc);
-    d.doc.setBodyColor(d.b, glm::vec3(1, 0, 0));
-    d.doc.setBodyMaterial(d.c, "brass");
-    EXPECT_EQ(changedBodies(before, d.doc), (std::vector<int>{d.b, d.c}));
-}
-
 TEST(BodyChanges, RemovedAndAddedBodiesCount) {
     Doc d;
     const BodySnapshot before = snapshotBodies(d.doc);

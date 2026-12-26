@@ -68,8 +68,8 @@ public:
     void setSelectionManager(const SelectionManager* sel);
     void setHistory(const ::History* h) { m_history = h; }
     void setPluginContext(PluginContext* ctx) { m_pluginCtx = ctx; }
-    // While a live operation is open, leave out the plugin buttons that work on
-    // the selection (Union, Delete, Duplicate, ...): they push a step under it.
+    // While a live operation is open, leave out the plugin buttons that push a
+    // step at once (Union, Delete, Duplicate, ...).
     void setHistoryLocked(bool locked) { m_historyLocked = locked; }
 
     ToolAction render();

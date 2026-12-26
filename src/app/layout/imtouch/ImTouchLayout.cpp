@@ -564,10 +564,9 @@ void Application::renderImTouchLayout() {
                 }
                 if (act.rightClicked) ImGui::OpenPopup("bodyCtx");
                 if (ImGui::BeginPopup("bodyCtx")) {
-                    ImGui::BeginDisabled(anyInteractivePreviewActive());
                     if (ImGui::MenuItem(materializr::tr("Rename")))
                         startRename(id, m_document->getBodyName(id));
-                    if (ImGui::MenuItem(materializr::tr("Delete"))) {
+                    if (ImGui::MenuItem(materializr::tr("Delete"), nullptr, false, !anyInteractivePreviewActive())) {
                         if (m_history) {
                             auto op = std::make_unique<DeleteOp>();
                             op->setBodyId(id);
@@ -597,7 +596,6 @@ void Application::renderImTouchLayout() {
                         }
                         ImGui::EndMenu();
                     }
-                    ImGui::EndDisabled();
                     ImGui::EndPopup();
                 }
                 ImGui::PopID();
@@ -653,7 +651,6 @@ void Application::renderImTouchLayout() {
                         if (fact.rightClicked) ImGui::OpenPopup("folderCtx");
                         bool folderGone = false;
                         if (ImGui::BeginPopup("folderCtx")) {
-                            ImGui::BeginDisabled(anyInteractivePreviewActive());
                             if (ImGui::MenuItem(materializr::tr("Rename")))
                                 startRename(2000000 + fid,
                                             m_document->getFolderName(fid));
@@ -662,7 +659,6 @@ void Application::renderImTouchLayout() {
                                 markDirty();
                                 folderGone = true;
                             }
-                            ImGui::EndDisabled();
                             ImGui::EndPopup();
                         }
                         if (!folderGone && fexp) {
@@ -737,7 +733,6 @@ void Application::renderImTouchLayout() {
                         bool sgone = false;
                         if (act.rightClicked) ImGui::OpenPopup("sketchCtx");
                         if (ImGui::BeginPopup("sketchCtx")) {
-                            ImGui::BeginDisabled(anyInteractivePreviewActive());
                             // The sketch currently being drawn: renaming or
                             // deleting it out from under the tool that's still
                             // writing to it leaves m_activeSketchId stale and
@@ -747,11 +742,10 @@ void Application::renderImTouchLayout() {
                             if (ImGui::MenuItem(materializr::tr("Rename"), nullptr, false, !isBeingDrawn))
                                 startRename(1000000 + id,
                                             m_document->getSketchName(id));
-                            if (ImGui::MenuItem(materializr::tr("Delete"), nullptr, false, !isBeingDrawn)) {
+                            if (ImGui::MenuItem(materializr::tr("Delete"), nullptr, false, !isBeingDrawn && !anyInteractivePreviewActive())) {
                                 deleteSketch(id);
                                 sgone = true;
                             }
-                            ImGui::EndDisabled();
                             ImGui::EndPopup();
                         }
                         ImGui::PopID();
@@ -787,15 +781,13 @@ void Application::renderImTouchLayout() {
                         }
                         if (act.rightClicked) ImGui::OpenPopup("planeCtx");
                         if (ImGui::BeginPopup("planeCtx")) {
-                            ImGui::BeginDisabled(anyInteractivePreviewActive());
                             if (ImGui::MenuItem(materializr::tr("Rename")))
                                 startRename(4000000 + id, label);
-                            if (ImGui::MenuItem(materializr::tr("Delete"))) {
+                            if (ImGui::MenuItem(materializr::tr("Delete"), nullptr, false, !anyInteractivePreviewActive())) {
                                 deleteConstructionEntity(m_history, *m_document, false, id);
                                 if (m_selection) m_selection->clear();
                                 cgone = true;
                             }
-                            ImGui::EndDisabled();
                             ImGui::EndPopup();
                         }
                         ImGui::PopID();
@@ -820,15 +812,13 @@ void Application::renderImTouchLayout() {
                         }
                         if (act.rightClicked) ImGui::OpenPopup("axisCtx");
                         if (ImGui::BeginPopup("axisCtx")) {
-                            ImGui::BeginDisabled(anyInteractivePreviewActive());
                             if (ImGui::MenuItem(materializr::tr("Rename")))
                                 startRename(5000000 + id, label);
-                            if (ImGui::MenuItem(materializr::tr("Delete"))) {
+                            if (ImGui::MenuItem(materializr::tr("Delete"), nullptr, false, !anyInteractivePreviewActive())) {
                                 deleteConstructionEntity(m_history, *m_document, true, id);
                                 if (m_selection) m_selection->clear();
                                 cgone = true;
                             }
-                            ImGui::EndDisabled();
                             ImGui::EndPopup();
                         }
                         ImGui::PopID();

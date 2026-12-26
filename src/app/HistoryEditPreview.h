@@ -35,6 +35,7 @@ public:
     void begin(Document& doc, History& hist);
 
     bool active() const { return m_active; }
+    const History::SavedSteps& savedSteps() const { return m_steps; }
 
     // Replay the edited step. On failure the saved state is restored for you
     // and this returns false - so a caller that gets `false` knows the model

@@ -148,6 +148,22 @@ void Application::redoWithCascade() {
 
 void Application::handleToolAction(int action) {
     ToolAction a = static_cast<ToolAction>(action);
+    // These start without beginIop, which cancels a live operation first. Under
+    // a live one, its Cancel would take their sketch, plane or step out again.
+    switch (a) {
+        case ToolAction::StartSketch:
+        case ToolAction::StartSketchXY:
+        case ToolAction::StartSketchXZ:
+        case ToolAction::StartSketchYZ:
+        case ToolAction::SketchOnFace:
+        case ToolAction::Mirror:
+        case ToolAction::Revolve:
+        case ToolAction::AddPlane:
+        case ToolAction::MergeFaces:
+            cancelAllInteractivePreviews();
+            break;
+        default: break;
+    }
     switch (a) {
         case ToolAction::StartSketch: enterSketchMode(); break;
         // Each plane is built so that alignCameraToActiveSketch (camera at +normal,
@@ -738,7 +754,6 @@ void Application::handleToolAction(int action) {
         }
 
         case ToolAction::MergeFaces: {
-            if (anyInteractivePreviewActive()) break;   // would push a step under it
             auto trackBodies = trackBodyChanges(); // re-tessellate only what changes
             // The repair half of #81, for geometry that was ALREADY split when
             // it arrived (imported STEP) or was edited before the ops started

@@ -3911,6 +3911,10 @@ void Application::run() {
                 // silently produced a button that did nothing.
                 const InteractiveOp pending =
                     m_pluginContext->takeRequestedInteractiveOp();
+                // As beginIop does: end a live operation before the next one.
+                if (pending != InteractiveOp::None &&
+                    pending != InteractiveOp::LoftPickSecond)
+                    cancelAllInteractivePreviews();
                 switch (pending) {
                     case InteractiveOp::None: break;
                     case InteractiveOp::LinearPattern:  beginPattern(PatternKind::Linear); break;

@@ -30,8 +30,8 @@ public:
         m_activeSketchId = activeSketchId;
     }
 
-    // Lock the right-click menus while a live operation is open: they add,
-    // delete and edit steps and items under it. The show/hide boxes stay on.
+    // While a live operation is open, the menu entries that change steps or
+    // delete items stay off.
     void setHistoryLocked(bool locked) { m_historyLocked = locked; }
 
     // The Multi toggle (touch stand-in for holding Ctrl). The viewport forces
