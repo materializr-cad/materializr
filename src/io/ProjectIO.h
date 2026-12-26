@@ -2,8 +2,10 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <map>
 #include <vector>
 #include <utility>
+#include "../core/Operation.h"
 #include <iosfwd>
 #include <TopoDS_Shape.hxx>
 
@@ -41,6 +43,10 @@ struct ProjectHistoryStep {
     // Operation::isCascadeSuspended. Written only when set, so older builds
     // skip the line and read the step as a plain disabled one.
     bool suspended = false;
+    // Switched off, and the body it worked on was changed in its structure since,
+    // so the numbers of its faces and edges no longer fit. Such a step stays baked
+    // on load, as every one that is off did before. Written only when set.
+    bool offOutdated = false;
     std::vector<std::pair<int, TopoDS_Shape>> changed; // id -> shape after this step
     std::vector<int> deleted;                          // ids removed at this step
     // Opaque per-op parameter blob (radii, distances, etc.) produced by
@@ -53,6 +59,11 @@ struct ProjectHistoryStep {
     // to (now - 1 day) so the History panel buckets them under "Yesterday".
     long long timestampUnix = 0;
 };
+
+// What `step` did to the bodies that were there before it (id -> shape), for
+// Operation::rehydrateFromReload().
+Operation::ReloadState reloadStateOf(const ProjectHistoryStep& step,
+                                     const std::map<int, TopoDS_Shape>& before);
 
 struct ProjectHistory {
     bool present = false;

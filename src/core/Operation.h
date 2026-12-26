@@ -112,6 +112,27 @@ public:
     // only here. Defaults to serializeParams().
     virtual std::string serializeForSave() const { return serializeParams(); }
 
+    // What a save writes. The History panel writes a setting into the step at
+    // once, Apply runs it later. For a step whose settings say which bodies it
+    // makes or changes, a waiting one does not go with the bodies in the file,
+    // and the step comes back frozen (#289). So those save the settings they last
+    // ran with, the ones the model shows.
+    std::string settingsForFile() const {
+        if (!savesSettingsOfLastRun() || m_lastGoodParams.empty() ||
+            m_lastGoodParams == serializeParams())
+            return serializeForSave();
+        const auto ran = clone();
+        return ran && ran->deserializeParams(m_lastGoodParams) ? ran->serializeForSave()
+                                                               : serializeForSave();
+    }
+    virtual bool savesSettingsOfLastRun() const { return false; }
+
+    // The bodies whose faces and edges the step holds, as they were when it last
+    // ran. A save compares them with the bodies of now for a step that is off.
+    virtual std::vector<std::pair<int, TopoDS_Shape>> pickedOn() const {
+        return captureDiff().modifiedBefore;
+    }
+
     // The body changes a step made, reconstructed from the saved project on
     // load. Handed to rehydrateFromReload() so a freshly-deserialized op can
     // restore the bookkeeping it would normally have built during execute()
@@ -131,6 +152,11 @@ public:
         // for click-to-edit) against the result shape.
         std::vector<std::pair<int, TopoDS_Shape>> modifiedAfter;
         std::vector<std::pair<int, TopoDS_Shape>> deletedBefore;
+        // The step is switched off: it changed nothing, so `modifiedBefore` and
+        // `deletedBefore` hold every body as it was at this point instead. The
+        // step finds its faces and edges in them, ready to be switched on again
+        // (#291). It has not made or changed a body, so it must record none.
+        bool stepIsOff = false;
     };
 
     // Restore an op (already populated via deserializeParams) to its

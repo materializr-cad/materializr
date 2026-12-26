@@ -61,6 +61,7 @@ public:
     std::string serializeParams() const override;
     bool deserializeParams(const std::string& blob) override;
     bool rehydrateFromReload(const ReloadState& state, Document& doc) override;
+    bool savesSettingsOfLastRun() const override { return true; }
     void snapshotEditState() override;
     void restoreEditState() override;
     // Recover the rigid (translate/rotate) transform mapping `before` onto

@@ -272,7 +272,7 @@ bool PrimitiveOp::rehydrateFromReload(const ReloadState& state, Document& /*doc*
         m_createdBodyId = state.created.front();
         return true;
     }
-    return false;
+    return state.stepIsOff;
 }
 
 } // namespace materializr

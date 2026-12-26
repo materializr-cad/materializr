@@ -20,6 +20,7 @@
 #include "viewport/Picker.h"
 #include "viewport/MeshWorker.h"
 #include "modeling/SketchRegionWorker.h"
+#include "modeling/SubShapeIndex.h"
 #include "viewport/ParallelMesh.h"
 #include "viewport/Gizmo.h"
 #include "viewport/SelectionHighlight.h"
@@ -846,12 +847,20 @@ ProjectHistory Application::captureProjectHistory(bool cancelPreviews) {
         if (auto* sk = dynamic_cast<const materializr::SketchEditOp*>(op)) {
             steps[i].params = sk->serializeWithDocument(*m_document);
         } else {
-            steps[i].params = op->serializeForSave();
+            steps[i].params = op->settingsForFile();
         }
         steps[i].timestampUnix = static_cast<long long>(
             std::chrono::duration_cast<std::chrono::seconds>(
                 op->timestamp().time_since_epoch()).count());
-        if (!op->isEnabled()) continue; // a disabled step changed nothing
+        if (!op->isEnabled()) {   // a disabled step changed nothing
+            steps[i].offOutdated = op->isReloaded();   // baked, so it stays baked
+            for (const auto& [id, before] : op->pickedOn()) {
+                const auto it = cur.find(id);
+                if (it == cur.end() || !SubShapeIndex::sameStructure(before, it->second))
+                    steps[i].offOutdated = true;
+            }
+            continue;
+        }
 
         OperationDiff d = op->captureDiff();
         for (const auto& [id, before] : d.modifiedBefore) {
@@ -928,20 +937,7 @@ void Application::rebuildHistoryFromProject(const ProjectHistory& hist,
         // While `running` still holds the pre-step state, derive what this
         // step did to the body set so a rehydrated real op can restore its
         // post-execution bookkeeping (Operation::rehydrateFromReload).
-        Operation::ReloadState reload;
-        for (const auto& [id, shape] : st.changed) {
-            if (running.find(id) == running.end()) {
-                reload.created.push_back(id);
-                reload.createdAfter.push_back({id, shape});
-            } else {
-                reload.modifiedBefore.push_back({id, running[id]});
-                reload.modifiedAfter.push_back({id, shape});
-            }
-        }
-        for (int id : st.deleted) {
-            auto it = running.find(id);
-            if (it != running.end()) reload.deletedBefore.push_back({id, it->second});
-        }
+        const Operation::ReloadState reload = reloadStateOf(st, running);
 
         for (const auto& [id, shape] : st.changed) running[id] = shape;
         for (int id : st.deleted) running.erase(id);
@@ -1003,7 +999,7 @@ void Application::rebuildHistoryFromProject(const ProjectHistory& hist,
         // parameters, then its post-execution state. Only ops that opt into
         // rehydrateFromReload() (returning true) come back editable; everyone
         // else falls through to the baked ReplayOp below, unchanged.
-        if (!op && !params.empty()) {
+        if (!op && !params.empty() && !st.offOutdated) {
             auto candidate = OperationFactory::create(st.typeId);
             if (candidate && candidate->deserializeParams(params) &&
                 candidate->rehydrateFromReload(reload, *m_document)) {

@@ -1140,15 +1140,18 @@ std::string PushPullOp::serializeParams() const {
         // picked off the body before this op mutated it).
         if (sk < 0 && m_targets[i].sourceBodyId >= 0 &&
             !m_targets[i].profile.IsNull()) {
+            int fIdx = 0;
             for (const auto& [id, shape] : m_previousBodies) {
                 if (id != m_targets[i].sourceBodyId) continue;
-                int fIdx = SubShapeIndex::indexOf(shape, m_targets[i].profile,
-                                                  TopAbs_FACE);
-                if (fIdx > 0) {
-                    std::snprintf(buf, sizeof(buf), ";f%zu=%d", i, fIdx);
-                    blob += buf;
-                }
+                fIdx = SubShapeIndex::indexOf(shape, m_targets[i].profile, TopAbs_FACE);
                 break;
+            }
+            // A step that is off has given its bodies back.
+            if (fIdx <= 0 && i < m_profileOf.size())
+                fIdx = SubShapeIndex::indexOf(m_profileOf[i], m_targets[i].profile, TopAbs_FACE);
+            if (fIdx > 0) {
+                std::snprintf(buf, sizeof(buf), ";f%zu=%d", i, fIdx);
+                blob += buf;
             }
         }
         // Topological name of the profile face (additive, robust to a moving
@@ -1284,6 +1287,15 @@ bool PushPullOp::deserializeParams(const std::string& blob) {
     return any;
 }
 
+std::vector<std::pair<int, TopoDS_Shape>> PushPullOp::pickedOn() const {
+    std::vector<std::pair<int, TopoDS_Shape>> out;
+    for (size_t i = 0; i < m_targets.size() && i < m_profileOf.size(); ++i)
+        if (m_targets[i].sourceBodyId >= 0 && !m_profileOf[i].IsNull() &&
+            (i >= m_sketchSourceIds.size() || m_sketchSourceIds[i] < 0))
+            out.push_back({m_targets[i].sourceBodyId, m_profileOf[i]});
+    return out;
+}
+
 bool PushPullOp::rehydrateFromReload(const ReloadState& state, Document& doc) {
     if (m_targets.empty()) return false;
     // Each target re-derives its profile one of two ways:
@@ -1327,6 +1339,7 @@ bool PushPullOp::rehydrateFromReload(const ReloadState& state, Document& doc) {
         if (!t.profile.IsNull()) anyProfile = true;
     }
     if (!anyProfile) return false;
+    if (state.stepIsOff) return true;
     // A push/pull must have created or mutated SOMETHING; both sets empty
     // means the step's diff is missing from the file - decline so undo
     // doesn't silently no-op.

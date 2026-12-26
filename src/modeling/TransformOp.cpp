@@ -427,7 +427,8 @@ bool TransformOp::rehydrateFromReload(const ReloadState& state, Document& /*doc*
     // the body ReloadState carried, so undo()/captureDiff() answer for IT
     // whatever the panel does to the settings afterwards. The refusals above
     // returned early and left the record as it was.
-    m_record.reloadedChange(m_bodyId, reloadBefore);
+    if (state.stepIsOff) m_record.clear();
+    else m_record.reloadedChange(m_bodyId, reloadBefore);
     return true;
 }
 

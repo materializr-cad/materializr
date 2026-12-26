@@ -73,6 +73,7 @@ bool rebindEdges(const TopoDS_Shape& shape, std::vector<TopoDS_Edge>& edges);
 // (clearing `out`) if the structure is not the same, so never a guess: a new
 // hole, a side that disappeared or a body turned by more than some 18 degrees
 // is left to the names and the geometry.
+bool sameStructure(const TopoDS_Shape& was, const TopoDS_Shape& now);
 bool counterparts(const TopoDS_Shape& was, const TopoDS_Shape& now,
                   const std::vector<TopoDS_Shape>& subs, TopAbs_ShapeEnum type,
                   std::vector<TopoDS_Shape>& out);

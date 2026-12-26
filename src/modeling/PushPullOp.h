@@ -116,6 +116,7 @@ public:
     std::string serializeParams() const override;
     bool deserializeParams(const std::string& blob) override;
     bool rehydrateFromReload(const ReloadState& state, Document& doc) override;
+    std::vector<std::pair<int, TopoDS_Shape>> pickedOn() const override;
     void snapshotEditState() override;
     void restoreEditState() override;
 
