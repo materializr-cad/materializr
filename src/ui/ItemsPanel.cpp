@@ -72,6 +72,10 @@ void ItemsPanel::applyRowClick(const SelectionEntry& entry) {
     else                        m_selection->select(entry);
 }
 
+bool ItemsPanel::isHovered() const {
+    return m_hovered && ImGui::GetFrameCount() - m_renderedFrame <= 1;
+}
+
 bool ItemsPanel::render() {
     ImGui::Begin("Items", nullptr, ImGuiWindowFlags_NoCollapse);
     const bool changed = renderContent();
@@ -87,6 +91,7 @@ bool ItemsPanel::renderContent() {
     // AllowWhenBlockedByActiveItem: a held body row is the "active item", which
     // would otherwise make IsWindowHovered() report false - exactly during the
     // long-press we need to detect to arm its context menu.
+    m_renderedFrame = ImGui::GetFrameCount();
     m_hovered = ImGui::IsWindowHovered(ImGuiHoveredFlags_RootAndChildWindows |
                                        ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
 
