@@ -267,7 +267,7 @@ bool sameWay(const TopoDS_Face& a, const TopoDS_Face& b) {
 }
 
 // Same faces and edges, joined the same way and facing the same way.
-bool sameStructure(const TopoDS_Shape& a, const TopoDS_Shape& b) {
+bool structureMatches(const TopoDS_Shape& a, const TopoDS_Shape& b) {
     TopTools_IndexedMapOfShape va, vb, ea, eb, fa, fb;
     TopExp::MapShapes(a, TopAbs_FACE, fa);
     TopExp::MapShapes(b, TopAbs_FACE, fb);
@@ -308,6 +308,12 @@ bool sameStructure(const TopoDS_Shape& a, const TopoDS_Shape& b) {
 
 } // namespace
 
+bool sameStructure(const TopoDS_Shape& was, const TopoDS_Shape& now) {
+    if (was.IsNull() || now.IsNull()) return false;
+    if (was.IsSame(now)) return true;
+    try { return structureMatches(was, now); } catch (...) { return false; }
+}
+
 bool counterparts(const TopoDS_Shape& was, const TopoDS_Shape& now,
                   const std::vector<TopoDS_Shape>& subs, TopAbs_ShapeEnum type,
                   std::vector<TopoDS_Shape>& out) {
@@ -320,7 +326,7 @@ bool counterparts(const TopoDS_Shape& was, const TopoDS_Shape& now,
         if (mw.Extent() != mn.Extent()) return false;
         for (const TopoDS_Shape& s : subs)
             if (s.IsNull() || mw.FindIndex(s) <= 0) return false;
-        if (!was.IsSame(now) && !sameStructure(was, now)) return false;
+        if (!sameStructure(was, now)) return false;
         for (const TopoDS_Shape& s : subs) out.push_back(mn.FindKey(mw.FindIndex(s)));
         return true;
     } catch (...) {
