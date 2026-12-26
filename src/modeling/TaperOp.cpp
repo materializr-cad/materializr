@@ -85,9 +85,15 @@ bool TaperOp::execute(Document& doc) {
                 rc.crossRebuild = true;
                 rc.was = m_facesOf;
                 for (const TopoDS_Shape& f : m_faces) rc.picks.push_back(f);
-                if (!named ||
-                    !materializr::topo::resolveSet(m_faceRefs, rc, out) ||
-                    out.size() != static_cast<size_t>(m_faces.Size())) {
+                bool found = named && materializr::topo::resolveSet(m_faceRefs, rc, out) &&
+                             out.size() == static_cast<size_t>(m_faces.Size());
+                if (!found) {
+                    // No name, or none that still fits (a loft, an emboss, a turned
+                    // body): the same place in the body, or the same plane.
+                    out = rc.picks;
+                    found = SubShapeIndex::rebindFaces(m_facesOf, m_previousShape, out);
+                }
+                if (!found) {
                     std::fprintf(stderr, "[Taper] could not re-find the "
                                  "drafted face(s) on the rebuilt body\n");
                     return false;

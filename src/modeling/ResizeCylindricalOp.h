@@ -59,6 +59,9 @@ private:
     // The cylinder being resized, and the body it is a face of. An earlier step can
     // build the body again, longer or somewhere else; the numbers above then go with it.
     void followCylinder(const TopoDS_Shape& body);
+    // Which ends were given a radius of their own. Kept, as an earlier step can make the
+    // cylinder just that wide for a while, and then the numbers no longer tell.
+    bool m_ownBottom = false, m_ownTop = false;
     TopoDS_Face  m_face;
     TopoDS_Shape m_faceOf;
 };

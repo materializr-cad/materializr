@@ -10,6 +10,8 @@
 #include "core/Document.h"
 #include "modeling/ShellOp.h"
 #include "modeling/FilletOp.h"
+#include "modeling/Sketch.h"
+#include "modeling/SweepOp.h"
 
 #include <gtest/gtest.h>
 #include <BRepPrimAPI_MakeBox.hxx>
@@ -24,9 +26,12 @@
 #include <TopExp.hxx>
 #include <TopTools_IndexedMapOfShape.hxx>
 #include <TopoDS.hxx>
+#include <gp_Ax3.hxx>
+#include <gp_Pln.hxx>
 #include <gp_Trsf.hxx>
 #include <gp_Vec.hxx>
 #include <chrono>
+#include <memory>
 #include <vector>
 
 namespace {
@@ -235,4 +240,46 @@ TEST(Shell, OpenFaceRebindsAfterBodyRegenerated) {
         << "the opened face must rebind to the regenerated body, not be lost";
     EXPECT_NEAR(vol(doc.getBody(body)), shelledVol, 1e-3)
         << "the re-derived shell should match the original";
+}
+
+// A pipe swept around a sharp corner. The kernel cannot make its wall, and comes to a
+// direction of length zero on the way. That has to be a refusal: it used to throw through a
+// kernel function that cannot be thrown through, and the program was gone, at any
+// thickness, with one click on Shell.
+TEST(Shell, APipeWithACornerIsRefusedAndDoesNotEndTheProgram) {
+    Document doc;
+    auto profile = std::make_shared<materializr::Sketch>();
+    profile->setPlane(gp_Pln(gp_Ax3(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1), gp_Dir(1, 0, 0))));
+    profile->addCircle(profile->addPoint({0, 0}), 2.5f);
+    auto path = std::make_shared<materializr::Sketch>();
+    path->setPlane(gp_Pln(gp_Ax3(gp_Pnt(0, 0, 0), gp_Dir(0, -1, 0), gp_Dir(1, 0, 0))));
+    const int a = path->addPoint({0, 0}), b = path->addPoint({0, 35}), c = path->addPoint({40, 35});
+    path->addLine(a, b);
+    path->addLine(b, c);
+    SweepOp sweep;
+    const int profileId = doc.addSketch(profile), pathId = doc.addSketch(path);
+    sweep.setSketchSources(profileId, pathId);
+    ASSERT_TRUE(sweep.rebuildFromSketches(doc));
+    ASSERT_TRUE(sweep.execute(doc));
+    const int body = doc.getAllBodyIds().front();
+    const TopoDS_Shape pipe = doc.getBody(body);
+    int ends = 0;
+    for (TopExp_Explorer ex(pipe, TopAbs_FACE); ex.More(); ex.Next()) {
+        const TopoDS_Face face = TopoDS::Face(ex.Current());
+        if (BRepAdaptor_Surface(face).GetType() != GeomAbs_Plane) continue;
+        ++ends;
+        for (double thickness : {0.5, 1.0, 2.0}) {
+            ShellOp shell;
+            shell.setBody(body);
+            shell.setThickness(thickness);
+            shell.addFaceToRemove(face);
+            if (shell.execute(doc)) {   // a kernel that can do it is welcome
+                EXPECT_TRUE(BRepCheck_Analyzer(doc.getBody(body)).IsValid());
+                doc.updateBody(body, pipe);
+            } else {
+                EXPECT_TRUE(doc.getBody(body).IsSame(pipe)) << "refused, and the pipe is as it was";
+            }
+        }
+    }
+    EXPECT_EQ(ends, 2);
 }

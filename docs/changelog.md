@@ -44,6 +44,10 @@ All notable changes to Materializr are documented here. Format loosely follows
 - **Remove Feature:** closing the gap can take the kernel seconds, on a small part too, and the app stood still for it, twice. The preview now runs in the background, and confirming takes it over; if it is not ready yet, a progress window with Cancel shows. A face that cannot be removed is now refused with a message; before, it added a step that did nothing.
 - **Remove Feature, Move Hole:** both find their face again when the body is built again. Before, undoing and redoing past them, or changing an earlier step, was refused.
 - **Edit Diameter:** the change stays on its cylinder when an earlier step changes. A shaft made shorter kept its old length as a thin tube, one made longer (or a hole in a thicker plate) had the new diameter only part of the way, and a moved one got a ring beside it.
+- **Moving a lathe part moves it.** The part is built again from its sketch, but the axis stayed behind, so a move to the side made the part larger and a turn gave it another shape. The axis now goes with the sketch.
+- **Shell on a pipe with a sharp corner no longer ends the program.** One click was enough, at any thickness. It is refused now. The cause was not in Shell: on Linux, any check of ours that failed inside the geometry kernel could end the program, and that is gone with it.
+- **Edit Diameter:** the diameter is kept when an earlier step makes the cylinder just that wide for a while.
+- **Draft** finds its face again on a loft or another body without named faces. Undo and Redo past it, and changes of earlier steps, were refused.
 
 ## [1.8.1-beta.2] - 2026-12-19
 
