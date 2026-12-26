@@ -1,5 +1,6 @@
 #pragma once
 #include <algorithm>
+#include <atomic>
 #include <cassert>
 #include <chrono>
 #include <optional>
@@ -34,6 +35,10 @@ public:
 
     // For the properties panel - each operation renders its own ImGui editor
     virtual void renderProperties() = 0;
+
+    // A number no other step made in this run has; a copy keeps it. For telling
+    // whether a step is the same one as before, where an address can be reused.
+    unsigned long long serial() const { return m_serial; }
 
     // Unique type identifier for SERIALIZATION. These strings are the on-disk
     // format keys - ProjectIO writes `TYPE <typeId>` and OperationFactory
@@ -345,6 +350,11 @@ protected:
         return m_progress ? m_progress(fraction, label) : false;
     }
 
+    static unsigned long long nextSerial() {
+        static std::atomic<unsigned long long> last{0};
+        return ++last;
+    }
+    unsigned long long m_serial = nextSerial();
     bool m_enabled = true;
     bool m_cascadeSuspended = false;
     bool m_reviving = false;

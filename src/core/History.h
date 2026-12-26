@@ -79,6 +79,35 @@ public:
     // even when the action ends up a no-op.
     unsigned revision() const { return m_revision; }
 
+    // Tells whether the applied steps are still what they were when the project
+    // was saved or read: compare a mark taken then with one of now. The number of
+    // steps is not enough: an edited step, one that is switched off, or another
+    // step after an undo leave it the same. Undo and redo bring the old mark back,
+    // and so does a refused or cancelled edit.
+    struct ContentMark {
+        int position = -1;
+        unsigned long long step = 0;   // serial() of the last applied step
+        unsigned edits = 0;
+        bool operator==(const ContentMark& o) const {
+            return position == o.position && step == o.step && edits == o.edits;
+        }
+        bool operator!=(const ContentMark& o) const { return !(*this == o); }
+    };
+    ContentMark contentMark() const;
+
+    // While this lives, a rebuild only follows a step that already counts (the
+    // bodies of an edited sketch), so it is no edit of its own.
+    class FollowGuard {
+    public:
+        explicit FollowGuard(History& h) : m_history(h), m_edits(h.m_edits) {}
+        ~FollowGuard() { m_history.m_edits = m_edits; }
+        FollowGuard(const FollowGuard&) = delete;
+        FollowGuard& operator=(const FollowGuard&) = delete;
+    private:
+        History& m_history;
+        unsigned m_edits;
+    };
+
     // The part of revision() that came from pushes that were refused, so
     // revision() - refusedRevisions() moves only when a push really landed
     // or another mutator ran. The speed log uses it: a cancelled or failed
@@ -192,6 +221,7 @@ public:
         int currentIndex = -1;
         int failedReplayAt = -1;
         int lastEditFailStep = -1;
+        unsigned edits = 0;
         // Every sketch a step holds that may be out of the document (a
         // deleted one), with its contents by value. Deduplicated by object.
         struct HeldSketch {
@@ -222,6 +252,9 @@ public:
     const std::vector<std::unique_ptr<Operation>>& operations() const;
 
 private:
+    bool editStepImpl(int index, Document& doc, bool transactional,
+                      const std::set<int>* skipSteps);
+
     std::vector<std::unique_ptr<Operation>> m_operations;
     int m_currentIndex = -1;
     int m_breakpoint = -1;
@@ -260,6 +293,7 @@ private:
     std::function<bool()> m_editAbort; // see setEditAbort()
     bool m_lastEditAborted = false;
     unsigned m_revision = 0; // see revision()
+    unsigned m_edits = 0;    // edits of steps already in the list, see contentMark()
     unsigned m_refusedRevisions = 0; // see refusedRevisions()
     bool pushOperationImpl(std::unique_ptr<Operation> op, Document& doc);
     // Step that failed to recompute during the last editStep/redo replay;
