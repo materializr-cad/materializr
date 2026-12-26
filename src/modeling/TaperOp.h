@@ -52,6 +52,7 @@ public:
 private:
     int m_bodyId = -1;
     TopTools_ListOfShape m_faces;   // live face refs (fresh ops)
+    TopoDS_Shape m_facesOf;         // the body they are faces of, once run
     std::vector<int> m_faceIndices; // SubShapeIndex ordinals (reloaded ops)
     // Topological names for the drafted faces (see ShellOp): minted on the
     // first execute, resolved when the stored handles go stale because an

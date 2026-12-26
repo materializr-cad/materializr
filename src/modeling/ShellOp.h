@@ -59,6 +59,7 @@ private:
     int m_bodyId = -1;
     double m_thickness = 1.0;
     TopTools_ListOfShape m_facesToRemove;
+    TopoDS_Shape m_facesOf;   // the body they are faces of, once run
     TopoDS_Shape m_previousShape;
     // Indices of the removed (opened) faces within the input shape's
     // canonical face map, parsed from a saved project (see SubShapeIndex.h).

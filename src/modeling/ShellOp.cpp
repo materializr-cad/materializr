@@ -222,6 +222,8 @@ bool ShellOp::resolveFacesTopo(const Document& doc, const TopoDS_Shape& shape) {
     materializr::topo::Context ctx;
     ctx.doc = &doc; ctx.shape = shape; ctx.type = TopAbs_FACE;
     ctx.crossRebuild = true;   // shape may have been rebuilt upstream
+    ctx.was = m_facesOf;
+    for (const TopoDS_Shape& f : m_facesToRemove) ctx.picks.push_back(f);
     std::vector<TopoDS_Shape> out;
     if (!materializr::topo::resolveSet(m_faceRefs, ctx, out) ||
         out.size() != m_faceRefs.size())
@@ -293,6 +295,7 @@ bool ShellOp::execute(Document& doc) {
                 "body (thickness %.3f mm).\n", m_thickness);
             return false;
         }
+        m_facesOf = m_previousShape;
 
         // The preview worker already offset this exact body with this exact
         // selection: adopt its result instead of repeating the offset. Checked
@@ -566,6 +569,7 @@ bool ShellOp::rehydrateFromReload(const ReloadState& state, Document& /*doc*/) {
     // Re-resolve the opened faces. A closed shell (no faces removed) is
     // legitimate - m_faceIndices empty just means MakeThickSolid hollows
     // without an opening. But if indices WERE saved, all must resolve.
+    m_facesOf = m_previousShape;
     m_facesToRemove.Clear();
     if (!m_faceIndices.empty()) {
         std::vector<TopoDS_Shape> resolved;

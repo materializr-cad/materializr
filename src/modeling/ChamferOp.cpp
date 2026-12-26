@@ -116,6 +116,7 @@ void ChamferOp::snapshotEditState() {
     m_editSnap.pairs = m_edgeFaceIdPairs;
     m_editSnap.prevFaceIds = m_prevFaceIds;
     m_editSnap.previousShape = m_previousShape;
+    m_editSnap.edgesOf = m_edgesOf;
     m_editSnap.resultShape = m_resultShape;
     m_editSnap.generatedFaces = m_generatedFaces;
     m_editSnap.genFaceIds = m_genFaceIds;
@@ -134,6 +135,7 @@ void ChamferOp::restoreEditState() {
     m_edgeFaceIdPairs = m_editSnap.pairs;
     m_prevFaceIds = m_editSnap.prevFaceIds;
     m_previousShape = m_editSnap.previousShape;
+    m_edgesOf = m_editSnap.edgesOf;
     m_resultShape = m_editSnap.resultShape;
     m_generatedFaces = m_editSnap.generatedFaces;
     m_genFaceIds = m_editSnap.genFaceIds;
@@ -202,6 +204,23 @@ void ChamferOp::computeAnchors(Document& doc) {
     m_edgeAnchors.clear();
     std::vector<std::shared_ptr<materializr::Sketch>> keep;
     m_edgeAnchors = EdgeAnchor::compute(m_edges, anchorSketches(doc, keep));
+}
+
+bool ChamferOp::findCounterparts(Document& doc, const TopoDS_Shape& base, bool strict) {
+    std::vector<TopoDS_Shape> found;
+    if (m_edgesOf.IsNull() || m_edgesOf.IsSame(base) ||
+        !SubShapeIndex::counterparts(m_edgesOf, base, {m_edges.begin(), m_edges.end()},
+                                     TopAbs_EDGE, found))
+        return false;
+    if (strict && m_edgeAnchors.size() == m_edges.size()) {
+        std::vector<std::shared_ptr<materializr::Sketch>> keep;
+        const auto sketches = anchorSketches(doc, keep);
+        for (size_t i = 0; i < found.size(); ++i)
+            if (!EdgeAnchor::matches(m_edgeAnchors[i], sketches, TopoDS::Edge(found[i])))
+                return false;
+    }
+    for (size_t i = 0; i < found.size(); ++i) m_edges[i] = TopoDS::Edge(found[i]);
+    return true;
 }
 
 bool ChamferOp::resolveAnchors(Document& doc, const TopoDS_Shape& base) {
@@ -309,7 +328,9 @@ bool ChamferOp::execute(Document& doc) {
         // chamfering - see FilletOp::execute. Without this, editing an
         // upstream fillet's radius left every chamfer edge stale: the
         // edge-face map silently skipped them all and the chamfer vanished.
-        if (!edgesResolvedByLineage &&
+        // A change of size first of all: which end of an extrude an edge is on, or
+        // where it is on a mirrored copy, neither carrier nor anchor can tell (#293).
+        if (!edgesResolvedByLineage && !findCounterparts(doc, m_previousShape, true) &&
             !SubShapeIndex::rebindEdges(m_previousShape, m_edges)) {
             // Ordinal/carrier match failed (a sketch dimension edit moved the
             // edges) - re-find them by their sketch feature. See EdgeAnchor.
@@ -337,6 +358,7 @@ bool ChamferOp::execute(Document& doc) {
                                              "topo refs (gen/seam path)\n");
                     }
                 }
+                if (!topoOk) topoOk = findCounterparts(doc, m_previousShape, false);
                 if (!topoOk) {
                     std::fprintf(stderr, "[Chamfer] rebind+anchors+toporefs "
                         "ALL failed (d=%.2f/%.2f, %zu edges)\n",
@@ -861,6 +883,7 @@ bool ChamferOp::execute(Document& doc) {
         // Remember this build for the adopt-stored-result path (see above).
         rememberResult(m_previousShape, m_resultShape);
         guard.committed = true;   // success - keep the (re)resolved state
+        m_edgesOf = m_previousShape;
         return true;
     } catch (...) {
         return false;
@@ -1042,6 +1065,7 @@ bool ChamferOp::rehydrateFromReload(const ReloadState& state, Document& doc) {
                                    TopAbs_EDGE, resolved)) {
         return false;
     }
+    m_edgesOf = m_previousShape;
     m_edges.clear();
     for (const auto& s : resolved) m_edges.push_back(TopoDS::Edge(s));
 
