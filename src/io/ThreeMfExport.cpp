@@ -234,7 +234,7 @@ ExportResult ThreeMfExport::exportFile(const std::string& filePath, const Docume
                   zip.add("_rels/.rels", kRels) &&
                   zip.add("3D/3dmodel.model", model.str()) &&
                   zip.finish();
-        std::fclose(f);
+        if (std::fclose(f) != 0) ok = false;
         if (!ok) {
             result.errorMessage = "Failed writing 3MF container: " + filePath;
             std::remove(filePath.c_str());

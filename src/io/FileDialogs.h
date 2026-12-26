@@ -49,6 +49,9 @@ public:
                                          std::function<bool(const std::string&)> writeFn);
 #endif
 
+    // True once after an export that did not reach its place, for the app to say so.
+    static bool takeExportFailed();
+
     // Is a dialog currently open?
     static bool isOpen();
 

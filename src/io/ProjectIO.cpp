@@ -22,7 +22,9 @@
 #include <cstdio>
 
 #include <cstddef>
+#include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <sstream>
 #include <set>
 #include <string>
@@ -31,6 +33,10 @@
 #include <map>
 #include <algorithm>
 #include <glm/glm.hpp>
+#ifndef _WIN32
+#include <fcntl.h>
+#include <unistd.h>
+#endif
 
 namespace materializr {
 
@@ -245,6 +251,70 @@ std::string gunzipInflate(const std::string& src) {
     } while (ret == Z_OK);
     inflateEnd(&zs);
     return (ret == Z_STREAM_END) ? out : std::string{};
+}
+
+} // namespace
+
+namespace {
+
+namespace fs = std::filesystem;
+
+bool writeAll(const fs::path& path, const std::string& data) {
+    std::ofstream out(path, std::ios::out | std::ios::trunc | std::ios::binary);
+    if (!out.is_open()) return false;
+    out.write(data.data(), static_cast<std::streamsize>(data.size()));
+    out.close();   // the last part reaches the disk here, so look after it
+    return !out.fail();
+}
+
+// Puts `data` in `filePath`, or leaves the file that is there as it was. Opening
+// it for writing empties it, so a full disk or a crash halfway took the project
+// that was already saved. The new one is written next to it, then moved over it.
+bool replaceFile(const std::string& filePath, const std::string& data, std::string& error) {
+    std::error_code ec;
+    fs::path target(filePath);
+    if (fs::is_symlink(target, ec)) {   // a link stays a link
+        const fs::path real = fs::canonical(target, ec);
+        if (!ec) target = real;
+    }
+    const bool exists = fs::exists(target, ec);
+    if (exists && !std::ofstream(target, std::ios::app | std::ios::binary).is_open()) {
+        error = "Failed to open file for writing: " + filePath;   // read-only stays so
+        return false;
+    }
+    fs::path fresh = target;
+    fresh += ".saving";
+    if (!exists || fs::is_regular_file(target, ec)) {
+        const bool made = writeAll(fresh, data);
+        if (made) {
+            if (exists) fs::permissions(fresh, fs::status(target, ec).permissions(), ec);
+#ifndef _WIN32
+            // On the disk before the old one goes, should the power fail now.
+            if (exists)
+                if (const int fd = ::open(fresh.c_str(), O_RDONLY); fd >= 0) { ::fsync(fd); ::close(fd); }
+#endif
+            fs::rename(fresh, target, ec);
+            if (!ec) return true;
+        }
+        const bool opened = made || fs::exists(fresh, ec);
+        fs::remove(fresh, ec);
+        if (!made && opened) {
+            error = "I/O error while writing file: " + filePath;
+            return false;
+        }
+    }
+    // The folder takes no new file, or another program holds this one so that it
+    // cannot be replaced. Write into it, and put the old content back on failure.
+    std::string old;
+    if (exists && fs::is_regular_file(target, ec)) {
+        std::ifstream in(target, std::ios::binary);
+        old.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+    }
+    if (writeAll(target, data)) return true;
+    if (!old.empty()) writeAll(target, old);
+    else if (!exists) fs::remove(target, ec);
+    error = "I/O error while writing file: " + filePath;
+    return false;
 }
 
 } // namespace
@@ -706,18 +776,7 @@ ProjectSaveResult ProjectIO::save(const std::string& filePath, const Document& d
         result.errorMessage = "zlib deflate failed";
         return result;
     }
-    std::ofstream out(filePath, std::ios::out | std::ios::trunc | std::ios::binary);
-    if (!out.is_open()) {
-        result.errorMessage = "Failed to open file for writing: " + filePath;
-        return result;
-    }
-    out.write(gz.data(), static_cast<std::streamsize>(gz.size()));
-    if (!out.good()) {
-        result.errorMessage = "I/O error while writing file: " + filePath;
-        return result;
-    }
-    out.close();
-    result.success = true;
+    result.success = replaceFile(filePath, gz, result.errorMessage);
     return result;
     } catch (const Standard_Failure& e) {
         result.success = false;

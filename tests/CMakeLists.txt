@@ -1573,3 +1573,9 @@ add_executable(test_frozen_steps test_frozen_steps.cpp)
 target_include_directories(test_frozen_steps PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_frozen_steps PRIVATE materializr_core gtest gtest_main)
 add_test(NAME test_frozen_steps COMMAND test_frozen_steps)
+
+# test_save_keeps_file - a save that fails leaves the file that was there alone
+add_executable(test_save_keeps_file test_save_keeps_file.cpp)
+target_include_directories(test_save_keeps_file PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_save_keeps_file PRIVATE materializr_core gtest gtest_main)
+add_test(NAME test_save_keeps_file COMMAND test_save_keeps_file)

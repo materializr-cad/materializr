@@ -393,7 +393,11 @@ GltfExportResult GltfExport::exportFile(const std::string& filePath, const Docum
     writeU32(fp, 0x004E4942); // chunk type: "BIN\0"
     std::fwrite(binBuffer.data(), 1, binChunkLength, fp);
 
-    std::fclose(fp);
+    const bool written = !std::ferror(fp);
+    if (std::fclose(fp) != 0 || !written) {
+        result.errorMessage = "Write failed: " + filePath;
+        return result;
+    }
 
     result.success = true;
     result.meshCount = static_cast<int>(meshes.size());

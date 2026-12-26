@@ -452,7 +452,12 @@ private:
     // The name the file picker gave a project, "" if it is not in Open Recent. An
     // Android document address (content:) has no readable name in it.
     std::string recentProjectName(const std::string& ref) const;
-    void saveProjectQuick();    // Save to current path if known, else falls through to saveProject
+    // Save to current path if known, else falls through to saveProject. True when
+    // the project is on the disk now: only then may a caller close it.
+    bool saveProjectQuick();
+    void saveFailed(const std::string& reason);   // log it and tell the user
+    void finishCloseAfterSave();   // what the "Save before..." prompt was asked for
+    void cancelCloseAfterSave();   // not saved: nothing closes, not at a later save either
     // Register the sketch currently being drawn into the Document so a save
     // taken mid-sketch actually contains it. Idempotent; see the definition.
     void flushActiveSketchToDocument();
@@ -516,6 +521,7 @@ private:
     // right before a tab deactivates so inactive tabs always have an exact
     // crash-recovery file.
     bool writeSessionRecoveryNow();   // true = snapshot durable (or nothing to write)
+    bool writeRecoveryCopy();         // the write itself, with the steps if that is quick
 
     // ── Tab lifecycle (UI lands in phase 3; menu + Ctrl+Tab already wired) ──
     // Fresh empty session; does NOT switch to it. Recovery indices recycle
@@ -1186,6 +1192,13 @@ private:
     // prompt. Snapshots immediately on each new committed step, else throttled.
     double m_lastRecoveryWrite = 0.0;    // wall-clock secs of last recovery write
     int    m_lastRecoveryStep = -2;      // history currentStep at last write
+    // What one face in one step costs to write, corrected by every write with
+    // steps (see writeRecoveryCopy). Start values: a laptop, a slow tablet.
+#if defined(MZ_MOBILE)
+    double m_recoveryMsPerFace = 0.25;
+#else
+    double m_recoveryMsPerFace = 0.05;
+#endif
     // Debounce inputs for the recovery writer: when the newest change landed
     // (markDirty stamps non-history changes; the writer itself stamps history
     // step movement) - the snapshot fires once ~5 s AFTER this settles.

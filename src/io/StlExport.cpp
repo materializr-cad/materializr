@@ -524,7 +524,8 @@ StlExportResult StlExport::exportShape(const std::string& filePath, const TopoDS
                 const std::uint16_t attr = 0;
                 out.write((const char*)&attr, 2);
             }
-            if (!out.good()) { result.errorMessage = "Write failed: " + filePath; return result; }
+            out.close();
+            if (!out) { result.errorMessage = "Write failed: " + filePath; return result; }
         } else {
             std::ofstream out(filePath);
             if (!out) { result.errorMessage = "Failed to open " + filePath; return result; }
@@ -540,6 +541,8 @@ StlExportResult StlExport::exportShape(const std::string& filePath, const TopoDS
                 out << "  endloop\n endfacet\n";
             }
             out << "endsolid materializr\n";
+            out.close();
+            if (!out) { result.errorMessage = "Write failed: " + filePath; return result; }
         }
     }
     result.triangleCount = (int)tris.size();

@@ -4190,11 +4190,19 @@ void Application::run() {
 #if defined(__ANDROID__)
             // A Save As that finished in there: its document is written by now.
             if (m_recoveryIndexAwaitingCommit >= 0) {
-                if (FileDialogs::lastMobileSaveOk())
+                if (FileDialogs::lastMobileSaveOk()) {
                     clearRecoveryAfterSave(m_recoveryIndexAwaitingCommit);
+                    finishCloseAfterSave();
+                } else {
+                    markDirty();   // the callback took it for saved
+                    saveFailed("the chosen document did not take the copy");
+                }
                 m_recoveryIndexAwaitingCommit = -1;
             }
 #endif
+            if (FileDialogs::takeExportFailed())
+                showToast(materializr::tr("Nothing was exported: there is nothing visible to "
+                                          "export, or the file can't be written there."), 9.0);
             renderSavePrompt();
             // Project recovery takes precedence - one modal at a time, and a
             // restored project supersedes any leftover sketch draft anyway.
