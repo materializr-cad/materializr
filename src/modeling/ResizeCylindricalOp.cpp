@@ -1,5 +1,6 @@
 #include "ui/LengthField.h"
 #include "ResizeCylindricalOp.h"
+#include "SubShapeIndex.h"
 #include "../core/Verbose.h"
 
 #include <BRepPrimAPI_MakeCone.hxx>
@@ -21,6 +22,9 @@
 #include <gp_Cylinder.hxx>
 #include <gp_Pln.hxx>
 #include <BRepAdaptor_Curve.hxx>
+#include <BRepAdaptor_Surface.hxx>
+#include <BRepGProp_Face.hxx>
+#include <BRepTools.hxx>
 #include <TopExp.hxx>
 #include <TopExp_Explorer.hxx>
 #include <BRepCheck_Analyzer.hxx>
@@ -34,6 +38,7 @@
 #include <cstdio>
 #include <cmath>
 #include <algorithm>
+#include <vector>
 #include "../ui/NumField.h"
 #include "../i18n.h"
 #include "../i18n.h"
@@ -155,6 +160,95 @@ TopoDS_Shape makeRevolveSolid(const gp_Ax2& axis, double r1, double r2, double h
 }
 }
 
+namespace {
+// A full cylinder face, measured the way the pick does it (detectCylindricalPick).
+struct Cylinder {
+    gp_Ax2 axis;          // at the bottom end
+    double height = 0.0, radius = 0.0;
+    bool   isHole = false;
+};
+// `along`: the direction from bottom to top, as the kernel can keep the axis either way.
+bool measureCylinder(const TopoDS_Face& face, const gp_Dir& along, Cylinder& out) {
+    BRepAdaptor_Surface s(face);
+    if (s.GetType() != GeomAbs_Cylinder) return false;
+    double u1, u2, v1, v2;
+    BRepTools::UVBounds(face, u1, u2, v1, v2);
+    if (std::abs((u2 - u1) - 2.0 * M_PI) > 1e-3 || v2 - v1 < 1e-6) return false;
+    const gp_Ax3 pos = s.Cylinder().Position();
+    out.axis = gp_Ax2(pos.Location().Translated(gp_Vec(pos.Direction()) * v1),
+                      pos.Direction(), pos.XDirection());
+    out.height = v2 - v1;
+    out.radius = s.Cylinder().Radius();
+    gp_Pnt p;
+    gp_Vec n;
+    BRepGProp_Face(face).Normal(0.5 * (u1 + u2), 0.5 * (v1 + v2), p, n);
+    gp_Vec fromAxis(out.axis.Location(), p);
+    fromAxis -= gp_Vec(out.axis.Direction()) * fromAxis.Dot(gp_Vec(out.axis.Direction()));
+    out.isHole = n.Dot(fromAxis) < 0.0;
+    if (out.axis.Direction().Dot(along) < 0.0)
+        out.axis = gp_Ax2(out.axis.Location().Translated(gp_Vec(out.axis.Direction()) * out.height),
+                          out.axis.Direction().Reversed(), out.axis.XDirection());
+    return true;
+}
+} // namespace
+
+// Keeps the step on its cylinder when the body was built again. Without it the change
+// was made where the cylinder had been: a shaft made shorter in an earlier step kept
+// its old length as a thin tube, and one made longer changed its diameter half way.
+void ResizeCylindricalOp::followCylinder(const TopoDS_Shape& body) {
+    std::vector<TopoDS_Face> faces;
+    for (TopExp_Explorer ex(body, TopAbs_FACE); ex.More(); ex.Next()) {
+        if (!m_face.IsNull() && ex.Current().IsSame(m_face)) { m_faceOf = body; return; }
+        faces.push_back(TopoDS::Face(ex.Current()));
+    }
+    const gp_Dir dir = m_axis.Direction();
+    Cylinder c;
+    if (m_face.IsNull()) {
+        // First run: the face that the numbers describe.
+        for (const TopoDS_Face& f : faces) {
+            if (!measureCylinder(f, dir, c) || c.isHole != m_isHole) continue;
+            const bool same = dir.Dot(c.axis.Direction()) > 1.0 - 1e-6 &&
+                              c.axis.Location().Distance(m_axis.Location()) < 1e-3 &&
+                              std::abs(c.height - m_height) < 1e-3 &&
+                              std::abs(c.radius - m_oldBottomR) < 1e-3 &&
+                              std::abs(c.radius - m_oldTopR) < 1e-3;
+            if (same) { m_face = f; m_faceOf = body; return; }
+        }
+        return;
+    }
+    TopoDS_Face now;
+    std::vector<TopoDS_Shape> found;
+    if (SubShapeIndex::counterparts(m_faceOf, body, {m_face}, TopAbs_FACE, found))
+        now = TopoDS::Face(found.front());
+    if (now.IsNull() || !measureCylinder(now, dir, c) || c.isHole != m_isHole) {
+        // The body has other faces now (a new hole, say): the cylinder of the same size
+        // on the same axis that covers most of the old one.
+        now.Nullify();
+        double best = 0.0;
+        for (const TopoDS_Face& f : faces) {
+            Cylinder q;
+            if (!measureCylinder(f, dir, q) || q.isHole != m_isHole ||
+                std::abs(q.radius - m_oldBottomR) > 1e-3 ||
+                dir.Dot(q.axis.Direction()) < 1.0 - 1e-6)
+                continue;
+            const gp_Vec off(m_axis.Location(), q.axis.Location());
+            const double from = off.Dot(gp_Vec(dir));
+            if ((off - gp_Vec(dir) * from).Magnitude() > 1e-3) continue;
+            const double shared = std::min(m_height, from + q.height) - std::max(0.0, from);
+            if (shared > best) { best = shared; now = f; c = q; }
+        }
+        if (now.IsNull()) return;   // no such cylinder any more: change the place it was at
+    }
+    // An end that was not changed stays not changed.
+    if (std::abs(m_newBottomR - m_oldBottomR) < 1e-5) m_newBottomR = c.radius;
+    if (std::abs(m_newTopR - m_oldTopR) < 1e-5) m_newTopR = c.radius;
+    m_axis = c.axis;
+    m_height = c.height;
+    m_oldBottomR = m_oldTopR = c.radius;
+    m_face = now;
+    m_faceOf = body;
+}
+
 void ResizeCylindricalOp::setBody(int bodyId)         { m_bodyId = bodyId; }
 void ResizeCylindricalOp::setAxis(const gp_Ax2& axis) { m_axis = axis; }
 void ResizeCylindricalOp::setHeight(double h)         { m_height = h; }
@@ -180,6 +274,7 @@ bool ResizeCylindricalOp::execute(Document& doc) {
 
     try {
         m_previousShape = doc.getBody(m_bodyId);
+        if (!m_previousShape.IsNull()) followCylinder(m_previousShape);
     } catch (...) { return false; }
 
     // No-op: leave the body alone.
@@ -664,7 +759,10 @@ bool ResizeCylindricalOp::rehydrateFromReload(const ReloadState& state,
     // Without the before-shape undo can't restore; without an axis execute
     // can't rebuild the change volume. (Old files lack body=/ax* keys → the
     // step stays a baked ReplayOp.)
-    return !m_previousShape.IsNull();
+    if (m_previousShape.IsNull()) return false;
+    m_face.Nullify();
+    try { followCylinder(m_previousShape); } catch (...) {}
+    return true;
 }
 
 bool ResizeCylindricalOp::undo(Document& doc) {
