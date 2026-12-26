@@ -146,7 +146,11 @@ DxfExportResult DxfExport::exportSketch(const std::string& filePath, const Sketc
 
     tag(0, "ENDSEC");
     tag(0, "EOF");
-    std::fclose(f);
+    const bool written = !std::ferror(f);
+    if (std::fclose(f) != 0 || !written) {
+        result.errorMessage = "Write failed: " + filePath;
+        return result;
+    }
 
     if (count == 0) {
         result.errorMessage = "Sketch has no exportable (non-construction) geometry.";

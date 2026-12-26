@@ -32,6 +32,11 @@ All notable changes to Materializr are documented here. Format loosely follows
 - **Mirror:** the plane is saved with the project. Before, every mirror came back as YZ, and the next change of an earlier step put the copy in the wrong place. Older projects are repaired when they are opened, and a message says so when the plane cannot be found.
 - **IGES import:** faces that belong together come in as a solid, not as loose surfaces. **BREP export** leaves out hidden bodies. **glTF export** uses the colours of the bodies, and a file named `.gltf` is written as text.
 - **Touch:** holding a step in the History list opens its menu. Before, that worked only after the Items list had been open.
+- **Saving never loses the saved project:** the new file is written next to the old one and then takes its place. Before, the old file was emptied first, so a full disk or a crash while saving left a broken file. When a save fails, the app says so, and a project that could not be saved is not closed.
+- **Opening a damaged file** no longer puts the open project at risk. Before, the tab kept the name of that project while it was already empty, so the next Save wrote an empty project over it.
+- **Recovery after a crash** keeps the history steps, except in very large projects. Those come back as a new project with a name of its own. Before, Restore and then Save replaced the steps of the saved project by plain shapes.
+- **Android:** Save in the "Unsaved Changes" question now closes the project afterwards. When the chosen place does not take the file, the app says so, and the project stays marked as not saved.
+- **Export:** a message says so when nothing could be exported or written.
 
 ## [1.8.1-beta.2] - 2026-12-19
 

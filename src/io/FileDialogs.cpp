@@ -76,6 +76,7 @@ static std::string mobileTmpPath(const std::string& name) {
 static struct {
     bool active = false;
     bool isSave = false;
+    bool isExport = false;
     std::string savePath;   // temp the saver writes; copied to the chosen URI
     std::function<void(const std::string&)> callback;
 } s_saf;
@@ -404,6 +405,7 @@ void FileDialogs::saveFile(const std::string& title,
     if (s_saf.active) return;
     s_saf.active = true;
     s_saf.isSave = true;
+    s_saf.isExport = false;
     s_saf.savePath = mobileTmpPath(defaultName.empty() ? "untitled" : defaultName);
     s_saf.callback = std::move(callback);
     materializr::mobileStartCreateDocument(
@@ -446,6 +448,14 @@ bool FileDialogs::isOpen() {
 #endif
 }
 
+static bool s_exportFailed = false;
+
+bool FileDialogs::takeExportFailed() {
+    const bool failed = s_exportFailed;
+    s_exportFailed = false;
+    return failed;
+}
+
 // Unified export. The platform split lives here so callers (the IO plugins)
 // stay #if-free - see the header note about REGISTER_PLUGIN stringification.
 void FileDialogs::exportFile(const std::string& title,
@@ -463,7 +473,7 @@ void FileDialogs::exportFile(const std::string& title,
     saveFile(title, defaultName, filters,
              [writeFn = std::move(writeFn)](const std::string& path) {
                  if (path.empty() || !writeFn) return;
-                 writeFn(path);
+                 if (!writeFn(path)) s_exportFailed = true;
              });
 #endif
 }
@@ -495,6 +505,8 @@ void FileDialogs::render() {
                 std::string tmp = mobileTmpPath(s_export.name);
                 if (s_export.writeFn && s_export.writeFn(tmp))
                     materializr::mobileShareFile(tmp, s_export.mime);
+                else
+                    s_exportFailed = true;
                 s_export.reset();
                 ImGui::CloseCurrentPopup();
             }
@@ -504,7 +516,7 @@ void FileDialogs::render() {
                 std::string name = s_export.name, mime = s_export.mime;
                 s_export.reset();
                 if (!s_saf.active) {
-                    s_saf.active = true; s_saf.isSave = true;
+                    s_saf.active = true; s_saf.isSave = true; s_saf.isExport = true;
                     s_saf.savePath = mobileTmpPath(name);
                     s_saf.callback = [wf](const std::string& p){ if (!p.empty() && wf) wf(p); };
                     materializr::mobileStartCreateDocument(name, mime);
@@ -531,6 +543,7 @@ void FileDialogs::render() {
             } else {
                 if (cb) cb(savePath);                      // save: writer fills the temp...
                 s_lastMobileSaveOk = materializr::mobileCommitSave(savePath);  // ...then copy temp -> chosen URI
+                if (s_saf.isExport && !s_lastMobileSaveOk) s_exportFailed = true;
             }
         }
     }

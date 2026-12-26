@@ -123,7 +123,11 @@ ExportResult ObjExport::exportFile(const std::string& filePath, const Document& 
             vertexOffset += static_cast<long>(mesh.vertices.size());
             ++emitted;
         }
-        std::fclose(f);
+        const bool written = !std::ferror(f);
+        if (std::fclose(f) != 0 || !written) {
+            result.errorMessage = "Write failed: " + filePath;
+            return result;
+        }
 
         if (emitted == 0) {
             result.errorMessage = "No visible bodies to export.";

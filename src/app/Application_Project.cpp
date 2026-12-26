@@ -100,6 +100,8 @@
 #include "plugin/PluginRegistry.h"
 #include "core/MeshParams.h"
 #include <BRepMesh_IncrementalMesh.hxx>
+#include <TopExp.hxx>
+#include <TopTools_IndexedMapOfShape.hxx>
 #include <Bnd_Box.hxx>
 #include <BRepBndLib.hxx>
 #include <algorithm>
@@ -622,7 +624,7 @@ void Application::saveProject() {
     FileDialogs::saveFile("Save Project", suggest,
         {{"Materializr Project", "*.mzr *.materializr"}, {"All Files", "*"}},
         [this](const std::string& chosenPath) {
-            if (chosenPath.empty()) return;
+            if (chosenPath.empty()) { cancelCloseAfterSave(); return; }
             // Only commit the in-progress sketch once the user has actually
             // confirmed a destination - flushing before the picker opened
             // meant merely opening-then-cancelling Save As permanently
@@ -664,7 +666,6 @@ void Application::saveProject() {
 #elif defined(__ANDROID__)
                 // Decided right after this callback, when the copy to the chosen
                 // document has been made (see the FileDialogs::render() call).
-                // Remembered by index: "close after save" can switch tabs first.
                 m_recoveryIndexAwaitingCommit = currentSession().recoveryIndex;
 #endif
                 m_currentProjectPath = path;
@@ -705,27 +706,47 @@ void Application::saveProject() {
                     cacheProjectThumbnail(ref, thumb);
                 }
                 std::fprintf(stdout, "Project saved to %s\n", path.c_str());
-                if (m_closeAfterSave) {
-                    if (m_postSaveAction == PostSaveAction::CloseProject) {
-                        doCloseProject();
-                        m_postSaveAction = PostSaveAction::None;
-                    } else if (m_postSaveAction == PostSaveAction::OpenProject) {
-                        auto act = std::move(m_pendingOpenAction);
-                        m_pendingOpenAction = nullptr;
-                        m_postSaveAction = PostSaveAction::None;
-                        if (act) act();
-                    } else {
-                        m_confirmedClose = true;
-                    }
-                }
+#if !defined(__ANDROID__)
+                finishCloseAfterSave();   // Android: after the copy, as above
+#endif
             } else {
-                std::fprintf(stderr, "Save failed: %s\n", result.errorMessage.c_str());
+                saveFailed(result.errorMessage);
             }
-            m_closeAfterSave = false;
         });
 }
 
-void Application::saveProjectQuick() {
+void Application::finishCloseAfterSave() {
+    if (!m_closeAfterSave) return;
+    m_closeAfterSave = false;
+    if (m_postSaveAction == PostSaveAction::CloseProject) {
+        doCloseProject();
+        m_postSaveAction = PostSaveAction::None;
+    } else if (m_postSaveAction == PostSaveAction::OpenProject) {
+        auto act = std::move(m_pendingOpenAction);
+        m_pendingOpenAction = nullptr;
+        m_postSaveAction = PostSaveAction::None;
+        if (act) act();
+    } else {
+        m_confirmedClose = true;
+    }
+}
+
+void Application::cancelCloseAfterSave() {
+    m_closeAfterSave = false;
+    m_pendingOpenAction = nullptr;
+    m_postSaveAction = PostSaveAction::None;
+}
+
+void Application::saveFailed(const std::string& reason) {
+    cancelCloseAfterSave();
+    std::fprintf(stderr, "Save failed: %s\n", reason.c_str());
+    showToast(materializr::trFormat(
+        "Couldn't save %s: the disk may be full, or the place read-only. The last "
+        "saved version is still there. Try Save Project As.",
+        projectDisplayName()), 12.0);
+}
+
+bool Application::saveProjectQuick() {
     flushActiveSketchToDocument();
     flushPendingCascadesBeforeSave();
     // An explicit save expresses "keep what's committed" - captureProjectHistory
@@ -734,7 +755,7 @@ void Application::saveProjectQuick() {
     // crashed at least once.)
     if (m_currentProjectPath.empty()) {
         saveProject();
-        return;
+        return false;   // the file picker is open
     }
     // Android: the project identity is a content:// document URI. Write to a
     // private temp, then commit into the document through the persisted write
@@ -747,17 +768,18 @@ void Application::saveProjectQuick() {
         captureProjectThumbnailPNG(thumb);
         auto result = ProjectIO::save(tmp, *m_document, &hist,
                                       thumb.empty() ? nullptr : &thumb);
-        if (result.success &&
-            materializr::mobileCommitSaveToRef(m_currentProjectPath, tmp)) {
+        const bool saved = result.success &&
+            materializr::mobileCommitSaveToRef(m_currentProjectPath, tmp);
+        if (saved) {
             acknowledgeSketchDraftCommitted();
             clearRecoveryAfterSave(currentSession().recoveryIndex);
             markSaved();
             saveAppSettings();
             cacheProjectThumbnail(m_currentProjectPath, thumb);
             showToast(materializr::trFormat("Saved %s", projectDisplayName()));
+            finishCloseAfterSave();
         } else if (!result.success) {
-            std::fprintf(stderr, "Save failed: %s\n", result.errorMessage.c_str());
-            showToast(materializr::tr("Save failed - see log"));
+            saveFailed(result.errorMessage);
         } else {
             // The grant was revoked or the file is gone: fall back to Save As
             // so the work still lands somewhere the user picks.
@@ -765,7 +787,7 @@ void Application::saveProjectQuick() {
             saveProject();
         }
         std::remove(tmp.c_str());
-        return;
+        return saved;
     }
     ProjectHistory hist = captureProjectHistory();
     std::vector<uint8_t> thumb;
@@ -783,23 +805,11 @@ void Application::saveProjectQuick() {
         saveAppSettings(); // persist lastProjectPath for auto-open
         cacheProjectThumbnail(m_currentProjectPath, thumb);
         std::fprintf(stdout, "Project saved to %s\n", m_currentProjectPath.c_str());
-        if (m_closeAfterSave) {
-            if (m_postSaveAction == PostSaveAction::CloseProject) {
-                doCloseProject();
-                m_postSaveAction = PostSaveAction::None;
-            } else if (m_postSaveAction == PostSaveAction::OpenProject) {
-                auto act = std::move(m_pendingOpenAction);
-                m_pendingOpenAction = nullptr;
-                m_postSaveAction = PostSaveAction::None;
-                if (act) act();
-            } else {
-                m_confirmedClose = true;
-            }
-        }
+        finishCloseAfterSave();
     } else {
-        std::fprintf(stderr, "Save failed: %s\n", result.errorMessage.c_str());
+        saveFailed(result.errorMessage);
     }
-    m_closeAfterSave = false;
+    return result.success;
 }
 
 ProjectHistory Application::captureProjectHistory(bool cancelPreviews) {
@@ -1142,6 +1152,12 @@ bool Application::loadProjectAt(const std::string& path) {
     m_document->clear();
     m_history->clear();
     m_selection->clear();
+    // The tab is nobody's until the load is through. It kept the name and the file
+    // of the project before: when the new one could not be read, the next Save, or
+    // the periodic autosave, wrote an empty project over that file.
+    m_currentProjectPath.clear();
+    m_currentProjectName.clear();
+    markSaved();
     // Every cached highlight tessellation belongs to the outgoing project's
     // shapes - drop them (the entries pin their TShapes alive; see
     // SelectionHighlight::clearCaches).
@@ -1155,6 +1171,8 @@ bool Application::loadProjectAt(const std::string& path) {
     auto result = ProjectIO::load(path, *m_document, &hist);
     if (!result.success) {
         std::fprintf(stderr, "Load failed: %s\n", result.errorMessage.c_str());
+        m_document->clear();   // part of the bad file can be in it
+        m_meshesDirty = true;
         return false;
     }
     const auto tPrewarm = std::chrono::steady_clock::now();
@@ -1471,11 +1489,11 @@ void Application::closeProject() {
     // applied steps persist). Below the tip, fall through to the explicit
     // prompt so losing those steps is the user's call, not autosave's.
     if (m_autosaveEnabled && !m_currentProjectPath.empty() &&
-        !(m_history && m_history->canRedo())) {
-        saveProjectQuick();
+        !(m_history && m_history->canRedo()) && saveProjectQuick()) {
         doCloseProject();
         return;
     }
+    // Not saved: ask, so that leaving without it is the user's call.
     m_postSaveAction = PostSaveAction::CloseProject;
     m_showSavePrompt = true;
 }
@@ -1536,8 +1554,7 @@ void Application::requestClose() {
     // guard: below the history tip, a quiet save would silently drop the
     // redo tail, so fall through to the prompt there too.
     if (m_autosaveEnabled && !m_currentProjectPath.empty() &&
-        !(m_history && m_history->canRedo())) {
-        saveProjectQuick();
+        !(m_history && m_history->canRedo()) && saveProjectQuick()) {
         m_confirmedClose = true;
         return;
     }
@@ -1848,15 +1865,8 @@ void Application::exportBodiesAs(const std::vector<int>& bodyIds,
     const std::string title = bodyIds.size() > 1
         ? "Export " + std::to_string(bodyIds.size()) + " Bodies"
         : "Export Body";
-#if defined(MZ_MOBILE)
-    FileDialogs::mobileExportShareOrSave(defaultFile, "application/octet-stream",
-                                         [write](const std::string& p) { return write(p); });
-#else
-    std::string filter = "*." + ext;
-    FileDialogs::saveFile(title, defaultFile,
-                          {{formatName + " Files", filter}},
-                          [write](std::string path) { (void)write(std::move(path)); });
-#endif
+    FileDialogs::exportFile(title, defaultFile, "application/octet-stream",
+                            {{formatName + " Files", "*." + ext}}, write);
 }
 
 void Application::requestSketchExport(int sketchId, bool dxf) {
@@ -1950,9 +1960,11 @@ void Application::exportSketchAsSvg(int sketchId, const SketchExportOptions& opt
     // Capture the shared_ptr so the (async) dialog callback can't dangle.
     auto sk = sketch;
 
-#if defined(MZ_MOBILE)
-    FileDialogs::mobileExportShareOrSave(defaultFile, "image/svg+xml",
-        [sk, opts](const std::string& path) {
+    FileDialogs::exportFile("Export Sketch to SVG", defaultFile, "image/svg+xml",
+        {{"SVG Files", "*.svg"}},
+        [sk, opts](std::string path) {
+            // Keep the .svg extension - the picker does not force it.
+            if (std::filesystem::path(path).extension() != ".svg") path += ".svg";
             auto result = materializr::SvgExport::exportSketch(path, *sk, opts);
             if (result.success)
                 std::fprintf(stdout, "Exported %d curve(s), %d fill(s) to %s\n",
@@ -1961,23 +1973,6 @@ void Application::exportSketchAsSvg(int sketchId, const SketchExportOptions& opt
                 std::fprintf(stderr, "SVG export failed: %s\n", result.errorMessage.c_str());
             return result.success;
         });
-#else
-    FileDialogs::saveFile("Export Sketch to SVG", defaultFile,
-        {{"SVG Files", "*.svg"}},
-        [sk, opts](std::string path) {
-            if (path.empty()) return;
-            // Keep the .svg extension - the picker doesn't force it.
-            if (std::filesystem::path(path).extension() != ".svg") path += ".svg";
-            auto result = materializr::SvgExport::exportSketch(path, *sk, opts);
-            if (result.success) {
-                std::fprintf(stdout, "Exported %d curve(s), %d fill(s) to %s\n",
-                             result.curveCount, result.fillCount, path.c_str());
-            } else {
-                std::fprintf(stderr, "SVG export failed: %s\n",
-                             result.errorMessage.c_str());
-            }
-        });
-#endif
 }
 
 void Application::exportSketchAsDxf(int sketchId, const SketchExportOptions& opts) {
@@ -1996,9 +1991,11 @@ void Application::exportSketchAsDxf(int sketchId, const SketchExportOptions& opt
     std::string defaultFile = name + ".dxf";
     auto sk = sketch; // keep alive across the async dialog callback
 
-#if defined(MZ_MOBILE)
-    FileDialogs::mobileExportShareOrSave(defaultFile, "application/dxf",
-        [sk, opts](const std::string& path) {
+    FileDialogs::exportFile("Export Sketch to DXF", defaultFile, "application/dxf",
+        {{"DXF Files", "*.dxf"}},
+        [sk, opts](std::string path) {
+            // Keep the .dxf extension - the picker does not force it.
+            if (std::filesystem::path(path).extension() != ".dxf") path += ".dxf";
             auto result = materializr::DxfExport::exportSketch(path, *sk, opts);
             if (result.success)
                 std::fprintf(stdout, "Exported %d DXF entit%s to %s\n",
@@ -2008,23 +2005,6 @@ void Application::exportSketchAsDxf(int sketchId, const SketchExportOptions& opt
                 std::fprintf(stderr, "DXF export failed: %s\n", result.errorMessage.c_str());
             return result.success;
         });
-#else
-    FileDialogs::saveFile("Export Sketch to DXF", defaultFile,
-        {{"DXF Files", "*.dxf"}},
-        [sk, opts](std::string path) {
-            if (path.empty()) return;
-            if (std::filesystem::path(path).extension() != ".dxf") path += ".dxf";
-            auto result = materializr::DxfExport::exportSketch(path, *sk, opts);
-            if (result.success) {
-                std::fprintf(stdout, "Exported %d DXF entit%s to %s\n",
-                             result.entityCount,
-                             result.entityCount == 1 ? "y" : "ies", path.c_str());
-            } else {
-                std::fprintf(stderr, "DXF export failed: %s\n",
-                             result.errorMessage.c_str());
-            }
-        });
-#endif
 }
 
 void Application::writeProjectRecoveryIfDue() {
@@ -2089,25 +2069,37 @@ void Application::writeProjectRecoveryIfDue() {
     // cut. Skip this tick - the body is mid-recompute anyway, and the next
     // tick lands right after the recut does.
     if (!m_threadRecuts.empty()) return;
-    // Crash recovery only needs to restore CURRENT geometry, not the full undo
-    // stack - so skip captureProjectHistory() entirely here (it walks every
-    // step, re-serializing each op's params) and pass no history to the
-    // writer. History blocks are the dominant cost on a project with many
-    // baked steps (each carries a full per-body BRep snapshot, not a delta -
-    // see ProjectIO::save's HISTORY_COUNT block), so this is what actually
-    // keeps a recovery write fast regardless of how much undo history the
-    // session has accumulated. The real Ctrl+S / File > Save path is
-    // untouched and keeps writing full history as always; only the
-    // best-effort crash sidecar trades "restore my undo stack after a crash"
-    // for "restore my current work, fast, without stuttering the editor to
-    // get there." stepCount is reported as 0 to match what actually loads.
-    if (materializr::writeProjectRecovery(*m_document, /*history=*/nullptr,
-                                          m_currentProjectPath,
-                                          bodies, /*stepCount=*/0,
-                                          currentSession().recoveryIndex)) {
+    if (writeRecoveryCopy()) {
         m_lastRecoveryWrite = now;
         m_lastRecoveryStep = curStep;
+    } else {
+        m_lastChangeSeenAt = m_pendingChangeSince = now;   // again in 5 s, not every frame
     }
+}
+
+bool Application::writeRecoveryCopy() {
+    // With the steps when that is quick. They are most of the work in a long
+    // history (every step holds its bodies in full), and this runs on the main
+    // thread a few seconds after each change, so a large project goes without and
+    // comes back as shapes and sketches (see restoreProjectRecoveryNow).
+    constexpr double kMaxMs = 200.0;
+    const double start = platformTicksNs() / 1e6;
+    ProjectHistory hist = captureProjectHistory(/*cancelPreviews=*/false);
+    int faces = 0;
+    for (const auto& st : hist.steps)
+        for (const auto& [id, shape] : st.changed) {
+            TopTools_IndexedMapOfShape map;
+            TopExp::MapShapes(shape, TopAbs_FACE, map);
+            faces += map.Extent();
+        }
+    const bool steps = faces * m_recoveryMsPerFace <= kMaxMs;
+    const bool ok = materializr::writeProjectRecovery(
+        *m_document, steps ? &hist : nullptr, m_currentProjectPath,
+        m_document->bodyCount(), steps ? static_cast<int>(hist.steps.size()) : 0,
+        currentSession().recoveryIndex);
+    if (!steps) m_recoveryMsPerFace *= 0.9;   // one slow moment must not decide for good
+    else if (faces > 200) m_recoveryMsPerFace = (platformTicksNs() / 1e6 - start) / faces;
+    return ok;
 }
 
 bool Application::writeSessionRecoveryNow() {
@@ -2120,11 +2112,7 @@ bool Application::writeSessionRecoveryNow() {
     if (!isDirty()) return true;                     // saved: nothing to protect
     if (m_history && m_history->canRedo()) return false;   // same below-tip guard
     if (!m_threadRecuts.empty()) return false;
-    // See writeProjectRecoveryIfDue: no history in the crash-recovery sidecar.
-    return materializr::writeProjectRecovery(
-        *m_document, /*history=*/nullptr, m_currentProjectPath,
-        m_document->bodyCount(), /*stepCount=*/0,
-        currentSession().recoveryIndex);
+    return writeRecoveryCopy();
 }
 
 void Application::renderProjectRecoveryPrompt() {
@@ -2158,6 +2146,10 @@ void Application::renderProjectRecoveryPrompt() {
         ImGui::TextDisabled(materializr::tr("%d bodies, %d history steps."),
                             meta.bodyCount, meta.stepCount);
         ImGui::TextDisabled("%s", materializr::tr("Materializr didn't close cleanly (a crash, hang, or restart)."));
+        if (meta.stepCount == 0 && !meta.projectPath.empty())
+            ImGui::TextUnformatted(materializr::tr(
+                "It has the shapes and sketches, but not the history steps, so it "
+                "opens as a new project. Your saved project stays as it is."));
         // One snapshot per tab the dead instance had open - the summary above
         // describes the newest; all of them come back, a tab each.
         const int nOrphans = materializr::projectRecoveryOrphanCount();
@@ -2217,7 +2209,20 @@ void Application::restoreProjectRecoveryNow() {
         // orphan snapshot replaced an open, in-progress project). A refused
         // switch can't happen at true startup, but honour it anyway rather
         // than restoring into the wrong tab.
-        if (restored > 0 || !activeSessionIsScratch()) {
+        // The start has often opened the project itself again already, from its
+        // file, so without the unsaved work. The snapshot takes that tab: with two
+        // tabs of one file, a Save in the old one wrote over what was recovered.
+        size_t own = m_sessions.size();
+        if (meta.stepCount > 0 && !meta.projectPath.empty())
+            for (size_t t = 0; t < m_sessions.size(); ++t)
+                if (!sessionDirty(t) &&
+                    (t == m_activeSession ? m_currentProjectPath
+                                          : m_sessions[t]->projectPath) == meta.projectPath)
+                    own = t;
+        const bool ownTab = own < m_sessions.size() && switchToSession(own);
+        if (ownTab) {
+            if (restored == 0) firstTab = m_activeSession;
+        } else if (restored > 0 || !activeSessionIsScratch()) {
             const size_t idx = createSession();
             if (!switchToSession(idx)) { closeSession(idx); ++failed; continue; }
             if (restored == 0) { firstTab = idx; firstLandedInNewTab = true; }
@@ -2231,7 +2236,7 @@ void Application::restoreProjectRecoveryNow() {
             std::fprintf(stderr, "[Recovery] failed to load snapshot %s\n",
                          recPath.c_str());
             materializr::clearProjectRecoveryAt(recPath);
-            if (restored > 0) closeSession(m_activeSession);
+            if (restored > 0 && !ownTab) closeSession(m_activeSession);
             ++failed;
             continue;
         }
@@ -2241,6 +2246,18 @@ void Application::restoreProjectRecoveryNow() {
         materializr::clearProjectRecoveryAt(recPath);
         m_currentProjectPath = meta.projectPath; // "" if it was never saved
         m_currentProjectName = recentProjectName(meta.projectPath);
+        // A snapshot without steps must not go over a project that has them: Save
+        // would leave shapes that nobody can edit by value. It becomes a project
+        // of its own, and Save asks where to put it.
+        if (!meta.projectPath.empty() && m_history->stepCount() == 0) {
+            std::string stem = m_currentProjectName;
+            if (stem.empty() && meta.projectPath.rfind("content:", 0) != 0)
+                stem = std::filesystem::path(meta.projectPath).filename().string();
+            const auto dot = stem.rfind('.');
+            if (dot != std::string::npos && dot > 0) stem.resize(dot);
+            m_currentProjectPath.clear();
+            m_currentProjectName = (stem.empty() ? std::string("project") : stem) + " (recovered).mzr";
+        }
         markDirty();                             // unsaved since the snapshot
         m_lastRecoveryStep = -2;                 // force a fresh snapshot
         ++restored;

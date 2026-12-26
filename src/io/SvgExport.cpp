@@ -263,7 +263,11 @@ SvgExportResult SvgExport::exportSketch(const std::string& filePath, const Sketc
     }
 
     std::fputs("</svg>\n", f);
-    std::fclose(f);
+    const bool written = !std::ferror(f);
+    if (std::fclose(f) != 0 || !written) {
+        result.errorMessage = "Write failed: " + filePath;
+        return result;
+    }
 
     result.success = true;
     result.curveCount = pathCount;
