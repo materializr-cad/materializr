@@ -11,6 +11,7 @@
 #include <Poly_Triangulation.hxx>
 #include <TopLoc_Location.hxx>
 
+#include <cctype>
 #include <cstdio>
 #include <cstdint>
 #include <cstring>
@@ -136,6 +137,29 @@ static std::string jsonStr(const std::string& s) {
         else out += c;
     }
     out += "\"";
+    return out;
+}
+
+// .gltf is the text form, .glb the binary one.
+static bool isTextGltf(const std::string& path) {
+    std::string end = path.size() >= 5 ? path.substr(path.size() - 5) : std::string();
+    for (char& c : end) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return end == ".gltf";
+}
+
+static std::string base64(const std::vector<uint8_t>& data) {
+    static const char* kDigits = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    std::string out;
+    out.reserve((data.size() + 2) / 3 * 4);
+    for (size_t i = 0; i < data.size(); i += 3) {
+        const size_t left = data.size() - i;
+        const uint32_t v = (uint32_t(data[i]) << 16) | (left > 1 ? uint32_t(data[i + 1]) << 8 : 0u) |
+                           (left > 2 ? uint32_t(data[i + 2]) : 0u);
+        out += kDigits[(v >> 18) & 63];
+        out += kDigits[(v >> 12) & 63];
+        out += left > 1 ? kDigits[(v >> 6) & 63] : '=';
+        out += left > 2 ? kDigits[v & 63] : '=';
+    }
     return out;
 }
 
@@ -294,8 +318,11 @@ GltfExportResult GltfExport::exportFile(const std::string& filePath, const Docum
     }
     json << "],";
 
-    // buffers
-    json << "\"buffers\":[{\"byteLength\":" << binBuffer.size() << "}],";
+    // buffers: in a .gltf, which is text, the data goes in here too
+    const bool asText = isTextGltf(filePath);
+    json << "\"buffers\":[{\"byteLength\":" << binBuffer.size();
+    if (asText) json << ",\"uri\":\"data:application/octet-stream;base64," << base64(binBuffer) << "\"";
+    json << "}],";
 
     // materials: one per mesh, PBR metallic-roughness with baseColorFactor
     json << "\"materials\":[";
@@ -337,6 +364,17 @@ GltfExportResult GltfExport::exportFile(const std::string& filePath, const Docum
     FILE* fp = std::fopen(filePath.c_str(), "wb");
     if (!fp) {
         result.errorMessage = "Failed to open file for writing: " + filePath;
+        return result;
+    }
+
+    if (asText) {
+        const bool written = std::fwrite(jsonString.data(), 1, jsonString.size(), fp) == jsonString.size();
+        if (std::fclose(fp) != 0 || !written) {
+            result.errorMessage = "Failed to write file: " + filePath;
+            return result;
+        }
+        result.success = true;
+        result.meshCount = static_cast<int>(meshes.size());
         return result;
     }
 
