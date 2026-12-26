@@ -39,7 +39,7 @@ double volume(const TopoDS_Shape& s) {
 
 // Replaces the body with a 20x20xH box after a deliberately slow pause, so
 // the very first inline frame trips the async threshold. H <= 0 is refused.
-class SlowHeightOp : public Operation {
+class SlowHeightOp : public OperationOf<SlowHeightOp> {
 public:
     SlowHeightOp(int id, double h) : m_id(id), m_h(h) {}
     bool execute(Document& doc) override {
@@ -67,7 +67,7 @@ private:
 // live in test_preview_adoption.
 int g_adoptions = 0;
 int g_offers = 0;
-class AdoptingOp : public Operation {
+class AdoptingOp : public OperationOf<AdoptingOp> {
 public:
     AdoptingOp(int id, double h) : m_id(id), m_h(h) {}
     bool execute(Document& doc) override {

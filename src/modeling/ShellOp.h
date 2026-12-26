@@ -10,7 +10,7 @@
 #include <string>
 #include <vector>
 
-class ShellOp : public Operation {
+class ShellOp : public OperationOf<ShellOp> {
 public:
     ShellOp();
     ~ShellOp() override = default;

@@ -12,7 +12,7 @@
 
 enum class TransformType { Translate, Rotate, Scale };
 
-class TransformOp : public Operation {
+class TransformOp : public OperationOf<TransformOp> {
 public:
     TransformOp();
     ~TransformOp() override = default;

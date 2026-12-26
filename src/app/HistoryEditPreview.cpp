@@ -1,16 +1,11 @@
 #include "HistoryEditPreview.h"
-#include "../core/Document.h"
-#include "../core/History.h"
-#include <set>
 
 namespace materializr {
 
 void HistoryEditPreview::begin(Document& doc, History& hist) {
-    m_bodies.clear();
-    for (int id : doc.getAllBodyIds()) {
-        try { m_bodies[id] = doc.getBody(id); } catch (...) {}
-    }
-    hist.snapshotAllEditState();
+    clear();
+    m_state = doc.saveState();
+    m_steps = hist.saveSteps();
     m_active = true;
 }
 
@@ -21,26 +16,18 @@ bool HistoryEditPreview::replay(int stepIndex, Document& doc, History& hist) {
 }
 
 bool HistoryEditPreview::restore(Document& doc, History& hist) {
-    if (m_bodies.empty()) return false;
-    // Put every snapshotted body back; drop any body a failed replay spawned.
-    std::set<int> want;
-    for (const auto& [id, shp] : m_bodies) {
-        try { doc.putBody(id, shp); } catch (...) {}
-        want.insert(id);
-    }
-    for (int id : doc.getAllBodyIds())
-        if (!want.count(id)) { try { doc.removeBody(id); } catch (...) {} }
-    // The preview replays mutated ops' resolution members against bodies we
-    // just discarded - that state has to come back too, or the step wedges.
-    hist.restoreAllEditState();
-    // Nothing re-executed, so tell history the model is fully applied and
-    // undo/redo stay consistent with the restored bodies.
-    hist.markFullyApplied();
+    if (!m_active || !m_state) return false;
+    // The copies describe the steps as they were at begin(). A list that
+    // changed under the session makes them unusable: change nothing.
+    if (!hist.sameSteps(m_steps)) return false;
+    doc.restoreState(*m_state);
+    hist.restoreSteps(m_steps);
     return true;
 }
 
 void HistoryEditPreview::clear() {
-    m_bodies.clear();
+    m_state.reset();
+    m_steps = History::SavedSteps{};
     m_active = false;
 }
 

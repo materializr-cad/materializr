@@ -7,7 +7,7 @@
 
 namespace {
 
-class MockAddBodyOp : public Operation {
+class MockAddBodyOp : public OperationOf<MockAddBodyOp> {
 public:
     bool execute(Document& doc) override {
         m_createdId = doc.addBody(BRepPrimAPI_MakeBox(10, 10, 10).Shape(), "Box");

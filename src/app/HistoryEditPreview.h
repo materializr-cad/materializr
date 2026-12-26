@@ -1,9 +1,6 @@
 #pragma once
-#include <TopoDS_Shape.hxx>
-#include <map>
-
-class Document;
-class History;
+#include "../core/Document.h"
+#include "../core/History.h"
 
 namespace materializr {
 
@@ -17,44 +14,44 @@ namespace materializr {
 // recorded, and its parameter is the very thing being dragged.
 //
 // So the preview IS the real replay: mutate the step's parameter in place and
-// call History::editStep(). That buys correct downstream geometry and costs two
-// things, which are exactly what this class exists to guard.
+// call History::editStep(). That buys correct downstream geometry, but a
+// replay re-runs every step with the values the History panel shows NOW -
+// also values the user typed but not applied - so "going back" by replaying
+// would let those waiting values into the model.
 //
-//   1. A replay can fail PARTWAY. A fillet whose edges reference geometry that
-//      a later feature consumed loads fine but cannot re-execute; editStep then
-//      leaves the model half-rebuilt, with stray planar faces where the blend
-//      used to be. begin() snapshots every body so replay() can put it all back.
-//   2. The preview frames run editStep NON-transactionally, so every op
-//      re-resolves its edges and refs against the PREVIEW bodies. If the
-//      snapshot is later restored without also restoring that resolution state,
-//      the step wedges - silently failing on every subsequent edit until the
-//      project is reloaded. Hence History::snapshotAllEditState() alongside the
-//      body snapshot, and restoreAllEditState() alongside the body restore.
-//
-// After restoring, History::markFullyApplied() tells history the model matches
-// its steps again: nothing re-executed, so undo/redo must not think otherwise.
+// Instead begin() saves COMPLETE copies of everything the drag can move: the
+// whole document state (Document::saveState) and every step (History::
+// saveSteps). restore() puts the copies back and re-executes NOTHING, so a
+// Cancel gives back exactly what was there before the drag - waiting panel
+// values included - no matter how many frames ran since. replay() restores
+// the same way after a frame the steps refuse, which also keeps ops that
+// succeeded mid-replay from keeping resolution state pointing at discarded
+// geometry (the wedge-until-reload bug).
 class HistoryEditPreview {
 public:
-    // Capture every body and every op's edit state. Call BEFORE the first
-    // preview replay.
+    // Save the document state and every step. Call BEFORE the first preview
+    // replay. restore() works any number of times afterwards.
     void begin(Document& doc, History& hist);
 
     bool active() const { return m_active; }
 
-    // Replay the edited step. On failure the snapshot is restored for you and
-    // this returns false - so a caller that gets `false` knows the model is
-    // back at its pre-edit state, not stranded mid-replay.
+    // Replay the edited step. On failure the saved state is restored for you
+    // and this returns false - so a caller that gets `false` knows the model
+    // is back at its pre-edit state, not stranded mid-replay.
     bool replay(int stepIndex, Document& doc, History& hist);
 
-    // Put every body back, drop any body a failed replay spawned, restore the
-    // ops' edit state, and mark history fully applied. False if no snapshot.
+    // Put the saved document state and the saved steps back. False and
+    // nothing changed when there is no save, or the step list is no longer
+    // the one that was saved (a step was added or removed mid-session).
     bool restore(Document& doc, History& hist);
 
+    // Free the saved copies.
     void clear();
 
 private:
-    std::map<int, TopoDS_Shape> m_bodies;
     bool m_active = false;
+    std::optional<Document::State> m_state;
+    History::SavedSteps m_steps;
 };
 
 } // namespace materializr

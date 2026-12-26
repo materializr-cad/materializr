@@ -57,17 +57,19 @@ using namespace materializr;
 namespace {
 
 // A last step that cannot follow the edit while `refuse` is set.
-class LaterStep : public Operation {
+// The flag is aliased by pointer so the class stays copyable, like every step
+// on History (OperationOf needs a working assignment for copyFrom).
+class LaterStep : public OperationOf<LaterStep> {
 public:
-    explicit LaterStep(const bool& refuse) : m_refuse(refuse) {}
-    bool execute(Document&) override { return !m_refuse; }
+    explicit LaterStep(bool& refuse) : m_refuse(&refuse) {}
+    bool execute(Document&) override { return !*m_refuse; }
     bool undo(Document&) override { return true; }
     std::string name() const override { return "Later"; }
     std::string description() const override { return "Later"; }
     std::string typeId() const override { return "test_later"; }
     void renderProperties() override {}
 private:
-    const bool& m_refuse;
+    bool* m_refuse;
 };
 
 double totalVolume(const Document& doc) {

@@ -21,7 +21,7 @@
 // Not carried across a save/reload: once the sketch is gone from the saved
 // sketch list there is nothing to restore, so rehydrateFromReload() declines
 // and the step reloads as an inert (baked) history entry.
-class DeleteSketchOp : public Operation {
+class DeleteSketchOp : public OperationOf<DeleteSketchOp> {
 public:
     DeleteSketchOp() = default;
     ~DeleteSketchOp() override = default;
@@ -39,6 +39,13 @@ public:
     void renderProperties() override {}
     std::string typeId() const override { return "delete_sketch"; }
 
+    // The deleted sketch, held here while it is out of the document (see
+    // m_sketch). The drag-cancel save copies its contents so a Cancel puts
+    // back what the step took away.
+    std::shared_ptr<materializr::Sketch> heldSketch() const override {
+        return m_sketch;
+    }
+
     std::string serializeParams() const override;
     bool deserializeParams(const std::string& blob) override;
     bool rehydrateFromReload(const ReloadState& state, Document& doc) override;
@@ -49,5 +56,7 @@ private:
     std::string m_name;
     bool m_visible = true;
     int m_position = -1;                       // slot in the sketch list
-    std::vector<std::unique_ptr<DeleteOp>> m_bodyDeletes;
+    // By value so the class stays copyable: the drag-cancel save clones and
+    // assigns whole steps, and a vector of unique_ptr cannot be copied.
+    std::vector<DeleteOp> m_bodyDeletes;
 };

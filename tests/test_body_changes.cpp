@@ -216,7 +216,7 @@ struct PanelDirtyContract : testing::Test {
     }
 };
 
-class PanelEditOp : public Operation {
+class PanelEditOp : public OperationOf<PanelEditOp> {
 public:
     int id;
     TopoDS_Shape before, after = box(12);

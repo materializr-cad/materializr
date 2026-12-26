@@ -4,7 +4,7 @@
 #include <TopoDS_Shape.hxx>
 #include <string>
 
-class DeleteOp : public Operation {
+class DeleteOp : public OperationOf<DeleteOp> {
 public:
     DeleteOp();
     ~DeleteOp() override = default;

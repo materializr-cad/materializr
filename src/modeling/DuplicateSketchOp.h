@@ -18,7 +18,7 @@
 // time, re-using the same id on redo); undo() removes it cleanly - no stranded
 // empty husk, unlike emptying a SketchEditOp snapshot. m_sketchCopy keeps the
 // geometry alive across an undo so redo can re-insert it.
-class DuplicateSketchOp : public Operation {
+class DuplicateSketchOp : public OperationOf<DuplicateSketchOp> {
 public:
     DuplicateSketchOp() = default;
     ~DuplicateSketchOp() override = default;
@@ -40,6 +40,12 @@ public:
     std::string description() const override;
     void renderProperties() override {}
     std::string typeId() const override { return "duplicate_sketch"; }
+
+    // The copy this step adds to the document (kept alive across an undo so
+    // redo can re-insert it). The drag-cancel save copies its contents.
+    std::shared_ptr<materializr::Sketch> heldSketch() const override {
+        return m_sketchCopy;
+    }
 
     std::string serializeParams() const override;
     bool deserializeParams(const std::string& blob) override;

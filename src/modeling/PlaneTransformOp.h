@@ -15,7 +15,7 @@
 // plane drags skip history in v0.6.0 (a body TransformOp with id -1 hit
 // getBody(-1) on replay). Holds a batch of entries so a multi-plane gizmo
 // drag commits as a single undo step.
-class PlaneTransformOp : public Operation {
+class PlaneTransformOp : public OperationOf<PlaneTransformOp> {
 public:
     struct Entry {
         int    planeId;

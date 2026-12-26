@@ -8,7 +8,7 @@
 
 namespace materializr { class Sketch; }
 
-class LoftOp : public Operation {
+class LoftOp : public OperationOf<LoftOp> {
 public:
     LoftOp();
     ~LoftOp() override = default;

@@ -20,7 +20,7 @@ enum class PlaneCreationType {
     ThroughAxis            // contains an axis (longitudinal), oriented by a ref
 };
 
-class ConstructionPlaneOp : public Operation {
+class ConstructionPlaneOp : public OperationOf<ConstructionPlaneOp> {
 public:
     ConstructionPlaneOp();
     ~ConstructionPlaneOp() override = default;

@@ -13,7 +13,7 @@
 enum class ExtrudeMode { NewBody, Union, Subtract, Intersect };
 enum class ExtrudeDirection { Normal, Symmetric, Custom };
 
-class ExtrudeOp : public Operation {
+class ExtrudeOp : public OperationOf<ExtrudeOp> {
 public:
     ExtrudeOp();
     ~ExtrudeOp() override = default;

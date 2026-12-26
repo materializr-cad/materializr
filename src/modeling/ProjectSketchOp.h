@@ -21,7 +21,7 @@
 // 0.0099999998, so execute() compares against this same float, not a 0.01 double.
 constexpr float kMinProjectDepthMm = 0.01f;
 
-class ProjectSketchOp : public Operation {
+class ProjectSketchOp : public OperationOf<ProjectSketchOp> {
 public:
     enum class Mode { Engrave = 0, Emboss = 1 };
 

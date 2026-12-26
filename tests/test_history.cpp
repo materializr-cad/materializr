@@ -9,7 +9,7 @@
 #include <map>
 
 // Mock operation that adds a box body to the document
-class MockAddBodyOp : public Operation {
+class MockAddBodyOp : public OperationOf<MockAddBodyOp> {
 public:
     MockAddBodyOp(double size = 10.0) : m_size(size) {}
 

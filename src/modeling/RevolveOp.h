@@ -11,7 +11,7 @@ namespace materializr { class Sketch; }
 
 enum class RevolveMode { NewBody, Union, Subtract, Intersect };
 
-class RevolveOp : public Operation {
+class RevolveOp : public OperationOf<RevolveOp> {
 public:
     RevolveOp();
     ~RevolveOp() override = default;

@@ -14,6 +14,7 @@
 #include "../modeling/FaceLineage.h"
 #include "../modeling/GenerationLedger.h"
 #include "../modeling/Mate.h"
+#include "../modeling/Sketch.h"
 
 namespace materializr { class Sketch; class EventBus;
 namespace topo { struct GenerationLedger; } }
@@ -479,6 +480,40 @@ public:
 
     // Clear everything
     void clear();
+
+    // Everything a history drag can move, captured whole when the drag
+    // begins so Cancel can put it back without re-running anything (see
+    // HistoryEditPreview). The counters for new ids (m_next...) are NOT part
+    // of it: an id given out during the drag is never given out again.
+    struct State {
+        std::vector<BodyEntry> bodies;   // order, name, colour and folder too
+        std::vector<FolderEntry> folders;
+        std::map<int, BodyEntry> bodyTombstones;
+        std::vector<PlaneEntry> planes;
+        std::vector<RefImageEntry> refImages;
+        std::vector<MeshTraceEntry> meshTraces;
+        std::vector<AxisEntry> axes;
+        // The sketch list as it was, slot order and ghosts included. Its
+        // shared_ptrs are the save-time ones; a sketch still in the document
+        // keeps ITS object on restore and only gets these contents assigned
+        // into it, because the open session and the steps point at that one.
+        std::vector<SketchEntry> sketches;
+        std::map<int, materializr::Sketch> sketchContents;
+        std::map<int, materializr::topo::FaceIdMap> bodyFaceIds;
+        std::map<int, materializr::topo::GenerationLedger> bodyLedgers;
+        std::vector<materializr::Mate> mates;   // broken flag included
+        std::map<int, TopoDS_Shape> mateBases;
+        std::map<int, gp_Pln> mateSketchPlanes;
+        int groundedBody = -1;
+        std::string mateSolveError;
+    };
+
+    State saveState() const;
+    // Puts everything back as saveState() took it. Does not touch the id
+    // counters, the cascade overrides, m_replaying or the event bus, and is
+    // safe to call many times with the same State. Events go out only after
+    // every member is in place.
+    void restoreState(const State& s);
 
     // Body count
     int bodyCount() const;

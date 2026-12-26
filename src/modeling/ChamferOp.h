@@ -11,7 +11,7 @@
 #include <vector>
 #include <string>
 
-class ChamferOp : public Operation {
+class ChamferOp : public OperationOf<ChamferOp> {
 public:
     ChamferOp();
     ~ChamferOp() override = default;

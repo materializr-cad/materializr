@@ -129,7 +129,7 @@ struct Scene {
 };
 
 // A later step that cannot follow the edit when `fail` is set.
-struct LaterStep : Operation {
+struct LaterStep : OperationOf<LaterStep> {
     bool fail = false;
     bool execute(Document&) override { return !fail; }
     bool undo(Document&) override { return true; }
@@ -709,27 +709,26 @@ TEST(ModeChangeUndo, ExtrudeToSubtractIsRefusedWhenAFilletUsesItsBody) {
     EXPECT_NEAR(volumeOf(s.doc, made), rounded, 1e-3);
 }
 
-// A live preview takes one snapshot and restores after EVERY refused frame.
+// A live preview takes one save and restores after EVERY refused frame.
 TEST(ModeChangeUndo, UndoAfterTwoRefusedPreviewFrames) {
     Scene s;
     auto* ex = s.extrude(ExtrudeMode::NewBody);
     ASSERT_TRUE(ex);
-    const int made = ex->createdBodyId();
     auto later = std::make_unique<LaterStep>();
     auto* raw = later.get();
     ASSERT_TRUE(s.hist.pushOperation(std::move(later), s.doc));
-    const TopoDS_Shape body = s.doc.getBody(made), blockA = s.doc.getBody(s.a);
     const std::string before = ex->serializeParams();
-    s.hist.snapshotAllEditState();
-    raw->fail = true;
+    HistoryEditPreview preview;
+    preview.begin(s.doc, s.hist);
     for (int frame = 0; frame < 2; ++frame) {
+        SCOPED_TRACE(frame);
+        // The refused frame of the loop before put `fail` back to false with
+        // everything else, so set it again.
+        raw->fail = true;
         ex->setMode(ExtrudeMode::Subtract);
-        ASSERT_FALSE(s.hist.editStep(0, s.doc, /*transactional=*/false));
-        s.doc.putBody(made, body);
-        s.doc.putBody(s.a, blockA);
-        s.hist.restoreAllEditState();
-        s.hist.markFullyApplied();
-        ASSERT_TRUE(ex->deserializeParams(before));
+        ASSERT_FALSE(preview.replay(0, s.doc, s.hist));
+        // The refused frame restored the step as well as the model.
+        ASSERT_EQ(ex->serializeParams(), before);
     }
     ASSERT_TRUE(s.hist.undo(s.doc));
     ASSERT_TRUE(s.hist.undo(s.doc));
@@ -927,6 +926,13 @@ TEST(EditStepDrag, KeepsTheBodyOfAStepThatComesBack) {
             if (there) d.created.push_back(made);
             return d;
         }
+        // Derived from another mock: the inherited pair would slice this off.
+        std::unique_ptr<Operation> clone() const override {
+            return std::make_unique<Maker>(*this);
+        }
+        void copyFrom(const Operation& other) override {
+            *this = static_cast<const Maker&>(other);
+        }
     };
     auto op = std::make_unique<Maker>();
     auto* raw = op.get();
@@ -1066,8 +1072,9 @@ static void dragWithTwoRefusals(Scene& s, FilletOp* fillet, LaterStep* refuser, 
         return preview.replay(0, s.doc, s.hist);
     };
     ASSERT_TRUE(frame(1.5));
-    refuser->fail = true;
     for (int i = 0; i < 2; ++i) {
+        // A refused frame puts all steps back, this one too - set it again.
+        refuser->fail = true;
         ASSERT_FALSE(frame(2.0));
         afterRefusal(i);
     }
@@ -1340,6 +1347,26 @@ TEST(EditStepDragCancel, ConfirmAtZeroIsACancel) {
     drag.commit(drag.ctx);
     expectSame(Look(s), before);
     EXPECT_EQ(ex->getMode(), ExtrudeMode::NewBody);
+}
+
+// A step list that changes under a session makes its save unusable: restore
+// refuses and changes nothing - not even the steps it would have restored.
+TEST(EditStepDragCancel, AChangedStepListMakesRestoreRefuse) {
+    Scene s;
+    auto* fillet = filletOn(s, s.a);
+    ASSERT_TRUE(fillet);
+    ASSERT_TRUE(s.extrude(ExtrudeMode::Subtract));
+    HistoryEditPreview preview;
+    preview.begin(s.doc, s.hist);
+    fillet->setRadius(2);
+    ASSERT_TRUE(preview.replay(0, s.doc, s.hist));  // one good frame moves the model
+    ASSERT_TRUE(s.hist.removeStep(1, s.doc));       // the list changes under the drag
+    const Look afterRemove(s);
+    const auto settingsAfterRemove = settingsOf(s);
+    EXPECT_FALSE(preview.restore(s.doc, s.hist));
+    expectSame(Look(s), afterRemove);
+    EXPECT_EQ(settingsOf(s), settingsAfterRemove);
+    EXPECT_EQ(fillet->getRadius(), 2) << "restore touched a step it must not touch";
 }
 
 TEST(EditStepDragCancel, AfterARefusedFrame) {
@@ -1694,6 +1721,13 @@ TEST(EditStepBreakpoint, TheWarningFollowsItsStepWhenAStepGoesBelowAThread) {
             OperationDiff d;
             d.modifiedBefore.push_back({body, TopoDS_Shape()});
             return d;
+        }
+        // Derived from another mock: the inherited pair would slice this off.
+        std::unique_ptr<Operation> clone() const override {
+            return std::make_unique<OnA>(*this);
+        }
+        void copyFrom(const Operation& other) override {
+            *this = static_cast<const OnA&>(other);
         }
     };
     auto onBody = [](int body, const char* type) {

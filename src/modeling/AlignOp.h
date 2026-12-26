@@ -5,7 +5,7 @@
 #include <TopoDS_Shape.hxx>
 #include <gp_Pnt.hxx>
 
-class AlignOp : public Operation {
+class AlignOp : public OperationOf<AlignOp> {
 public:
     AlignOp();
     ~AlignOp() override = default;

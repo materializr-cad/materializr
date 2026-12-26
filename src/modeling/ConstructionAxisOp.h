@@ -24,7 +24,7 @@ enum class AxisCreationType {
     WorldNegZ
 };
 
-class ConstructionAxisOp : public Operation {
+class ConstructionAxisOp : public OperationOf<ConstructionAxisOp> {
 public:
     ConstructionAxisOp();
     ~ConstructionAxisOp() override = default;

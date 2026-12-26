@@ -10,7 +10,7 @@
 #include <vector>
 #include <string>
 
-class FilletOp : public Operation {
+class FilletOp : public OperationOf<FilletOp> {
 public:
     FilletOp();
     ~FilletOp() override = default;

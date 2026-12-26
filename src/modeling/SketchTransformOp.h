@@ -12,7 +12,7 @@ namespace materializr {
 // source body - the body-attached case still routes through TransformOp's
 // sketch-propagation path). Stores the before-plane explicitly for undo so
 // it works even if m_transform itself isn't perfectly invertible numerically.
-class SketchTransformOp : public Operation {
+class SketchTransformOp : public OperationOf<SketchTransformOp> {
 public:
     SketchTransformOp() = default;
     ~SketchTransformOp() override = default;

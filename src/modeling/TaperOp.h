@@ -14,7 +14,7 @@
 // direct-modeling "tilt a face": a cylinder wall tapers into a cone, a
 // box's sides into a pyramid frustum - without needing Parasolid-class
 // free-face moves.
-class TaperOp : public Operation {
+class TaperOp : public OperationOf<TaperOp> {
 public:
     TaperOp();
 

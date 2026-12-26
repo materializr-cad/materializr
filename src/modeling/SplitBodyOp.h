@@ -5,7 +5,7 @@
 #include <gp_Pln.hxx>
 #include <string>
 
-class SplitBodyOp : public Operation {
+class SplitBodyOp : public OperationOf<SplitBodyOp> {
 public:
     SplitBodyOp();
     ~SplitBodyOp() override = default;

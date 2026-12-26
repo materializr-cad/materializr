@@ -26,7 +26,7 @@ enum class ThreadProfile {
     Rounded,         // sinusoidal-ish, easiest to print / strongest crest
 };
 
-class ThreadOp : public Operation {
+class ThreadOp : public OperationOf<ThreadOp> {
 public:
     ThreadOp();
     ~ThreadOp() override = default;

@@ -16,7 +16,7 @@
 // CPLANE/SKETCH/MESHTRACE blocks in ProjectIO), so this step falls back to
 // a baked ReplayOp on reload - the same accepted path every op that hasn't
 // opted into full replay-editability takes (see OperationFactory.cpp).
-class MeshTraceSetupOp : public Operation {
+class MeshTraceSetupOp : public OperationOf<MeshTraceSetupOp> {
 public:
     void setBodyId(int id) { m_bodyId = id; }
 

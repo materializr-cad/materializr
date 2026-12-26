@@ -16,7 +16,7 @@
 // straight feature. The axis is anchored at the V_min end of the affected
 // face, so R1 corresponds to the BOTTOM (V_min) edge and R2 to the TOP
 // (V_max) edge.
-class ResizeCylindricalOp : public Operation {
+class ResizeCylindricalOp : public OperationOf<ResizeCylindricalOp> {
 public:
     void setBody(int bodyId);
     void setAxis(const gp_Ax2& axis);

@@ -16,7 +16,7 @@ namespace materializr {
 // the live sketch's contents in place, so the change is visible regardless of
 // whether the sketch is in the document yet (a fresh sketch isn't added until
 // exitSketchMode).
-class SketchEditOp : public Operation {
+class SketchEditOp : public OperationOf<SketchEditOp> {
 public:
     SketchEditOp(std::shared_ptr<Sketch> liveSketch,
                  std::shared_ptr<Sketch> beforeSnapshot,
@@ -34,6 +34,12 @@ public:
     // they have nothing user-tunable.
     void renderProperties() override;
     std::string typeId() const override { return "sketchedit"; }
+
+    // The live sketch this step edits - the same instance the Document and an
+    // open editing session share, which may not be in the document yet (a
+    // fresh sketch is added only at exitSketchMode). The drag-cancel save
+    // copies its contents beside the steps.
+    std::shared_ptr<Sketch> heldSketch() const override { return m_target; }
 
     // Cross-session serialization: writes both snapshots in the project's
     // SKETCH_START/SKETCH_END text format so a reloaded op can rehydrate

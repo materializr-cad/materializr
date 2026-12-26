@@ -186,7 +186,7 @@ bool reopen(Document& doc, History& hist, Document& doc2, History& hist2,
 }
 
 // Runs once, then refuses: makes a transactional edit below it roll back.
-class RunsOnceOp : public Operation {
+class RunsOnceOp : public OperationOf<RunsOnceOp> {
 public:
     bool execute(Document&) override { return m_runs++ == 0; }
     bool undo(Document&) override { return true; }

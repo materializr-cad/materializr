@@ -10,7 +10,7 @@
 // remnants) is split into one body per solid. The largest lump keeps the
 // original body; every other lump becomes a new body the user can inspect or
 // delete. Purely a re-parceling of existing geometry - no shape changes.
-class SeparateBodyOp : public Operation {
+class SeparateBodyOp : public OperationOf<SeparateBodyOp> {
 public:
     SeparateBodyOp() = default;
     ~SeparateBodyOp() override = default;
