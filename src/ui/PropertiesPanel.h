@@ -77,10 +77,9 @@ public:
     void setEditingStep(int step);
     int getEditingStep() const;
 
-    // Lock the step-editor controls while a live interactive op owns the top
-    // of history - same flag as HistoryPanel::setHistoryLocked (see there for
-    // the hazard). Only the "Editing a history operation" section reacts; the
-    // rest of the panel never changes.
+    // Lock every editor that changes the model while a live operation is open:
+    // the step editor, the selection editors and the plugin sections. Same flag
+    // as HistoryPanel::setHistoryLocked (see there for the hazard).
     void setHistoryLocked(bool locked) { m_historyLocked = locked; }
 
     // Render. Mutations mark their own affected bodies via the body-dirty
@@ -118,8 +117,6 @@ private:
     materializr::EventBus* m_eventBus = nullptr;
     materializr::PluginContext* m_pluginContext = nullptr;
     int m_editingStep = -1;
-    // See setHistoryLocked: while true the "Editing a history operation"
-    // section refuses value edits, Apply and the Enabled toggle.
     bool m_historyLocked = false;
 
     // Sketch-mode context (see setSketchContext).
