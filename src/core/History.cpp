@@ -315,7 +315,7 @@ bool History::editStep(int index, Document& doc, bool transactional,
 
     m_lastEditFailStep = -1;
     m_lastEditAborted = false;
-    ++m_revision;
+    const unsigned editRevision = ++m_revision;
     if (index < 0 || index >= static_cast<int>(m_operations.size())) {
         return false;
     }
@@ -343,6 +343,8 @@ bool History::editStep(int index, Document& doc, bool transactional,
         if (!restored)
             std::fprintf(stderr, "[history-dbg] editStep: the step list changed, "
                                  "steps not restored\n");
+        if (m_eventBus)
+            m_eventBus->publish(materializr::EditRolledBackEvent{editRevision});
     };
 
     // The last step that is in the model. Not the breakpoint: setBreakpoint only

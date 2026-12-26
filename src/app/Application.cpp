@@ -252,6 +252,13 @@ Application::Application(bool safeMode, float uiScaleOverride)
             requestSketchCascade(e.sketchId);
         });
 
+    // A refused edit put the model back, threads included. The re-cuts it started
+    // would now cut a body that already has its thread, or switch the step off.
+    m_eventBus->subscribe<materializr::EditRolledBackEvent>(
+        [this](const materializr::EditRolledBackEvent& e) {
+            dropThreadRecuts(e.revision);
+        });
+
     // Transient status/error messages from non-UI code (plugins, ops).
     m_eventBus->subscribe<materializr::ToastEvent>(
         [this](const materializr::ToastEvent& e) { showToast(e.text, e.seconds); });

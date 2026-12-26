@@ -3224,6 +3224,7 @@ bool Application::launchThreadRecut(ThreadOp& op, int attempts) {
     p.bodyId = op.getBodyId();
     p.launchedFrom = live;
     p.attempts = attempts;
+    p.revision = m_history->revision();
     p.cancel = std::make_shared<std::atomic<bool>>(false);
     worker->setCancelToken(p.cancel);
     // Pre-mesh at the CURRENT quality so the renderer reuses the cache
@@ -3360,18 +3361,20 @@ void Application::cancelThreadRecuts() {
                               "suspended; re-enable it in History to re-cut."));
 }
 
-void Application::dropThreadRecuts() {
-    // Stop every pending re-cut leaving the history untouched: no suspension
+void Application::dropThreadRecuts(unsigned sinceRevision) {
+    // Stop the pending re-cuts (all of them by default) leaving the history untouched: no suspension
     // (the Thread steps are not marked), no toast, no perf-log interrupt -
     // for callers that put the model back where it was cut from themselves,
     // which makes everything the suspension would explain moot.
-    for (auto& p : m_threadRecuts) {
+    for (size_t i = 0; i < m_threadRecuts.size();) {
+        auto& p = m_threadRecuts[i];
+        if (p.revision < sinceRevision) { ++i; continue; }
         if (p.cancel) p.cancel->store(true);
         // A std::async future BLOCKS in its destructor, so it cannot just
         // die here: park it to be reaped once the worker actually exits.
         m_threadZombies.push_back(std::move(p.fut));
+        m_threadRecuts.erase(m_threadRecuts.begin() + i);
     }
-    m_threadRecuts.clear();
 }
 
 void Application::flushThreadRecuts() {

@@ -35,6 +35,14 @@ struct HistoryStepEvent {
     bool isUndo = false;
 };
 
+// Fired when a transactional History::editStep was refused, after the document
+// and the steps are back as they were. `revision` is History::revision() of that
+// edit: work that a step handed to a worker at this revision or later was for a
+// model that is gone (the app drops such thread re-cuts).
+struct EditRolledBackEvent {
+    unsigned revision = 0;
+};
+
 // Fired when the user commits a constraint/value edit on a known sketch from
 // outside sketch-draw mode (Properties → Constraints panel, History → Apply
 // Changes on a sketchedit step). Application subscribes to drive the cascade
