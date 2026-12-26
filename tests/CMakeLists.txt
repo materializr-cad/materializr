@@ -628,7 +628,8 @@ target_link_libraries(test_split_on_edit PRIVATE materializr_core gtest gtest_ma
 add_test(NAME test_split_on_edit COMMAND test_split_on_edit)
 
 # test_mode_change_undo - a step is undone with the settings it ran with
-add_executable(test_mode_change_undo test_mode_change_undo.cpp)
+add_executable(test_mode_change_undo test_mode_change_undo.cpp
+    ${CMAKE_SOURCE_DIR}/src/app/HistoryEditPreview.cpp)
 target_link_libraries(test_mode_change_undo PRIVATE materializr_core gtest gtest_main)
 add_test(NAME test_mode_change_undo COMMAND test_mode_change_undo)
 

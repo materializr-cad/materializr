@@ -1060,19 +1060,22 @@ void PushPullOp::snapshotEditState() {
     m_editSnap.prevFaceIds    = m_prevFaceIds;
     m_editSnap.mintedIds      = m_mintedIds;
     m_editSnap.targetRefs     = m_targetRefs;
+    m_editSnap.knownPts       = m_knownPts;
+    m_editSnap.usedSigs       = m_usedSigs;
     m_editSnap.valid          = true;
 }
 
 void PushPullOp::restoreEditState() {
     if (!m_editSnap.valid) return;
-    m_targets        = std::move(m_editSnap.targets);
-    m_previousBodies = std::move(m_editSnap.previousBodies);
-    m_createdBodyIds = std::move(m_editSnap.createdBodyIds);
-    m_outputIds      = std::move(m_editSnap.outputIds);
-    m_prevFaceIds    = std::move(m_editSnap.prevFaceIds);
-    m_mintedIds      = std::move(m_editSnap.mintedIds);
-    m_targetRefs     = std::move(m_editSnap.targetRefs);
-    m_editSnap.valid = false;
+    m_targets        = m_editSnap.targets;
+    m_previousBodies = m_editSnap.previousBodies;
+    m_createdBodyIds = m_editSnap.createdBodyIds;
+    m_outputIds      = m_editSnap.outputIds;
+    m_prevFaceIds    = m_editSnap.prevFaceIds;
+    m_mintedIds      = m_editSnap.mintedIds;
+    m_targetRefs     = m_editSnap.targetRefs;
+    m_knownPts       = m_editSnap.knownPts;
+    m_usedSigs       = m_editSnap.usedSigs;
 }
 
 std::string PushPullOp::description() const {

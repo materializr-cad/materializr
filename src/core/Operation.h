@@ -1,6 +1,7 @@
 #pragma once
 #include <algorithm>
 #include <chrono>
+#include <optional>
 #include <string>
 #include <memory>
 #include <vector>
@@ -53,7 +54,7 @@ public:
     // string↔kind correspondence lives in exactly one place and no op can
     // drift out of sync with it. An op whose typeId isn't listed gets Other,
     // which is the right answer for the ~30 types nothing branches on.
-    enum class Kind { Other, Thread, Shell, MoveFace, Fillet, Chamfer };
+    enum class Kind { Other, Thread, Shell, MoveFace, Fillet, Chamfer, PushPull };
     Kind kind() const;
     bool isKind(Kind k) const { return kind() == k; }
 
@@ -285,6 +286,19 @@ public:
     virtual void snapshotEditState() {}
     virtual void restoreEditState() {}
 
+    // What History calls: the op's own state above, and the parameters of its last
+    // good run. Those describe the same run, so they must come back together. A
+    // restore must keep the snapshot: a drag restores it after every refused frame.
+    // PatternOp does not do so yet.
+    void snapshotForEdit() {
+        snapshotEditState();
+        m_goodParamsSnap = m_lastGoodParams;
+    }
+    void restoreForEdit() {
+        restoreEditState();
+        if (m_goodParamsSnap) m_lastGoodParams = *m_goodParamsSnap;
+    }
+
     // Wall-clock time this op was constructed (or restored to a stored value
     // on project load). Used by the HistoryPanel to bucket steps into
     // "Today / Yesterday / <date>" collapsible groups so a 145-step project
@@ -319,6 +333,7 @@ protected:
     Precomputed m_precomputed;
     bool m_hasPrecomputed = false;
     std::string m_lastGoodParams; // see lastGoodParams()
+    std::optional<std::string> m_goodParamsSnap; // see snapshotForEdit()
     std::chrono::system_clock::time_point m_timestamp = std::chrono::system_clock::now();
     std::function<bool(float, const char*)> m_progress;
 };
@@ -331,6 +346,7 @@ inline Operation::Kind Operation::kind() const {
     if (id == "thread")   return Kind::Thread;
     if (id == "shell")    return Kind::Shell;
     if (id == "moveface") return Kind::MoveFace;
+    if (id == "pushpull") return Kind::PushPull;
     if (id == "fillet")   return Kind::Fillet;
     if (id == "chamfer")  return Kind::Chamfer;
     return Kind::Other;

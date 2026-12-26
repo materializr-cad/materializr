@@ -7,6 +7,7 @@
 //  - ModeChangeUndoGuard: right before the fix, and easy to break with it.
 #include <gtest/gtest.h>
 
+#include "app/HistoryEditPreview.h"
 #include "core/Document.h"
 #include "core/History.h"
 #include "io/ProjectIO.h"
@@ -16,6 +17,7 @@
 #include "modeling/FilletOp.h"
 #include "modeling/MirrorOp.h"
 #include "modeling/OperationFactory.h"
+#include "modeling/PushPullOp.h"
 #include "modeling/RevolveOp.h"
 #include "modeling/Sketch.h"
 #include "modeling/TransformOp.h"
@@ -808,6 +810,331 @@ TEST(EditStepBreakpoint, EditBelowTheBreakpointKeepsTheStepsAbove) {
     ASSERT_TRUE(s.hist.undo(s.doc));
     EXPECT_NEAR(volumeOf(s.doc, s.a), kA, 1e-3);
     EXPECT_NEAR(centreX(s.doc, s.a), 10, 1e-6);
+}
+
+// ---- A drag on an earlier step, with a later change that was not applied ----
+
+namespace {
+FilletOp* filletOn(Scene& s, int body) {
+    auto op = std::make_unique<FilletOp>();
+    op->setBody(body);
+    TopExp_Explorer edge(s.doc.getBody(body), TopAbs_EDGE);
+    op->setEdges({TopoDS::Edge(edge.Current())});
+    op->setRadius(1);
+    auto* raw = op.get();
+    return s.hist.pushOperation(std::move(op), s.doc) ? raw : nullptr;
+}
+bool dragFrame(Scene& s, FilletOp* fillet, double radius) {
+    fillet->setRadius(radius);
+    return s.hist.editStep(0, s.doc, /*transactional=*/false);
+}
+
+} // namespace
+
+TEST(EditStepDrag, KeepsTheBodyOfAnUnappliedNewBodyExtrude) {
+    Scene s;
+    auto* fillet = filletOn(s, s.a);
+    ASSERT_TRUE(fillet);
+    auto* ex = s.extrude(ExtrudeMode::Subtract);
+    ASSERT_TRUE(ex);
+    ex->setMode(ExtrudeMode::NewBody);  // no Apply
+    for (double r : {1.5, 2.0}) {
+        ASSERT_TRUE(dragFrame(s, fillet, r));
+        ASSERT_EQ(s.bodies(), 3u) << "the new body is gone at radius " << r;
+        EXPECT_NEAR(volumeOf(s.doc, ex->createdBodyId()), kTool, 1e-3);
+        EXPECT_GT(volumeOf(s.doc, s.a), kA - 100);
+    }
+    ASSERT_TRUE(s.hist.undo(s.doc));
+    EXPECT_EQ(s.bodies(), 2u);
+}
+
+TEST(EditStepDrag, KeepsTheCopyOfAnUnappliedKeepOriginalMirror) {
+    Scene s;
+    auto* fillet = filletOn(s, s.a);
+    ASSERT_TRUE(fillet);
+    auto* mirror = s.mirror(false);
+    ASSERT_TRUE(mirror);
+    mirror->setKeepOriginal(true);  // no Apply
+    ASSERT_TRUE(dragFrame(s, fillet, 1.5));
+    EXPECT_EQ(s.bodies(), 3u) << "the mirrored copy is gone";
+    EXPECT_GT(centreX(s.doc, s.a), 0);
+}
+
+// Frame 1 works, a later step refuses frame 2 and the preview puts everything back,
+// then frame 3 works.
+TEST(EditStepDrag, KeepsTheNewBodyAfterARefusedFrame) {
+    Scene s;
+    auto* fillet = filletOn(s, s.a);
+    ASSERT_TRUE(fillet);
+    auto* ex = s.extrude(ExtrudeMode::Subtract);
+    ASSERT_TRUE(ex);
+    auto later = std::make_unique<LaterStep>();
+    auto* raw = later.get();
+    ASSERT_TRUE(s.hist.pushOperation(std::move(later), s.doc));
+    ex->setMode(ExtrudeMode::NewBody);  // no Apply
+    HistoryEditPreview preview;
+    preview.begin(s.doc, s.hist);
+    auto frame = [&](double r) {
+        fillet->setRadius(r);
+        return preview.replay(0, s.doc, s.hist);
+    };
+    ASSERT_TRUE(frame(1.5));
+    raw->fail = true;
+    ASSERT_FALSE(frame(2.0));
+    ASSERT_EQ(s.bodies(), 2u);
+    raw->fail = false;
+    ASSERT_TRUE(frame(1.5));
+    EXPECT_EQ(s.bodies(), 3u) << "the new body is gone";
+}
+
+// A step that failed for a time stays in the applied range, but it is not in the
+// model. When a drag brings it back, its body stays.
+TEST(EditStepDrag, KeepsTheBodyOfAStepThatComesBack) {
+    Scene s;
+    auto* fillet = filletOn(s, s.a);
+    ASSERT_TRUE(fillet);
+    struct Maker : LaterStep {
+        int made = -1;
+        bool there = false;
+        bool execute(Document& doc) override {
+            there = false;
+            if (fail) return false;
+            made = doc.addBody(boxAt(200, 0, 0, 1, 1, 1), "Made");
+            return there = true;
+        }
+        bool undo(Document& doc) override {
+            if (there) doc.removeBody(made);
+            there = false;
+            return true;
+        }
+        OperationDiff captureDiff() const override {
+            OperationDiff d;
+            if (there) d.created.push_back(made);
+            return d;
+        }
+    };
+    auto op = std::make_unique<Maker>();
+    auto* raw = op.get();
+    ASSERT_TRUE(s.hist.pushOperation(std::move(op), s.doc));
+    raw->fail = true;
+    s.hist.setStepEnabled(0, false, s.doc);
+    s.hist.setStepEnabled(0, true, s.doc);
+    ASSERT_EQ(s.bodies(), 2u);
+    raw->fail = false;
+    ASSERT_TRUE(dragFrame(s, fillet, 1.5));
+    EXPECT_EQ(s.bodies(), 3u) << "the body of the step that came back is gone";
+}
+
+// The boolean used up T1. With T2 chosen and not applied, a drag gives T1 back. No
+// step made T1, so nothing could bring it back if the cleanup removed it.
+TEST(EditStepDrag, KeepsTheToolThatAnUnappliedBooleanGivesBack) {
+    Scene s;
+    const int t1 = s.doc.addBody(boxAt(5, 10, 0, 10, 30, 10), "T1");
+    const int t2 = s.doc.addBody(boxAt(15, 15, 15, 10, 10, 10), "T2");
+    auto* fillet = filletOn(s, s.b);
+    ASSERT_TRUE(fillet);
+    auto op = std::make_unique<BooleanOp>();
+    op->setTargetBodyId(s.a);
+    op->setToolBodyId(t1);
+    op->setMode(BooleanMode::Subtract);
+    auto* raw = op.get();
+    ASSERT_TRUE(s.hist.pushOperation(std::move(op), s.doc));
+    raw->setToolBodyId(t2);  // no Apply
+    ASSERT_TRUE(dragFrame(s, fillet, 1.5));
+    EXPECT_FALSE(s.doc.getBody(t1).IsNull()) << "the first tool is lost";
+    EXPECT_EQ(s.bodies(), 3u);
+}
+
+// The first tool was made by a push/pull that also changes A. Its body is not in the
+// model, but its record is not damaged: the Boolean used the body.
+TEST(EditStepDrag, KeepsAPushPullBodyThatAnUnappliedBooleanGivesBack) {
+    Scene s;
+    const int t2 = s.doc.addBody(boxAt(15, 15, 15, 10, 10, 10), "T2");
+    auto* fillet = filletOn(s, s.b);
+    ASSERT_TRUE(fillet);
+    const int onA = s.sketchRect(5, 5, 15, 15), away = s.sketchRect(100, 0, 110, 10);
+    auto pp = std::make_unique<PushPullOp>();
+    pp->setTargets({PushPullOp::Target{TopoDS_Face(), s.a}, PushPullOp::Target{TopoDS_Face(), -1}});
+    pp->setSketchSource(0, onA, 0);
+    pp->setSketchSource(1, away, 0);
+    pp->setDistance(30);
+    ASSERT_TRUE(pp->rebuildProfileFromSketch(s.doc, onA));
+    ASSERT_TRUE(pp->rebuildProfileFromSketch(s.doc, away));
+    auto* rawPp = pp.get();
+    ASSERT_TRUE(s.hist.pushOperation(std::move(pp), s.doc));
+    ASSERT_EQ(rawPp->captureDiff().modifiedBefore.size(), 1u);
+    ASSERT_EQ(rawPp->captureDiff().created.size(), 1u);
+    const int made = rawPp->captureDiff().created[0];
+    auto op = std::make_unique<BooleanOp>();
+    op->setTargetBodyId(s.a);
+    op->setToolBodyId(made);
+    op->setMode(BooleanMode::Union);
+    auto* raw = op.get();
+    ASSERT_TRUE(s.hist.pushOperation(std::move(op), s.doc));
+    raw->setToolBodyId(t2);  // no Apply
+    for (double r : {1.5, 1.8}) {
+        ASSERT_TRUE(dragFrame(s, fillet, r));
+        ASSERT_EQ(rawPp->captureDiff().created.size(), 1u);
+        const std::vector<int> ids = s.doc.getAllBodyIds();
+        EXPECT_NE(std::find(ids.begin(), ids.end(), rawPp->captureDiff().created[0]), ids.end())
+            << "the push/pull body is lost at " << r;
+        EXPECT_EQ(s.bodies(), 3u);
+    }
+}
+
+// The case the cleanup was written for: an old file in which a push/pull lost the
+// record of its body, but still names the block it changed. The body is in the model,
+// and each replay makes it a second time.
+static Operation* damagedPushPull(Scene& s) {
+    const TopoDS_Shape before = s.doc.getBody(s.a);
+    const int onA = s.sketchRect(5, 5, 15, 15), away = s.sketchRect(100, 0, 110, 10);
+    auto make = [&] {
+        auto op = std::make_unique<PushPullOp>();
+        op->setTargets({PushPullOp::Target{TopoDS_Face(), s.a}, PushPullOp::Target{TopoDS_Face(), -1}});
+        op->setSketchSource(0, onA, 0);
+        op->setSketchSource(1, away, 0);
+        op->setDistance(30);
+        return op;
+    };
+    auto first = make();
+    if (!first->rebuildProfileFromSketch(s.doc, onA) ||
+        !first->rebuildProfileFromSketch(s.doc, away) || !first->execute(s.doc) || s.bodies() != 3)
+        return nullptr;
+    Operation::ReloadState rs;  // names A, not the new body
+    rs.modifiedBefore.push_back({s.a, before});
+    rs.modifiedAfter.push_back({s.a, s.doc.getBody(s.a)});
+    // As the loader does it: from the text in the file, here without the "o" key
+    // that names the body of each target (older versions did not write it).
+    const std::string text = make()->serializeParams();
+    auto damaged = OperationFactory::create("pushpull");
+    if (text.find(";o") != std::string::npos || !damaged || !damaged->deserializeParams(text) ||
+        !damaged->rehydrateFromReload(rs, s.doc))
+        return nullptr;
+    auto* raw = damaged.get();
+    s.hist.pushExecuted(std::move(damaged), s.doc);
+    return raw;
+}
+
+TEST(EditStepDragGuard, StillRemovesTheSecondBodyOfADamagedPushPull) {
+    Scene s;
+    auto* fillet = filletOn(s, s.b);
+    ASSERT_TRUE(fillet);
+    auto* raw = damagedPushPull(s);
+    ASSERT_TRUE(raw);
+    size_t want = 3;
+    for (double r : {1.5, 2.0, 2.5}) {
+        EXPECT_EQ(raw->serializeParams(), raw->lastGoodParams()) << "looks like a waiting change";
+        ASSERT_TRUE(dragFrame(s, fillet, r));
+        EXPECT_EQ(s.bodies(), want) << "a second copy of the body at radius " << r;
+        // A body the user adds between two drags must not get the id that the
+        // damaged step still names.
+        const int mine = s.doc.addBody(boxAt(300, 0, 0, 1, 1, 1), "Mine");
+        for (int id : raw->captureDiff().created) EXPECT_NE(id, mine);
+        ++want;
+    }
+}
+
+// Good frame, two refused frames, good frame. What the step knows of its last run
+// must come back complete each time.
+static LaterStep* pushLater(Scene& s) {
+    auto op = std::make_unique<LaterStep>();
+    auto* raw = op.get();
+    return s.hist.pushOperation(std::move(op), s.doc) ? raw : nullptr;
+}
+template <class Check>
+static void dragWithTwoRefusals(Scene& s, FilletOp* fillet, LaterStep* refuser, Check afterRefusal) {
+    ASSERT_TRUE(refuser);
+    HistoryEditPreview preview;
+    preview.begin(s.doc, s.hist);
+    auto frame = [&](double r) {
+        fillet->setRadius(r);
+        return preview.replay(0, s.doc, s.hist);
+    };
+    ASSERT_TRUE(frame(1.5));
+    refuser->fail = true;
+    for (int i = 0; i < 2; ++i) {
+        ASSERT_FALSE(frame(2.0));
+        afterRefusal(i);
+    }
+    refuser->fail = false;
+    ASSERT_TRUE(frame(1.5));
+}
+
+// The step that refuses is below the push/pull (which then does not run again in that
+// frame) or above it (which then has run).
+TEST(EditStepDrag, ADamagedPushPullIsStillKnownAfterRefusedFrames) {
+    for (bool below : {true, false}) {
+        SCOPED_TRACE(below ? "refused below the push/pull" : "refused above the push/pull");
+        Scene s;
+        auto* fillet = filletOn(s, s.b);
+        ASSERT_TRUE(fillet);
+        LaterStep* refuser = below ? pushLater(s) : nullptr;
+        auto* raw = damagedPushPull(s);
+        ASSERT_TRUE(raw);
+        if (!below) refuser = pushLater(s);
+        ASSERT_NO_FATAL_FAILURE(dragWithTwoRefusals(s, fillet, refuser, [&](int i) {
+            EXPECT_EQ(raw->serializeParams(), raw->lastGoodParams())
+                << "looks like a waiting change after refusal " << i;
+            EXPECT_EQ(raw->captureDiff().modifiedBefore.size(), 1u)
+                << "the record is gone after refusal " << i;
+        }));
+        EXPECT_EQ(s.bodies(), 3u) << "a second copy of the body";
+    }
+}
+
+// The same step type with a change that waits: the cut goes the other way, misses A
+// and makes a body. It is not damaged, so the body stays.
+static bool cutWithAWaitingChange(Scene& s) {
+    const int sk = s.sketchRect(5, 5, 15, 15);
+    auto op = std::make_unique<PushPullOp>();
+    op->setTargets({PushPullOp::Target{TopoDS_Face(), -1}});
+    op->setSketchSource(0, sk, 0);
+    op->setDistance(10);
+    op->setCutIntersecting(true);
+    auto* raw = op.get();
+    if (!op->rebuildProfileFromSketch(s.doc, sk) || !s.hist.pushOperation(std::move(op), s.doc) ||
+        s.bodies() != 2 || std::abs(volumeOf(s.doc, s.a) - (kA - 1000)) > 1e-3)
+        return false;
+    raw->setDistance(-10);  // no Apply
+    return true;
+}
+
+TEST(EditStepDrag, KeepsTheBodyOfAnUnappliedPushPullChange) {
+    Scene s;
+    auto* fillet = filletOn(s, s.b);
+    ASSERT_TRUE(fillet);
+    ASSERT_TRUE(cutWithAWaitingChange(s));
+    ASSERT_TRUE(dragFrame(s, fillet, 1.5));
+    EXPECT_NEAR(volumeOf(s.doc, s.a), kA, 1e-3);
+    EXPECT_EQ(s.bodies(), 3u) << "the new body is gone";
+}
+
+TEST(EditStepDrag, KeepsTheBodyOfAnUnappliedPushPullChangeAfterRefusedFrames) {
+    Scene s;
+    auto* fillet = filletOn(s, s.b);
+    ASSERT_TRUE(fillet);
+    ASSERT_TRUE(cutWithAWaitingChange(s));
+    ASSERT_NO_FATAL_FAILURE(dragWithTwoRefusals(s, fillet, pushLater(s), [](int) {}));
+    EXPECT_NEAR(volumeOf(s.doc, s.a), kA, 1e-3);
+    EXPECT_EQ(s.bodies(), 3u) << "the new body is gone";
+}
+
+// Both faults together: a drag below the breakpoint, a waiting change above it.
+TEST(EditStepDrag, KeepsTheNewBodyWithABreakpointSet) {
+    Scene s;
+    auto* fillet = filletOn(s, s.a);
+    ASSERT_TRUE(fillet);
+    auto* ex = s.extrude(ExtrudeMode::Subtract);
+    ASSERT_TRUE(ex);
+    s.hist.setBreakpoint(0);
+    ex->setMode(ExtrudeMode::NewBody);  // no Apply
+    for (double r : {1.5, 2.0}) {
+        ASSERT_TRUE(dragFrame(s, fillet, r));
+        ASSERT_EQ(s.bodies(), 3u) << "at radius " << r;
+        EXPECT_NEAR(volumeOf(s.doc, ex->createdBodyId()), kTool, 1e-3);
+        EXPECT_GT(volumeOf(s.doc, s.a), kA - 100) << "A keeps the pocket";
+    }
+    EXPECT_EQ(s.hist.getBreakpoint(), 0);
 }
 
 // Four steps; step 2 fails when step 0 is edited, so 2 and 3 wait above the tip.

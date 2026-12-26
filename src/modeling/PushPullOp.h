@@ -228,6 +228,8 @@ private:
         std::unordered_map<int, materializr::topo::FaceIdMap> prevFaceIds;
         std::unordered_map<int, std::vector<int>> mintedIds;
         std::vector<materializr::topo::Ref> targetRefs;
+        std::map<int, std::vector<glm::vec2>> knownPts;
+        std::map<int, std::vector<std::vector<int>>> usedSigs;
         bool valid = false;
     };
     EditSnap m_editSnap;
