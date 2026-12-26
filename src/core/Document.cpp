@@ -1076,3 +1076,9 @@ void Document::clearMateBase(int bodyId) {
         if (it->sketch && it->sketch->getSourceBody() == bodyId)
             m_mateSketchPlanes.erase(it->id);
 }
+
+void Document::moveCascadeSketchOverride(int id, const gp_Trsf& motion) {
+    const auto it = m_cascadeSketchOverrides.find(id);
+    if (it == m_cascadeSketchOverrides.end() || !it->second) return;
+    it->second->setPlane(it->second->getPlane().Transformed(motion));
+}

@@ -8,6 +8,7 @@
 #include "Material.h"
 #include <TopoDS_Shape.hxx>
 #include <gp_Pln.hxx>
+#include <gp_Trsf.hxx>
 #include <gp_Pnt.hxx>
 #include <gp_Dir.hxx>
 #include "SheetSpec.h"
@@ -403,6 +404,8 @@ public:
     void setCascadeSketchOverride(int id, std::shared_ptr<materializr::Sketch> snap) {
         m_cascadeSketchOverrides[id] = std::move(snap);
     }
+    // The replay came to a move of a body that takes the sketch along.
+    void moveCascadeSketchOverride(int id, const gp_Trsf& motion);
     void clearCascadeSketchOverrides() { m_cascadeSketchOverrides.clear(); }
     std::shared_ptr<materializr::Sketch> cascadeSketchOverride(int id) const {
         auto it = m_cascadeSketchOverrides.find(id);

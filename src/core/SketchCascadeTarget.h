@@ -2,6 +2,7 @@
 #include "Operation.h"
 #include "Document.h"
 #include "History.h"
+#include "../modeling/BatchTransformOp.h"
 #include "../modeling/ChamferOp.h"
 #include "../modeling/ExtrudeOp.h"
 #include "../modeling/FilletOp.h"
@@ -13,6 +14,7 @@
 #include "../modeling/SketchEditOp.h"
 #include "../modeling/SweepOp.h"
 #include "../modeling/SketchTransformOp.h"
+#include "../modeling/TransformOp.h"
 #include <gp_Ax1.hxx>
 #include <gp_Trsf.hxx>
 #include <gp_Vec.hxx>
@@ -119,6 +121,66 @@ inline bool syncGhostSketches(const History& history, Document& doc,
 // above the tip is rebuilt anyway when redo re-applies the sketch edit that
 // feeds it, which runs this again.
 inline bool opBuiltFromSketch(const Operation* op, int sketchId);   // below
+inline std::set<int> opSourceSketches(const Operation* op);        // below
+
+// Where a sketch belongs for the steps up to `step`, given where it is now.
+//
+// A body that cannot be built again from its sketch (it has a shell, a draft, a
+// boolean...) is moved as it stands, and that step takes the sketches drawn on the
+// body along. The steps before it ran on the body at its old place, and a replay runs
+// them there again before it comes to the move. So they need the sketch without the
+// moves that come after them: with it, a pocket was cut beside the body.
+inline gp_Pln sketchPlaneForStep(const History& history, const Sketch& sketch,
+                                 int sketchId, int step) {
+    gp_Pln plane = sketch.getPlane();
+    for (int i = std::min(history.currentStep(), history.stepCount() - 1); i > step; --i) {
+        const Operation* op = history.getStep(i);
+        if (!op || !op->isEnabled()) continue;
+        gp_Trsf motion;
+        const auto* one = dynamic_cast<const TransformOp*>(op);
+        const auto* many = dynamic_cast<const BatchTransformOp*>(op);
+        if ((one && one->carriesSketch(sketchId, motion)) ||
+            (many && many->carriesSketch(sketchId, motion)))
+            plane.Transform(motion.Inverted());
+    }
+    return plane;
+}
+
+// Puts the sketches a step is built from where they belong for it, and back.
+class SketchesForStep {
+public:
+    SketchesForStep(const History& history, Document& doc, int step) : m_doc(doc) {
+        for (int id : opSourceSketches(history.getStep(step))) {
+            const auto sketch = doc.getSketch(id);
+            if (!sketch) continue;
+            m_now.push_back({id, sketch->getPlane()});
+            sketch->setPlane(sketchPlaneForStep(history, *sketch, id, step));
+        }
+    }
+    ~SketchesForStep() {
+        for (const auto& [id, plane] : m_now)
+            if (const auto sketch = m_doc.getSketch(id)) sketch->setPlane(plane);
+    }
+    SketchesForStep(const SketchesForStep&) = delete;
+    SketchesForStep& operator=(const SketchesForStep&) = delete;
+private:
+    Document& m_doc;
+    std::vector<std::pair<int, gp_Pln>> m_now;
+};
+
+// Pin the final state of `sketches` for a replay from step `first` (see
+// Document::setCascadeSketchOverride), at the place they have there: the moves that
+// take them along come again and carry the pinned ones too. Before EVERY replay, as
+// one that is rolled back has moved them already.
+inline void pinSketchesForReplay(const History& history, Document& doc,
+                                 const std::vector<int>& sketches, int first) {
+    for (int id : sketches)
+        if (const auto sketch = doc.getSketch(id)) {
+            auto pinned = std::make_shared<Sketch>(*sketch);
+            pinned->setPlane(sketchPlaneForStep(history, *sketch, id, first - 1));
+            doc.setCascadeSketchOverride(id, std::move(pinned));
+        }
+}
 
 inline int rederiveSketchDrivenOps(History& history, Document& doc, int sketchId,
                                    int* matchedOut = nullptr) {
@@ -139,7 +201,8 @@ inline int rederiveSketchDrivenOps(History& history, Document& doc, int sketchId
     }
     for (int i = 0; i <= applied && i < history.stepCount(); ++i) {
         Operation* op = const_cast<Operation*>(history.getStep(i));
-        if (!op || !op->isEnabled()) continue;
+        if (!op || !op->isEnabled() || !opBuiltFromSketch(op, sketchId)) continue;
+        const SketchesForStep placed(history, doc, i);
         if (auto* ext = dynamic_cast<ExtrudeOp*>(op)) {
             if (ext->getSketchId() != sketchId) continue;
             ++matched;
@@ -170,11 +233,9 @@ inline int rederiveSketchDrivenOps(History& history, Document& doc, int sketchId
             ++matched;
             if (gl->rebuildFromSketches(doc) && earliest < 0) earliest = i;
         } else if (auto* pj = dynamic_cast<ProjectSketchOp*>(op)) {
-            // Re-reads the sketch every time it executes, so there is no
-            // profile to rebuild - it only needs the chain replayed from here.
             if (pj->getSketchId() != sketchId) continue;
             ++matched;
-            if (earliest < 0) earliest = i;
+            if (pj->rebuildFromSketch(doc) && earliest < 0) earliest = i;
         }
     }
     if (matchedOut) *matchedOut = matched;
