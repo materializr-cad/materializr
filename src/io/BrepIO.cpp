@@ -275,9 +275,12 @@ ExportResult BrepIO::exportFile(const std::string& filePath, const Document& doc
     ExportResult result;
     try {
         OCC_CATCH_SIGNALS
-        std::vector<int> ids = doc.getAllBodyIds();
+        // Visible bodies only, like every other export.
+        std::vector<int> ids;
+        for (int id : doc.getAllBodyIds())
+            if (doc.isBodyVisible(id)) ids.push_back(id);
         if (ids.empty()) {
-            result.errorMessage = "No bodies to export.";
+            result.errorMessage = "No visible bodies to export.";
             return result;
         }
         // Single body exports bare; several go in one compound (round-trips

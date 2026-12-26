@@ -143,6 +143,23 @@ void FilletOp::computeAnchors(Document& doc) {
     }
 }
 
+bool FilletOp::findCounterparts(Document& doc, const TopoDS_Shape& base, bool strict) {
+    std::vector<TopoDS_Shape> found;
+    if (m_edgesOf.IsNull() || m_edgesOf.IsSame(base) ||
+        !SubShapeIndex::counterparts(m_edgesOf, base, {m_edges.begin(), m_edges.end()},
+                                     TopAbs_EDGE, found))
+        return false;
+    if (strict && m_edgeAnchors.size() == m_edges.size()) {
+        std::vector<std::shared_ptr<materializr::Sketch>> keep;
+        const auto sketches = anchorSketches(doc, keep);
+        for (size_t i = 0; i < found.size(); ++i)
+            if (!EdgeAnchor::matches(m_edgeAnchors[i], sketches, TopoDS::Edge(found[i])))
+                return false;
+    }
+    for (size_t i = 0; i < found.size(); ++i) m_edges[i] = TopoDS::Edge(found[i]);
+    return true;
+}
+
 bool FilletOp::resolveAnchors(Document& doc, const TopoDS_Shape& base) {
     if (m_edgeAnchors.size() != m_edges.size()) return false;
     std::vector<TopoDS_Edge> resolved;
@@ -180,6 +197,7 @@ void FilletOp::snapshotEditState() {
     m_editSnap.pairs = m_edgeFaceIdPairs;
     m_editSnap.prevFaceIds = m_prevFaceIds;
     m_editSnap.previousShape = m_previousShape;
+    m_editSnap.edgesOf = m_edgesOf;
     m_editSnap.resultShape = m_resultShape;
     m_editSnap.generatedFaces = m_generatedFaces;
     m_editSnap.genFaceIds = m_genFaceIds;
@@ -196,6 +214,7 @@ void FilletOp::restoreEditState() {
     m_edgeFaceIdPairs = m_editSnap.pairs;
     m_prevFaceIds = m_editSnap.prevFaceIds;
     m_previousShape = m_editSnap.previousShape;
+    m_edgesOf = m_editSnap.edgesOf;
     m_resultShape = m_editSnap.resultShape;
     m_generatedFaces = m_editSnap.generatedFaces;
     m_genFaceIds = m_editSnap.genFaceIds;
@@ -304,7 +323,9 @@ bool FilletOp::execute(Document& doc) {
         // geometry so editing (say) a neighbouring fillet's radius doesn't
         // kill this op. Fails (loudly, via editStep) only when an edge was
         // genuinely consumed by the upstream change.
-        if (!edgesResolvedByLineage &&
+        // A change of size first of all: which end of an extrude an edge is on, or
+        // where it is on a mirrored copy, neither carrier nor anchor can tell (#293).
+        if (!edgesResolvedByLineage && !findCounterparts(doc, m_previousShape, true) &&
             !SubShapeIndex::rebindEdges(m_previousShape, m_edges)) {
             // Ordinal/carrier matching failed - the edges moved (e.g. a sketch
             // DIMENSION edit relocated a filleted corner). Try re-finding them
@@ -333,6 +354,7 @@ bool FilletOp::execute(Document& doc) {
                                              "topo refs (gen/seam path)\n");
                     }
                 }
+                if (!topoOk) topoOk = findCounterparts(doc, m_previousShape, false);
                 if (!topoOk) {
                     std::fprintf(stderr,
                         "[Fillet] rebindEdges + anchors + topo refs failed "
@@ -641,6 +663,7 @@ bool FilletOp::execute(Document& doc) {
         // Remember this build for the adopt-stored-result path (see above).
         rememberResult(m_previousShape, m_resultShape);
         guard.committed = true;   // success - keep the (re)resolved state
+        m_edgesOf = m_previousShape;
         return true;
     } catch (...) {
         return false;
@@ -817,6 +840,7 @@ bool FilletOp::rehydrateFromReload(const ReloadState& state, Document& doc) {
                                    TopAbs_EDGE, resolved)) {
         return false;
     }
+    m_edgesOf = m_previousShape;
     m_edges.clear();
     for (const auto& s : resolved) m_edges.push_back(TopoDS::Edge(s));
 

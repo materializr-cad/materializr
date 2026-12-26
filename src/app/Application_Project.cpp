@@ -20,6 +20,7 @@
 #include "viewport/Picker.h"
 #include "viewport/MeshWorker.h"
 #include "modeling/SketchRegionWorker.h"
+#include "modeling/SubShapeIndex.h"
 #include "viewport/ParallelMesh.h"
 #include "viewport/Gizmo.h"
 #include "viewport/SelectionHighlight.h"
@@ -125,7 +126,7 @@ void Application::stashActiveSessionState() {
     ProjectSession& out = *m_sessions[m_activeSession];
     out.projectPath = m_currentProjectPath;
     out.projectName = m_currentProjectName;
-    out.savedAtHistoryStep = m_savedAtHistoryStep;
+    out.savedMark = m_savedMark;
     out.unsavedNonHistoryChanges = m_unsavedNonHistoryChanges;
     if (m_viewport) out.camera = m_viewport->getCamera();
 }
@@ -140,7 +141,7 @@ void Application::applySessionState(size_t idx) {
     m_selection = in.selection.get();
     m_currentProjectPath = in.projectPath;
     m_currentProjectName = in.projectName;
-    m_savedAtHistoryStep = in.savedAtHistoryStep;
+    m_savedMark = in.savedMark;
     m_unsavedNonHistoryChanges = in.unsavedNonHistoryChanges;
     if (m_viewport) {
         m_viewport->getCamera() = in.camera;
@@ -846,12 +847,20 @@ ProjectHistory Application::captureProjectHistory(bool cancelPreviews) {
         if (auto* sk = dynamic_cast<const materializr::SketchEditOp*>(op)) {
             steps[i].params = sk->serializeWithDocument(*m_document);
         } else {
-            steps[i].params = op->serializeForSave();
+            steps[i].params = op->settingsForFile();
         }
         steps[i].timestampUnix = static_cast<long long>(
             std::chrono::duration_cast<std::chrono::seconds>(
                 op->timestamp().time_since_epoch()).count());
-        if (!op->isEnabled()) continue; // a disabled step changed nothing
+        if (!op->isEnabled()) {   // a disabled step changed nothing
+            steps[i].offOutdated = op->isReloaded();   // baked, so it stays baked
+            for (const auto& [id, before] : op->pickedOn()) {
+                const auto it = cur.find(id);
+                if (it == cur.end() || !SubShapeIndex::sameStructure(before, it->second))
+                    steps[i].offOutdated = true;
+            }
+            continue;
+        }
 
         OperationDiff d = op->captureDiff();
         for (const auto& [id, before] : d.modifiedBefore) {
@@ -928,20 +937,7 @@ void Application::rebuildHistoryFromProject(const ProjectHistory& hist,
         // While `running` still holds the pre-step state, derive what this
         // step did to the body set so a rehydrated real op can restore its
         // post-execution bookkeeping (Operation::rehydrateFromReload).
-        Operation::ReloadState reload;
-        for (const auto& [id, shape] : st.changed) {
-            if (running.find(id) == running.end()) {
-                reload.created.push_back(id);
-                reload.createdAfter.push_back({id, shape});
-            } else {
-                reload.modifiedBefore.push_back({id, running[id]});
-                reload.modifiedAfter.push_back({id, shape});
-            }
-        }
-        for (int id : st.deleted) {
-            auto it = running.find(id);
-            if (it != running.end()) reload.deletedBefore.push_back({id, it->second});
-        }
+        const Operation::ReloadState reload = reloadStateOf(st, running);
 
         for (const auto& [id, shape] : st.changed) running[id] = shape;
         for (int id : st.deleted) running.erase(id);
@@ -1003,7 +999,7 @@ void Application::rebuildHistoryFromProject(const ProjectHistory& hist,
         // parameters, then its post-execution state. Only ops that opt into
         // rehydrateFromReload() (returning true) come back editable; everyone
         // else falls through to the baked ReplayOp below, unchanged.
-        if (!op && !params.empty()) {
+        if (!op && !params.empty() && !st.offOutdated) {
             auto candidate = OperationFactory::create(st.typeId);
             if (candidate && candidate->deserializeParams(params) &&
                 candidate->rehydrateFromReload(reload, *m_document)) {
@@ -1481,7 +1477,7 @@ void Application::doCloseProject() {
     m_selection->clear();
     m_currentProjectPath.clear();
     m_currentProjectName.clear();
-    m_savedAtHistoryStep = -1;
+    m_savedMark = m_history->contentMark();
     m_unsavedNonHistoryChanges = false;
     m_meshesDirty = true;
     // Home view (empty scene → sensible default at origin), same as ViewCube Home.
@@ -1491,7 +1487,7 @@ void Application::doCloseProject() {
 }
 
 bool Application::isDirty() const {
-    return (m_history && m_history->currentStep() != m_savedAtHistoryStep)
+    return (m_history && m_history->contentMark() != m_savedMark)
         || m_unsavedNonHistoryChanges;
 }
 
@@ -1504,7 +1500,7 @@ void Application::markDirty() {
 }
 
 void Application::markSaved() {
-    m_savedAtHistoryStep = m_history ? m_history->currentStep() : -1;
+    m_savedMark = m_history ? m_history->contentMark() : History::ContentMark{};
     m_unsavedNonHistoryChanges = false;
 }
 
@@ -2052,8 +2048,9 @@ void Application::writeProjectRecoveryIfDue() {
     // changes again. The old scheme re-serialized + re-gzipped the whole
     // project every 5 s for as long as it sat dirty (a periodic multi-MB
     // CPU/disk hit forever, even backgrounded).
-    if (curStep != m_lastSeenStepForRecovery) {
-        m_lastSeenStepForRecovery = curStep;   // history moved = a change
+    const History::ContentMark mark = m_history ? m_history->contentMark() : History::ContentMark{};
+    if (mark != m_lastSeenMarkForRecovery) {
+        m_lastSeenMarkForRecovery = mark;      // a step came, went or was edited
         m_lastChangeSeenAt = now;              // (markDirty stamps the rest)
     }
     // Nothing new since the last snapshot → nothing to protect; stay quiet.

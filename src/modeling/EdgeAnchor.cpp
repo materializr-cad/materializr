@@ -258,6 +258,20 @@ bool resolve(const std::vector<Anchor>& anchors,
     return true;
 }
 
+bool matches(const Anchor& anchor, const std::vector<SketchRef>& sketches,
+             const TopoDS_Edge& edge) {
+    if (anchor.kind == Anchor::None) return true;
+    for (const auto& [sid, sk] : sketches) {
+        if (sid != anchor.sketchId) continue;
+        const Frame f = frameOf(*sk);
+        for (double tol : { kUVTol, kDriftTol }) {
+            const Anchor c = classify(edge, sid, *sk, f, tol);
+            if (c.kind == anchor.kind && c.elemId == anchor.elemId) return true;
+        }
+    }
+    return false;
+}
+
 std::string serialize(const std::vector<Anchor>& anchors) {
     bool any = false;
     for (const auto& a : anchors) if (a.kind != Anchor::None) { any = true; break; }

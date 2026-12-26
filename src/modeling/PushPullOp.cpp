@@ -309,6 +309,7 @@ bool PushPullOp::rebuildProfileFromSketch(Document& doc, int sketchId, bool adop
 void PushPullOp::refreshFaceTargets(Document& doc) {
     if (m_targetRefs.size() != m_targets.size())
         m_targetRefs.resize(m_targets.size());
+    m_profileOf.resize(m_targets.size());
     for (size_t i = 0; i < m_targets.size(); ++i) {
         Target& t = m_targets[i];
         if (t.sourceBodyId < 0) continue;            // free-floating
@@ -340,11 +341,16 @@ void PushPullOp::refreshFaceTargets(Document& doc) {
             materializr::topo::Context rc;
             rc.doc = &doc; rc.shape = src; rc.type = TopAbs_FACE;
             rc.crossRebuild = true;   // source body was rebuilt upstream
+            rc.was = m_profileOf[i];
+            rc.picks = {t.profile};
             TopoDS_Shape f;
             if (materializr::topo::resolve(m_targetRefs[i], rc, f) &&
-                !f.IsNull() && f.ShapeType() == TopAbs_FACE)
+                !f.IsNull() && f.ShapeType() == TopAbs_FACE) {
                 t.profile = TopoDS::Face(f);
+                live = true;
+            }
         }
+        if (live) m_profileOf[i] = src;
     }
 }
 
@@ -1134,15 +1140,18 @@ std::string PushPullOp::serializeParams() const {
         // picked off the body before this op mutated it).
         if (sk < 0 && m_targets[i].sourceBodyId >= 0 &&
             !m_targets[i].profile.IsNull()) {
+            int fIdx = 0;
             for (const auto& [id, shape] : m_previousBodies) {
                 if (id != m_targets[i].sourceBodyId) continue;
-                int fIdx = SubShapeIndex::indexOf(shape, m_targets[i].profile,
-                                                  TopAbs_FACE);
-                if (fIdx > 0) {
-                    std::snprintf(buf, sizeof(buf), ";f%zu=%d", i, fIdx);
-                    blob += buf;
-                }
+                fIdx = SubShapeIndex::indexOf(shape, m_targets[i].profile, TopAbs_FACE);
                 break;
+            }
+            // A step that is off has given its bodies back.
+            if (fIdx <= 0 && i < m_profileOf.size())
+                fIdx = SubShapeIndex::indexOf(m_profileOf[i], m_targets[i].profile, TopAbs_FACE);
+            if (fIdx > 0) {
+                std::snprintf(buf, sizeof(buf), ";f%zu=%d", i, fIdx);
+                blob += buf;
             }
         }
         // Topological name of the profile face (additive, robust to a moving
@@ -1278,6 +1287,15 @@ bool PushPullOp::deserializeParams(const std::string& blob) {
     return any;
 }
 
+std::vector<std::pair<int, TopoDS_Shape>> PushPullOp::pickedOn() const {
+    std::vector<std::pair<int, TopoDS_Shape>> out;
+    for (size_t i = 0; i < m_targets.size() && i < m_profileOf.size(); ++i)
+        if (m_targets[i].sourceBodyId >= 0 && !m_profileOf[i].IsNull() &&
+            (i >= m_sketchSourceIds.size() || m_sketchSourceIds[i] < 0))
+            out.push_back({m_targets[i].sourceBodyId, m_profileOf[i]});
+    return out;
+}
+
 bool PushPullOp::rehydrateFromReload(const ReloadState& state, Document& doc) {
     if (m_targets.empty()) return false;
     // Each target re-derives its profile one of two ways:
@@ -1310,6 +1328,8 @@ bool PushPullOp::rehydrateFromReload(const ReloadState& state, Document& doc) {
         TopoDS_Shape f = SubShapeIndex::at(*before, m_faceIndices[i], TopAbs_FACE);
         if (f.IsNull() || f.ShapeType() != TopAbs_FACE) return false;
         m_targets[i].profile = TopoDS::Face(f);
+        m_profileOf.resize(m_targets.size());
+        m_profileOf[i] = *before;
     }
     // A sketch target may legitimately come back empty (its region is gone, or
     // it duplicated another target's region - see rebuildProfileFromSketch);
@@ -1319,6 +1339,7 @@ bool PushPullOp::rehydrateFromReload(const ReloadState& state, Document& doc) {
         if (!t.profile.IsNull()) anyProfile = true;
     }
     if (!anyProfile) return false;
+    if (state.stepIsOff) return true;
     // A push/pull must have created or mutated SOMETHING; both sets empty
     // means the step's diff is missing from the file - decline so undo
     // doesn't silently no-op.

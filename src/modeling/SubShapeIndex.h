@@ -66,4 +66,22 @@ bool resolveAll(const TopoDS_Shape& shape, const std::vector<int>& indices,
 // edge can't be re-bound - e.g. the edge was genuinely consumed.
 bool rebindEdges(const TopoDS_Shape& shape, std::vector<TopoDS_Edge>& edges);
 
+// `now` is `was` built again after an earlier step changed. When the change was
+// one of SIZE, both have the same faces, edges and vertices, joined the same way
+// and facing the same way, and sub-shape 5 of one is sub-shape 5 of the other.
+// Finds the counterparts of `subs` (sub-shapes of `was`) that way. Returns false
+// (clearing `out`) if the structure is not the same, so never a guess: a new
+// hole, a side that disappeared or a body turned by more than some 18 degrees
+// is left to the names and the geometry.
+bool sameStructure(const TopoDS_Shape& was, const TopoDS_Shape& now);
+bool counterparts(const TopoDS_Shape& was, const TopoDS_Shape& now,
+                  const std::vector<TopoDS_Shape>& subs, TopAbs_ShapeEnum type,
+                  std::vector<TopoDS_Shape>& out);
+
+// For a step that keeps faces without names: bring `faces` (faces of `was`) to
+// `now`. A face still in `now` stays; else its counterpart; else the nearest face
+// in the same plane. Returns false (leaving `faces` untouched) if one is gone.
+bool rebindFaces(const TopoDS_Shape& was, const TopoDS_Shape& now,
+                 std::vector<TopoDS_Shape>& faces);
+
 } // namespace SubShapeIndex

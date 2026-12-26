@@ -1296,8 +1296,8 @@ bool ExtrudeOp::rehydrateFromReload(const ReloadState& state, Document& doc) {
         // The body this step created is the extruded solid; adopt its id so
         // undo()/redo() and a distance edit recreate it under the same id
         // (addOrPutBody reuses it, restoring tombstoned folder/colour/name).
-        if (state.created.empty()) return false;
-        m_createdBodyId = state.created.front();
+        if (state.created.empty() && !state.stepIsOff) return false;
+        if (!state.created.empty()) m_createdBodyId = state.created.front();
 
         // Footprint recovery from the SAVED result body - its planar faces
         // lying ON the sketch plane are exactly the regions this extrude
@@ -1361,7 +1361,7 @@ bool ExtrudeOp::rehydrateFromReload(const ReloadState& state, Document& doc) {
         // when stored seeds fail to re-match - see the NewBody note above);
         // derive seeds only for old files that lack them. Skipped when a save
         // already recorded how this went (see serializeParams).
-        if (m_sketchId >= 0 && !m_recoveryTried) {
+        if (m_sketchId >= 0 && !m_recoveryTried && !state.stepIsOff) {
             m_recoveryTried = true;
             TopoDS_Shape after;
             for (const auto& [id, shp] : state.modifiedAfter)
@@ -1424,7 +1424,8 @@ bool ExtrudeOp::rehydrateFromReload(const ReloadState& state, Document& doc) {
     // the bodies ReloadState carried, so undo()/captureDiff() answer for IT
     // whatever the panel does to the settings afterwards. Every refusal
     // above returned early and left the record as it was.
-    if (m_mode == ExtrudeMode::NewBody) m_record.madeBody(m_createdBodyId);
+    if (state.stepIsOff) m_record.clear();
+    else if (m_mode == ExtrudeMode::NewBody) m_record.madeBody(m_createdBodyId);
     else m_record.reloadedChange(m_targetBodyId, reloadBefore);
     return true;
 }

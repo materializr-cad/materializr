@@ -1,4 +1,5 @@
 #include "TopoName.h"
+#include "SubShapeIndex.h"
 #include "EdgeAnchor.h"
 #include "FaceAnchor.h"
 #include "GenerationLedger.h"
@@ -147,6 +148,11 @@ Strategy sketchFaceStrategy() {
         out.assign(faces.begin(), faces.end());
         return out.size() == payloads.size();
     };
+    s.fits = [](const std::string& payload, const TopoDS_Shape& sub, const Context& ctx) {
+        std::vector<FaceAnchor::Anchor> anchors;
+        if (!FaceAnchor::parse(payload, anchors) || sub.ShapeType() != TopAbs_FACE) return false;
+        return FaceAnchor::matches(anchors[0], sketchRefs(ctx.doc), TopoDS::Face(sub));
+    };
     return s;
 }
 
@@ -189,6 +195,11 @@ Strategy sketchEdgeStrategy() {
             return false;
         out.assign(edges.begin(), edges.end());
         return out.size() == payloads.size();
+    };
+    s.fits = [](const std::string& payload, const TopoDS_Shape& sub, const Context& ctx) {
+        std::vector<EdgeAnchor::Anchor> anchors;
+        if (!EdgeAnchor::parse(payload, anchors) || sub.ShapeType() != TopAbs_EDGE) return false;
+        return EdgeAnchor::matches(anchors[0], sketchRefs(ctx.doc), TopoDS::Edge(sub));
     };
     return s;
 }
@@ -319,7 +330,29 @@ Ref mint(const TopoDS_Shape& sub, const Context& ctx) {
     return r;
 }
 
+namespace {
+// The counterparts of the picks in a body of the same structure. `strict` lets a
+// name object: a sketch edit can keep the structure and still swap two sides.
+bool byStructure(const std::vector<Ref>& refs, const Context& ctx, bool strict,
+                 std::vector<TopoDS_Shape>& out) {
+    if (!ctx.crossRebuild || ctx.was.IsNull() || ctx.picks.size() != refs.size())
+        return false;
+    std::vector<TopoDS_Shape> found;
+    if (!SubShapeIndex::counterparts(ctx.was, ctx.shape, ctx.picks, ctx.type, found))
+        return false;
+    for (size_t i = 0; strict && i < refs.size(); ++i)
+        for (const auto& nm : refs[i].names) {
+            const Strategy* s = Registry::instance().forScheme(nm.scheme);
+            if (s && s->fits && !s->fits(nm.payload, found[i], ctx)) return false;
+        }
+    out = std::move(found);
+    return true;
+}
+} // namespace
+
 bool resolve(const Ref& ref, const Context& ctx, TopoDS_Shape& out) {
+    std::vector<TopoDS_Shape> twin;
+    if (byStructure({ref}, ctx, true, twin)) { out = twin[0]; return true; }
     for (const auto& nm : ref.names) {
         const Strategy* s = Registry::instance().forScheme(nm.scheme);
         if (!s || !s->resolve) continue;   // unknown scheme (newer file) - skip
@@ -327,6 +360,7 @@ bool resolve(const Ref& ref, const Context& ctx, TopoDS_Shape& out) {
         TopoDS_Shape found = s->resolve(nm.payload, ctx);
         if (!found.IsNull()) { out = found; return true; }
     }
+    if (byStructure({ref}, ctx, false, twin)) { out = twin[0]; return true; }
     return false;
 }
 
@@ -345,6 +379,7 @@ bool resolveSet(const std::vector<Ref>& refs, const Context& ctx,
                 std::vector<TopoDS_Shape>& out) {
     out.clear();
     if (refs.empty()) return false;
+    if (byStructure(refs, ctx, true, out)) return true;
 
     // Best-first: the highest-priority scheme that EVERY ref carries and whose
     // batch resolver claims distinct sub-shapes for all of them.
@@ -373,14 +408,16 @@ bool resolveSet(const std::vector<Ref>& refs, const Context& ctx,
     // Fallback: per-ref best-first resolve, then require distinctness. Sketch
     // single-resolve lacks cross-ref claiming, so the distinctness check is
     // what keeps a colliding fallback all-or-nothing (never silently wrong).
+    Context each = ctx;   // the picks belong to the set, not to one ref
+    each.picks.clear();
     std::vector<TopoDS_Shape> got;
     got.reserve(refs.size());
     for (const auto& r : refs) {
         TopoDS_Shape one;
-        if (!resolve(r, ctx, one)) return false;
+        if (!resolve(r, each, one)) return byStructure(refs, ctx, false, out);
         got.push_back(one);
     }
-    if (!allDistinct(got)) return false;
+    if (!allDistinct(got)) return byStructure(refs, ctx, false, out);
     out = std::move(got);
     return true;
 }

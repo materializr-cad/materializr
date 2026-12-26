@@ -70,10 +70,22 @@ bool ScaleFaceOp::execute(Document& doc) {
     try {
         m_previousShape = doc.getBody(m_bodyId);
 
+        // An earlier step can have rebuilt the body. The old face still has its
+        // geometry, so without this the step built the OLD body again (#293).
+        if (!m_faceOf.IsNull()) {
+            std::vector<TopoDS_Shape> face{m_face};
+            if (!SubShapeIndex::rebindFaces(m_faceOf, m_previousShape, face)) {
+                std::fprintf(stderr, "[ScaleFace] could not re-find the face on the "
+                                     "rebuilt body\n");
+                return false;
+            }
+            m_face = TopoDS::Face(face.front());
+        }
+        m_faceOf = m_previousShape;
+
         // The worker already reshaped this exact body from this exact face.
-        // ScaleFace keeps its face handle as stored rather than re-binding, so
-        // there is no re-bind to sequence after; the key check below still
-        // proves the selection is the one the worker used.
+        // Checked after the re-bind above; the key check below still proves the
+        // selection is the one the worker used.
         if (adopted && canAdopt(*adopted, m_previousShape,
                                 previewKey(m_previousShape))) {
             doc.updateBody(m_bodyId, adopted->result);
@@ -444,6 +456,7 @@ bool ScaleFaceOp::rehydrateFromReload(const ReloadState& state,
         return false;
     }
     m_face = TopoDS::Face(resolved.front());
+    m_faceOf = m_previousShape;
     return true;
 }
 

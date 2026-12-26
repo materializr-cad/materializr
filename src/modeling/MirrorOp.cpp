@@ -257,6 +257,7 @@ bool MirrorOp::rehydrateFromReload(const ReloadState& state, Document& doc) {
     if (m_bodyId < 0) return false;
     findPlaneOfOldFile(state, doc);
     m_record.clear();
+    if (state.stepIsOff) return true;
     // What the saved step DID decides the record, not Keep Original: that flag
     // can have been changed in the panel without Apply before the save.
     for (const auto& [id, shp] : state.modifiedBefore)

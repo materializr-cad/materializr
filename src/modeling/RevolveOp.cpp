@@ -376,8 +376,8 @@ bool RevolveOp::rehydrateFromReload(const ReloadState& state, Document& doc) {
     TopoDS_Shape reloadBefore;
 
     if (m_mode == RevolveMode::NewBody) {
-        if (state.created.empty()) return false;
-        m_createdBodyId = state.created.front();
+        if (state.created.empty() && !state.stepIsOff) return false;
+        if (!state.created.empty()) m_createdBodyId = state.created.front();
     } else {
         for (const auto& [id, shp] : state.modifiedBefore) {
             if (id == m_targetBodyId) { reloadBefore = shp; break; }
@@ -389,7 +389,8 @@ bool RevolveOp::rehydrateFromReload(const ReloadState& state, Document& doc) {
     // the bodies ReloadState carried, so undo()/captureDiff() answer for IT
     // whatever the panel does to the settings afterwards. Every refusal
     // above returned early and left the record as it was.
-    if (m_mode == RevolveMode::NewBody) m_record.madeBody(m_createdBodyId);
+    if (state.stepIsOff) m_record.clear();
+    else if (m_mode == RevolveMode::NewBody) m_record.madeBody(m_createdBodyId);
     else m_record.reloadedChange(m_targetBodyId, reloadBefore);
     return true;
 }

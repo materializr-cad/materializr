@@ -252,6 +252,13 @@ Application::Application(bool safeMode, float uiScaleOverride)
             requestSketchCascade(e.sketchId);
         });
 
+    // A refused edit put the model back, threads included. The re-cuts it started
+    // would now cut a body that already has its thread, or switch the step off.
+    m_eventBus->subscribe<materializr::EditRolledBackEvent>(
+        [this](const materializr::EditRolledBackEvent& e) {
+            dropThreadRecuts(e.revision);
+        });
+
     // Transient status/error messages from non-UI code (plugins, ops).
     m_eventBus->subscribe<materializr::ToastEvent>(
         [this](const materializr::ToastEvent& e) { showToast(e.text, e.seconds); });
@@ -4324,9 +4331,7 @@ void Application::run() {
         for (size_t i = 0; i < m_sessions.size(); ++i) {
             if (i == m_activeSession) continue;
             const auto& s = m_sessions[i];
-            const bool dirty =
-                (s->history && s->history->currentStep() != s->savedAtHistoryStep) ||
-                s->unsavedNonHistoryChanges;
+            const bool dirty = s->dirty();
             if (!dirty || s->projectPath.empty()) continue;
             if (s->history && s->history->canRedo()) continue;
             stashActiveSessionState();
@@ -4364,9 +4369,7 @@ void Application::run() {
     for (size_t i = 0; i < m_sessions.size(); ++i) {
         const auto& s = m_sessions[i];
         if (i != m_activeSession) {
-            const bool dirty =
-                (s->history && s->history->currentStep() != s->savedAtHistoryStep) ||
-                s->unsavedNonHistoryChanges;
+            const bool dirty = s->dirty();
             if (dirty) continue;
         }
         materializr::clearProjectRecovery(s->recoveryIndex);

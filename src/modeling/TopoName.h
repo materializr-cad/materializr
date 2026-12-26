@@ -98,6 +98,13 @@ struct Context {
     // confident wrong answer preempting it. Leave false for save/load, where
     // the shape is bit-identical and ordinal is exact.
     bool crossRebuild = false;
+    // With crossRebuild: the shape the picked faces or edges were part of before
+    // the body was rebuilt, and those picks, one per ref. A name often fits more
+    // than one sub-shape (both ends of an extrude) and none at all on a mirrored
+    // or patterned body. The counterpart in a body of the same structure tells
+    // which (SubShapeIndex::counterparts). Leave empty when not known.
+    TopoDS_Shape was;
+    std::vector<TopoDS_Shape> picks;
 };
 
 // A naming scheme. `mint` returns an empty string when it cannot name `sub`;
@@ -118,6 +125,9 @@ struct Strategy {
     std::function<TopoDS_Shape(const std::string& payload, const Context&)> resolve;
     std::function<bool(const std::vector<std::string>& payloads, const Context&,
                        std::vector<TopoDS_Shape>& out)> resolveBatch;
+    // Optional: whether `sub` can be the one the payload names.
+    std::function<bool(const std::string& payload, const TopoDS_Shape& sub,
+                       const Context&)> fits;
 };
 
 // The registry. Built-in strategies (ordinal, sketchface) self-register on
