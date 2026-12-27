@@ -58,7 +58,7 @@ All notable changes to Materializr are documented here. Format loosely follows
 - **Draft** finds its face again on a loft or another body without named faces. Undo and Redo past it, and changes of earlier steps, were refused.
 - **A moved body after reopening a project:** moving a body takes the sketches drawn on it along. After the project was opened again, the steps built from such a sketch looked for it at the new place. A change of any earlier value then lost the pocket, or put it somewhere else, without a message, and Undo left the sketch behind. The same went for a body whose sketch had been moved without it: the body jumped to the sketch. Both now stay where they were.
 - **Changing the sketch of a pocket after its body was moved:** the pocket was looked for at the new place of the body and was gone, or the change was refused. It now follows.
-- **Projection:** changing the engraved sketch and then any earlier value brought the old outline back.
+- **Projection:** changing the engraved sketch and then any earlier value brought the old outline back. An engraving also keeps the drawing it was made from when its sketch is cleared and used for something else.
 - **Tweak Face:** the other pieces of a body that is several separate pieces stay, and so does a closed cavity. Before, only one piece was left.
 - **Move Face:** when an earlier step gives the body other sides (a lathe turned less far, say), the step looks for its face in the same plane. It used to go on with the face of the old body, which gave a mix of both. Without such a face the change is refused.
 
