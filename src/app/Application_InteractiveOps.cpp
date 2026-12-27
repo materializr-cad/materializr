@@ -1505,10 +1505,11 @@ bool Application::cascadeFromSketchEditImpl(int sketchId, double budgetMs, bool 
     // from the final one. A fillet/chamfer re-finding its edges from "the
     // sketch the user just edited" (generative anchors) must read the final
     // state or it looks for the old geometry and fails every time.
-    for (int sid : group)
-        if (auto sk = m_document->getSketch(sid))
-            m_document->setCascadeSketchOverride(
-                sid, std::make_shared<materializr::Sketch>(*sk));
+    // (Pinned again before each try below: a move of the body carries them along.)
+    const auto replay = [&](const std::set<int>* skip) {
+        materializr::pinSketchesForReplay(*m_history, *m_document, group, earliest);
+        return m_history->editStep(earliest, *m_document, /*transactional=*/true, skip);
+    };
 
     // In-sketch budget: History checks it between replayed steps, and the ops
     // that run long booleans (push/pull, lathe) poll it from inside the kernel
@@ -1534,7 +1535,7 @@ bool Application::cascadeFromSketchEditImpl(int sketchId, double budgetMs, bool 
         for (auto& [op, prev] : budgeted) op->setProgressReporter(std::move(prev));
     };
 
-    bool ok = m_history->editStep(earliest, *m_document, /*transactional=*/true);
+    bool ok = replay(nullptr);
     if (!ok && m_history->lastEditAborted()) {
         endBudget();
         m_document->clearCascadeSketchOverrides();
@@ -1572,7 +1573,7 @@ bool Application::cascadeFromSketchEditImpl(int sketchId, double budgetMs, bool 
                          bad, op->name().c_str());
             disabledSteps.push_back(bad);
         }
-        ok = m_history->editStep(earliest, *m_document, /*transactional=*/true, &skipSteps);
+        ok = replay(&skipSteps);
     }
     endBudget();
     if (!ok && m_history->lastEditAborted()) {

@@ -102,6 +102,7 @@ add_library(materializr_core STATIC
     ${CMAKE_SOURCE_DIR}/src/modeling/TopoName.cpp
     ${CMAKE_SOURCE_DIR}/src/modeling/GenerationLedger.cpp
     ${CMAKE_SOURCE_DIR}/src/io/ProjectIO.cpp
+    ${CMAKE_SOURCE_DIR}/src/io/SketchesAtStep.cpp
     ${CMAKE_SOURCE_DIR}/src/io/ImageDecode.cpp
     ${CMAKE_SOURCE_DIR}/src/io/MeshDiskCache.cpp
     ${CMAKE_SOURCE_DIR}/src/io/ImageEncode.cpp
@@ -1046,6 +1047,12 @@ add_test(NAME test_moveface_hollow COMMAND test_moveface_hollow)
 add_executable(test_reopened_step_settings test_reopened_step_settings.cpp)
 target_link_libraries(test_reopened_step_settings PRIVATE materializr_core gtest gtest_main)
 add_test(NAME test_reopened_step_settings COMMAND test_reopened_step_settings)
+
+# test_moved_sketch_reopen - a body that was moved with the sketch of its pocket, or a
+# sketch moved without its body: after a reopen the steps still know where it was
+add_executable(test_moved_sketch_reopen test_moved_sketch_reopen.cpp)
+target_link_libraries(test_moved_sketch_reopen PRIVATE materializr_core gtest gtest_main)
+add_test(NAME test_moved_sketch_reopen COMMAND test_moved_sketch_reopen)
 
 # probe_thread_loft - diagnostic: native twist-loft thread build timing/quality
 add_executable(probe_thread_loft probe_thread_loft.cpp)

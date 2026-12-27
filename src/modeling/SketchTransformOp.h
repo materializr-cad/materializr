@@ -19,6 +19,11 @@ public:
 
     void setSketch(int id) { m_sketchId = id; }
     int getSketchId() const { return m_sketchId; }
+    // The plane before this step, once it ran (or as the file has it).
+    const gp_Pln* planeBefore() const { return m_haveBefore ? &m_planeBefore : nullptr; }
+    void setPlaneBefore(const gp_Pln& plane) { m_planeBefore = plane; m_haveBefore = true; }
+    const gp_Trsf& transform() const { return m_transform; }
+    int detachTarget() const { return m_detachMode; }
     void setTransform(const gp_Trsf& t) { m_transform = t; }
 
     // Link-state change to apply alongside the move so one undo reverts both:

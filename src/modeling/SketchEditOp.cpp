@@ -30,7 +30,7 @@ SketchEditOp::SketchEditOp(std::shared_ptr<Sketch> liveSketch,
 // so copying the whole sketch wrote "no host" over a sketch drawn on a body every time a replay
 // walked through its edits. The next move of the sketch under it then left that sketch behind,
 // and the features built from it could no longer follow (#185).
-static void assignKeepingHost(Sketch& target, const Sketch& snapshot) {
+void SketchEditOp::assignKeepingHost(Sketch& target, const Sketch& snapshot) {
     const int host = target.getSourceBody();
     const bool detached = target.isDetachedFromBody();
     target = snapshot;

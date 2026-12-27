@@ -336,6 +336,13 @@ void ProjectSketchOp::setRegionFilter(std::vector<int> indices,
 void ProjectSketchOp::setDepth(double d) { m_depth = d; }
 void ProjectSketchOp::setMode(Mode m) { m_mode = m; }
 
+bool ProjectSketchOp::rebuildFromSketch(Document& doc) {
+    const auto sketch = doc.getSketch(m_sketchId);
+    if (!sketch) return false;
+    m_builtFrom = std::make_shared<materializr::Sketch>(*sketch);
+    return true;
+}
+
 bool ProjectSketchOp::execute(Document& doc) {
     if (m_bodyId < 0 || m_sketchId < 0 || m_targetFace.IsNull() ||
         m_depth < static_cast<double>(kMinProjectDepthMm)) {
@@ -346,6 +353,12 @@ bool ProjectSketchOp::execute(Document& doc) {
     // stamped the projection from before the sketch's later edits and moves.
     auto sketch = doc.cascadeSketchOverride(m_sketchId);
     if (!sketch) sketch = doc.getSketch(m_sketchId);
+    // A replay without a pinned sketch is about something else (the height of the body, a
+    // step switched off). The live sketch is rolled back in it just the same, so the stamp
+    // fell back to the outline from before the sketch's later edits: use the one of the
+    // last run, as the steps that keep their outline do.
+    if (sketch && m_builtFrom && doc.isReplaying() && !doc.cascadeSketchOverride(m_sketchId))
+        sketch = m_builtFrom;
     if (!sketch) {
         std::fprintf(stderr, "[ProjectSketch] sketch %d not found\n",
                      m_sketchId);
@@ -784,6 +797,7 @@ bool ProjectSketchOp::execute(Document& doc) {
         }
 
         doc.updateBody(m_bodyId, result);
+        if (sketch != m_builtFrom) m_builtFrom = std::make_shared<materializr::Sketch>(*sketch);
         return true;
     } catch (...) {
         std::fprintf(stderr, "[ProjectSketch] execute threw\n");
@@ -924,7 +938,7 @@ bool ProjectSketchOp::deserializeParams(const std::string& blob) {
 }
 
 bool ProjectSketchOp::rehydrateFromReload(const ReloadState& state,
-                                          Document& /*doc*/) {
+                                          Document& doc) {
     if (m_bodyId < 0 || m_faceIndices.empty()) return false;
 
     m_previousShape.Nullify();
@@ -940,6 +954,7 @@ bool ProjectSketchOp::rehydrateFromReload(const ReloadState& state,
     }
     m_targetFace = TopoDS::Face(resolved.front());
     m_targetOf = m_previousShape;
+    rebuildFromSketch(doc);
     return true;
 }
 

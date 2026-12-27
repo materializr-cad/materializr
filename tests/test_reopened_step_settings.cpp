@@ -11,6 +11,7 @@
 #include "modeling/MoveHoleOp.h"
 #include "modeling/OperationFactory.h"
 #include "modeling/ReplayOp.h"
+#include "modeling/RevolveOp.h"
 #include "modeling/Sketch.h"
 #include "test_tmp_path.h"
 
@@ -24,7 +25,9 @@
 #include <GProp_GProps.hxx>
 #include <TopExp_Explorer.hxx>
 #include <TopoDS.hxx>
+#include <gp_Ax1.hxx>
 #include <gp_Ax2.hxx>
+#include <gp_Ax3.hxx>
 #include <gp_Pln.hxx>
 
 #include <gtest/gtest.h>
@@ -300,6 +303,49 @@ TopoDS_Face holeWall(const TopoDS_Shape& s) {
     return {};
 }
 } // namespace
+
+// A lathe turned from a full circle to a part of one has other faces. The face that was
+// scaled is the one in the same plane, not the disc of before.
+TEST(PickedFace, MoveFaceFindsItsFaceWhenTheBodyHasOtherSides) {
+    const auto build = [](Part& p, double angle) {
+        auto sk = std::make_shared<Sketch>();
+        sk->setPlane(gp_Pln(gp_Ax3(gp_Pnt(0, 0, 0), gp_Dir(0, -1, 0), gp_Dir(1, 0, 0))));
+        sk->addRectangle({0, 0}, {10, 20});
+        auto lathe = std::make_unique<RevolveOp>();
+        lathe->setProfile(RevolveOp::profileFromSketch(*sk));
+        lathe->setSketchSource(p.doc->addSketch(sk));
+        lathe->setAxis(gp_Ax1(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1)));
+        lathe->setAngle(angle);
+        ASSERT_TRUE(p.hist->pushOperation(std::move(lathe), *p.doc));
+        p.body = p.doc->getAllBodyIds().front();
+        TopoDS_Face top;
+        for (TopExp_Explorer e(p.doc->getBody(p.body), TopAbs_FACE); e.More(); e.Next()) {
+            GProp_GProps g;
+            BRepGProp::SurfaceProperties(e.Current(), g);
+            if (g.CentreOfMass().Z() > 19.9) top = TopoDS::Face(e.Current());
+        }
+        ASSERT_FALSE(top.IsNull());
+        auto move = std::make_unique<MoveFaceOp>();
+        move->setBody(p.body);
+        move->setFace(top);
+        move->setKind(MoveFaceOp::Kind::Scale);
+        move->setScaleFactor(0.8);
+        ASSERT_TRUE(p.hist->pushOperation(std::move(move), *p.doc));
+    };
+    Part full, part;
+    build(full, 360);
+    build(part, 60);
+    ASSERT_FALSE(HasFatalFailure());
+    auto* lathe = dynamic_cast<RevolveOp*>(const_cast<Operation*>(full.hist->getStep(0)));
+    lathe->setAngle(60);
+    ASSERT_TRUE(full.hist->editStep(0, *full.doc, true));
+    expectSame(shapeOf(full), shapeOf(part), "turned from 360 to 60 degrees");
+    lathe->setAngle(360);
+    ASSERT_TRUE(full.hist->editStep(0, *full.doc, true));
+    Part again;
+    build(again, 360);
+    expectSame(shapeOf(full), shapeOf(again), "and back");
+}
 
 // The side of a block cannot be closed over. The kernel gives the body back unchanged
 // and a warning, and the app recorded a step that did nothing.
