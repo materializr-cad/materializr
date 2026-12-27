@@ -286,7 +286,7 @@ classifier is heuristic; rows it cannot decide are pinned in the script's OVERRI
 
 - CONVERTED: 1
 - allowed-by-hand: 93
-- comment: 359
+- comment: 360
 - diagnostic: 13
 - identifier/other: 14
 
@@ -546,6 +546,7 @@ classifier is heuristic; rows it cannot decide are pinned in the script's OVERRI
 | comment | src/modeling/ExtrudeOp.cpp | `// from 8 mm to 6 mm and the samples between the two radii no longer` |
 | comment | src/modeling/ExtrudeOp.cpp | `// land anywhere, so the cut kept its OLD 8 mm hole while the sketch` |
 | comment | src/modeling/ExtrudeOp.cpp | `// the same centre. The tolerances follow the 0.001 mm Sketch::buildRegions` |
+| comment | src/modeling/ExtrudeOp.cpp | `// world's origin, a sketch 50 mm up lost 4 mm on every side at 5` |
 | comment | src/modeling/ExtrudeOp.cpp | `// within 1e-4 mm of the frame plane. Anything else (a curved face, a tilted` |
 | comment | src/modeling/FilletOp.cpp | `// robot dog cover.mzr, body "Extrude", its 114 mm top edge:` |
 | comment | src/modeling/FilletOp.cpp | `// was "I can't fillet beyond about 1.5 mm" on an edge where 2.5, 3, 5` |

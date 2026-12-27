@@ -787,6 +787,7 @@ bool ExtrudeOp::execute(Document& doc) {
         // old default-Z here swept sketches whose plane contains Z along
         // their own plane: flat "2D projection" bodies.
         gp_Vec faceNormal(0, 0, 1); // default Z
+        gp_Pnt onProfile(0, 0, 0);
         TopoDS_Shape normShape = profile;
         if (normShape.ShapeType() != TopAbs_FACE) {
             TopExp_Explorer fx(normShape, TopAbs_FACE);
@@ -801,6 +802,7 @@ bool ExtrudeOp::execute(Document& doc) {
             prop.Normal((u1+u2)*0.5, (v1+v2)*0.5, center, norm);
             if (norm.Magnitude() > 1e-10) {
                 faceNormal = norm.Normalized();
+                onProfile = center;
             }
         }
 
@@ -842,10 +844,12 @@ bool ExtrudeOp::execute(Document& doc) {
             if (std::abs(m_draftAngle) > 0.01) {
                 try {
                     double angleRad = m_draftAngle * M_PI / 180.0;
-                    gp_Dir pullDir(faceNormal.IsParallel(gp_Vec(0,0,1), 0.01)
-                        ? gp_Dir(0,0, m_distance > 0 ? 1 : -1)
-                        : gp_Dir(m_distance > 0 ? faceNormal : faceNormal.Reversed()));
-                    gp_Pln neutralPlane(gp_Pnt(0, 0, 0), pullDir);
+                    // The outline keeps its size where it was drawn, and the sides lean
+                    // from there on, in the direction of the extrusion. Measured from the
+                    // world's origin, a sketch 50 mm up lost 4 mm on every side at 5
+                    // degrees, and a part that was turned got another shape.
+                    const gp_Dir pullDir(m_distance > 0 ? faceNormal : faceNormal.Reversed());
+                    const gp_Pln neutralPlane(onProfile, pullDir);
 
                     BRepOffsetAPI_DraftAngle drafter(extrudedShape);
                     for (TopExp_Explorer exp(extrudedShape, TopAbs_FACE); exp.More(); exp.Next()) {

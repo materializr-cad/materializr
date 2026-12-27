@@ -5,6 +5,7 @@
 #include "TopoName.h"
 #include <TopoDS_Face.hxx>
 #include <TopoDS_Shape.hxx>
+#include <gp_Ax3.hxx>
 #include <memory>
 #include <string>
 #include <vector>
@@ -81,6 +82,9 @@ private:
     // edit rebuilt/moved the face - a stale handle stamps at the OLD plane.
     materializr::topo::Ref m_targetRef;
     TopoDS_Shape m_targetOf;   // the body the target is a face of, once run
+    gp_Ax3 m_targetSeenFrom;   // where the sketch lay then
+    bool m_haveSeenFrom = false;
+    void sawTarget(const materializr::Sketch& sketch);
     std::vector<int> m_regionFilter; // region indices; empty = all
     std::vector<glm::vec2> m_regionAnchors; // parallel to m_regionFilter, or empty (legacy)
     double m_depth = 1.0;
