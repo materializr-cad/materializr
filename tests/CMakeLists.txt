@@ -500,6 +500,11 @@ add_executable(test_mesh_tag test_mesh_tag.cpp)
 target_link_libraries(test_mesh_tag PRIVATE materializr_core gtest gtest_main)
 add_test(NAME test_mesh_tag COMMAND test_mesh_tag)
 
+# test_turned_mesh - a lathe body's spline face is laid out as a grid, close to the surface and closed (#315)
+add_executable(test_turned_mesh test_turned_mesh.cpp)
+target_link_libraries(test_turned_mesh PRIVATE materializr_core gtest gtest_main)
+add_test(NAME test_turned_mesh COMMAND test_turned_mesh)
+
 # test_mesh_worker - off-thread meshing lands the same triangulation as a direct run
 add_executable(test_mesh_worker test_mesh_worker.cpp)
 target_link_libraries(test_mesh_worker PRIVATE materializr_core gtest gtest_main Threads::Threads)
