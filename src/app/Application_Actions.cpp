@@ -1272,12 +1272,7 @@ void Application::handleShortcuts() {
         if (m_sketchGizmoHandle != SketchGizmoHandle::None) {
             // Revert each involved point to its drag-start position and exit
             // the gizmo drag (or popup adjust) without pushing a history op.
-            if (m_activeSketch) {
-                for (auto& [id, orig] : m_sketchGizmoOriginals)
-                    m_activeSketch->movePoint(id, orig);
-                if (m_sketchGizmoBefore)
-                    m_activeSketch->getMutableConstraints() = m_sketchGizmoBefore->getConstraints();
-            }
+            revertSketchGizmo();
             m_sketchGizmoHandle = SketchGizmoHandle::None;
             m_sketchGizmoBefore.reset();
             m_sketchGizmoOriginals.clear();

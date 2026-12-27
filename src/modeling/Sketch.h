@@ -265,6 +265,15 @@ public:
     // another reads as one corner whichever way it was moved (#203, #213).
     int mergePointIfCoincident(int pointId, float tol = 1e-3f);
 
+    // The user moved some points (a drag, the handles, a rotation): let the arcs on them go
+    // along. movePoint() alone leaves an arc's centre and radius where they were, so it ends
+    // beside its point and an outline that was closed is open (#309). `before` is the sketch
+    // before the move, `moved` the points that were moved on purpose.
+    //  - An end moved: the arc keeps its swept angle, or its radius when a dimension holds it.
+    //  - Its centre belongs to other elements too: the arc stays, the end slides on it.
+    //  - Only the centre moved: the ends stay, the centre keeps the same distance to both.
+    void refitArcs(const Sketch& before, const std::set<int>& moved);
+
     // Give a circle a centre point of its own. Two circles drawn from one centre share that
     // point (drawing onto an existing point welds to it), so moving either moves both. When
     // the circle's centre is also used by other geometry, this makes a new point at the same

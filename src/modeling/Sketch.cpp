@@ -308,6 +308,98 @@ void Sketch::moveEndpointPreservingArcs(int pointId, glm::vec2 newPos) {
     }
 }
 
+void Sketch::refitArcs(const Sketch& before, const std::set<int>& moved) {
+    const auto held = [this](int arcId, ConstraintType type) {
+        return std::any_of(m_constraints.begin(), m_constraints.end(), [&](const Constraint& c) {
+            return c.type == type && c.isDriving && (c.entityA == arcId || c.entityB == arcId);
+        });
+    };
+    // Something else uses this point, or is measured from it: it cannot go where the arc needs it.
+    const auto shared = [this](int point, int arcId) {
+        for (const auto& a : m_arcs)
+            if ((a.id != arcId && a.centerPointId == point) || a.startPointId == point ||
+                a.endPointId == point)
+                return true;
+        for (const auto& c : m_circles) if (c.centerPointId == point) return true;
+        for (const auto& l : m_lines)
+            if (l.startPointId == point || l.endPointId == point) return true;
+        for (const auto& s : m_splines)
+            for (int id : s.controlPointIds) if (id == point) return true;
+        for (const auto& p : m_polygons) if (p.centerPointId == point) return true;
+        return std::any_of(m_constraints.begin(), m_constraints.end(), [&](const Constraint& c) {
+            if (c.type != ConstraintType::Coincident && c.type != ConstraintType::Distance &&
+                c.type != ConstraintType::Fixed && c.type != ConstraintType::DistancePointLine)
+                return false;
+            return c.isDriving && (c.entityA == point || c.entityB == point);
+        });
+    };
+
+    std::map<int, const SketchArc*> old;
+    for (const auto& a : before.m_arcs) old[a.id] = &a;
+    for (size_t i = 0; i < m_arcs.size(); ++i) {
+        const SketchArc arc = m_arcs[i];   // a copy: addPoint() below may not touch it, but be safe
+        const auto was = old.find(arc.id);
+        if (was == old.end()) continue;
+        const bool startMoved = moved.count(arc.startPointId) > 0;
+        const bool endMoved = moved.count(arc.endPointId) > 0;
+        const bool centreMoved = moved.count(arc.centerPointId) > 0;
+        if (!startMoved && !endMoved && !centreMoved) continue;
+        const SketchPoint *c0 = before.getPoint(was->second->centerPointId),
+                          *s0 = before.getPoint(was->second->startPointId),
+                          *e0 = before.getPoint(was->second->endPointId);
+        const SketchPoint *cNow = getPoint(arc.centerPointId), *sNow = getPoint(arc.startPointId),
+                          *eNow = getPoint(arc.endPointId);
+        if (!c0 || !s0 || !e0 || !cNow || !sNow || !eNow) continue;
+        const glm::dvec2 C(cNow->pos), S(sNow->pos), E(eNow->pos);
+        const double sweep = ccwSweep(c0->pos, s0->pos, e0->pos), radius = was->second->radius;
+        const double chord = glm::length(E - S);
+        if (chord < 1e-6) continue;   // both ends in one place: no arc goes through that
+        const glm::dvec2 along = (E - S) / chord, across(-along.y, along.x), mid = 0.5 * (S + E);
+        const auto put = [&](const glm::dvec2& centre, double r) {
+            movePoint(arc.centerPointId, glm::vec2(centre));
+            m_arcs[i].radius = r;
+        };
+
+        if (centreMoved && !startMoved && !endMoved) {
+            const glm::dvec2 centre = mid + across * glm::dot(C - mid, across);
+            put(centre, glm::length(S - centre));
+            continue;
+        }
+        if (centreMoved) {   // all of it, or the centre and one end
+            const double a = glm::length(S - C), b = glm::length(E - C);
+            if (std::abs(a - b) <= 1e-4 * std::max(a, b)) { m_arcs[i].radius = 0.5 * (a + b); continue; }
+        } else if (shared(arc.centerPointId, arc.id) || held(arc.id, ConstraintType::Concentric)) {
+            if (startMoved != endMoved) {
+                const int end = startMoved ? arc.startPointId : arc.endPointId;
+                const glm::dvec2 out = (startMoved ? S : E) - C;
+                const double len = glm::length(out);
+                if (len > 1e-9) movePoint(end, glm::vec2(C + out * (radius / len)));
+                continue;
+            }
+            m_arcs[i].centerPointId = addPoint(cNow->pos);   // moved as a whole: out of the group
+        }
+
+        // Through both ends, with the swept angle of before; or with the radius of before.
+        const SketchArc now = m_arcs[i];
+        glm::dvec2 from = S, to = E;
+        double half = 0.5 * chord, r = half / std::max(std::sin(0.5 * sweep), 1e-9);
+        if (held(arc.id, ConstraintType::Radius)) {
+            r = radius;
+            if (half > r && startMoved != endMoved) {   // out of reach: as far as it goes
+                half = r;
+                (startMoved ? from : to) = startMoved ? E - along * (2.0 * r) : S + along * (2.0 * r);
+                movePoint(startMoved ? now.startPointId : now.endPointId, glm::vec2(startMoved ? from : to));
+            }
+        }
+        const double height = std::sqrt(std::max(r * r - half * half, 0.0));
+        // Counter-clockwise from start to end: the centre is on the left of a flat arc, and
+        // on the right of one that goes further than half round.
+        const glm::dvec2 centre = 0.5 * (from + to) + across * (sweep <= M_PI ? height : -height);
+        movePoint(now.centerPointId, glm::vec2(centre));
+        m_arcs[i].radius = glm::length(from - centre);
+    }
+}
+
 void Sketch::setLineLength(int lineId, double newLength) {
     SketchLine* l = nullptr;
     for (auto& x : m_lines) if (x.id == lineId) { l = &x; break; }
