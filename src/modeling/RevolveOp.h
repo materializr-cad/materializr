@@ -4,6 +4,7 @@
 #include "BodyRecord.h"
 #include <TopoDS_Shape.hxx>
 #include <gp_Ax1.hxx>
+#include <gp_Pln.hxx>
 #include <gp_Pnt.hxx>
 #include <gp_Dir.hxx>
 #include <string>
@@ -61,6 +62,12 @@ public:
 private:
     TopoDS_Shape m_profile;
     int m_sketchId = -1; // source sketch for profile re-derivation
+    // The plane the sketch lay on when the axis was where it is now. A sketch that is moved
+    // (by itself, or with the body it drives) takes the axis along: without it the profile
+    // went away from an axis that stayed, and moving a lathe part made it larger.
+    gp_Pln m_frame;
+    bool m_haveFrame = false;
+    void carryAxis(const gp_Pln& sketchPlane);
     gp_Ax1 m_axis = gp_Ax1(gp_Pnt(0, 0, 0), gp_Dir(0, 1, 0));
     double m_angle = 360.0;
     RevolveMode m_mode = RevolveMode::NewBody;

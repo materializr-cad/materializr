@@ -26,6 +26,13 @@ set(MATERIALIZR_VERSION_SUFFIX "-beta.2")
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+# Keep our copies of the inline functions of OpenCASCADE to ourselves. Its libraries are
+# built without the checks in them (No_Exception), ours has them. On Linux the two copies
+# count as one function, and the one of the program wins: a check of ours then threw in the
+# middle of a kernel function that was compiled as one that cannot throw, which ends the
+# program, whatever catches there are (Shell on a pipe with a corner).
+set(CMAKE_VISIBILITY_INLINES_HIDDEN ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 # ─── FetchContent dependencies ───────────────────────────────────────────────

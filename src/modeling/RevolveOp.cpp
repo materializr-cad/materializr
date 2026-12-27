@@ -110,6 +110,24 @@ void RevolveOp::setAxis(const gp_Ax1& axis) {
     m_axisDirZ = axis.Direction().Z();
 }
 
+void RevolveOp::carryAxis(const gp_Pln& sketchPlane) {
+    if (m_haveFrame) {
+        const gp_Ax3 &from = m_frame.Position(), &to = sketchPlane.Position();
+        const bool same = from.Location().Distance(to.Location()) < 1e-9 &&
+                          from.Direction().IsEqual(to.Direction(), 1e-12) &&
+                          from.XDirection().IsEqual(to.XDirection(), 1e-12);
+        const gp_XYZ dir(m_axisDirX, m_axisDirY, m_axisDirZ);
+        if (!same && dir.Modulus() > 1e-10) {
+            gp_Trsf moved;
+            moved.SetDisplacement(from, to);
+            setAxis(gp_Ax1(gp_Pnt(m_axisOriginX, m_axisOriginY, m_axisOriginZ), gp_Dir(dir))
+                        .Transformed(moved));
+        }
+    }
+    m_frame = sketchPlane;
+    m_haveFrame = true;
+}
+
 void RevolveOp::setAngle(double degrees) {
     m_angle = degrees;
 }
@@ -130,6 +148,8 @@ bool RevolveOp::execute(Document& doc) {
     if (m_profile.IsNull()) {
         return false;
     }
+    if (!m_haveFrame)
+        if (const auto sketch = doc.getSketch(m_sketchId)) carryAxis(sketch->getPlane());
 
     try {
         // Convert degrees to radians
@@ -317,6 +337,7 @@ bool RevolveOp::rebuildProfileFromSketch(Document& doc) {
     TopoDS_Shape prof = profileFromSketch(*sk);
     if (prof.IsNull()) return false;
     m_profile = prof;
+    carryAxis(sk->getPlane());
     return true;
 }
 
@@ -328,14 +349,23 @@ OperationDiff RevolveOp::captureDiff() const {
 std::string RevolveOp::serializeParams() const {
     // Profile geometry is re-derived from the source sketch on reload; the
     // axis is geometric (origin + direction), so it serialises directly.
-    char buf[256];
+    char buf[640];
     std::snprintf(buf, sizeof(buf),
         "sketch=%d;angle=%.6f;mode=%d;target=%d;"
-        "ox=%.6f;oy=%.6f;oz=%.6f;dx=%.6f;dy=%.6f;dz=%.6f",
+        "ox=%.12g;oy=%.12g;oz=%.12g;dx=%.12g;dy=%.12g;dz=%.12g",
         m_sketchId, m_angle, static_cast<int>(m_mode), m_targetBodyId,
         m_axisOriginX, m_axisOriginY, m_axisOriginZ,
         m_axisDirX, m_axisDirY, m_axisDirZ);
-    return buf;
+    std::string blob = buf;
+    if (m_haveFrame) {
+        const gp_Ax3& f = m_frame.Position();
+        std::snprintf(buf, sizeof(buf), ";frame=%.17g,%.17g,%.17g,%.17g,%.17g,%.17g,%.17g,%.17g,%.17g",
+                      f.Location().X(), f.Location().Y(), f.Location().Z(),
+                      f.Direction().X(), f.Direction().Y(), f.Direction().Z(),
+                      f.XDirection().X(), f.XDirection().Y(), f.XDirection().Z());
+        blob += buf;
+    }
+    return blob;
 }
 
 bool RevolveOp::deserializeParams(const std::string& blob) {
@@ -360,6 +390,17 @@ bool RevolveOp::deserializeParams(const std::string& blob) {
         else if (key == "dx")     { m_axisDirX = d; any = true; }
         else if (key == "dy")     { m_axisDirY = d; any = true; }
         else if (key == "dz")     { m_axisDirZ = d; any = true; }
+        else if (key == "frame") {
+            double v[9];
+            if (std::sscanf(val.c_str(), "%lf,%lf,%lf,%lf,%lf,%lf,%lf,%lf,%lf", &v[0], &v[1], &v[2],
+                            &v[3], &v[4], &v[5], &v[6], &v[7], &v[8]) == 9) {
+                try {
+                    m_frame = gp_Pln(gp_Ax3(gp_Pnt(v[0], v[1], v[2]), gp_Dir(v[3], v[4], v[5]),
+                                            gp_Dir(v[6], v[7], v[8])));
+                    m_haveFrame = true;
+                } catch (...) {}   // damaged: as a file without it
+            }
+        }
         pos = end + 1;
     }
     // execute() reconstructs m_axis from the component doubles, so no gp_Ax1

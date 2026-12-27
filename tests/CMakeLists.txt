@@ -1048,6 +1048,17 @@ add_executable(test_reopened_step_settings test_reopened_step_settings.cpp)
 target_link_libraries(test_reopened_step_settings PRIVATE materializr_core gtest gtest_main)
 add_test(NAME test_reopened_step_settings COMMAND test_reopened_step_settings)
 
+# test_lathe_follows_sketch - moving a lathe part moves it, with its axis, and does not
+# change its size
+add_executable(test_lathe_follows_sketch test_lathe_follows_sketch.cpp)
+target_link_libraries(test_lathe_follows_sketch PRIVATE materializr_core gtest gtest_main)
+add_test(NAME test_lathe_follows_sketch COMMAND test_lathe_follows_sketch)
+
+# test_draft_finds_its_face - Draft on a body without named faces survives undo and
+# redo and changes of earlier steps
+add_executable(test_draft_finds_its_face test_draft_finds_its_face.cpp)
+target_link_libraries(test_draft_finds_its_face PRIVATE materializr_core gtest gtest_main)
+add_test(NAME test_draft_finds_its_face COMMAND test_draft_finds_its_face)
 # test_moved_sketch_reopen - a body that was moved with the sketch of its pocket, or a
 # sketch moved without its body: after a reopen the steps still know where it was
 add_executable(test_moved_sketch_reopen test_moved_sketch_reopen.cpp)

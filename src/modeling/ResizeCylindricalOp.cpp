@@ -196,6 +196,8 @@ bool measureCylinder(const TopoDS_Face& face, const gp_Dir& along, Cylinder& out
 // was made where the cylinder had been: a shaft made shorter in an earlier step kept
 // its old length as a thin tube, and one made longer changed its diameter half way.
 void ResizeCylindricalOp::followCylinder(const TopoDS_Shape& body) {
+    m_ownBottom = m_ownBottom || std::abs(m_newBottomR - m_oldBottomR) > 1e-5;
+    m_ownTop = m_ownTop || std::abs(m_newTopR - m_oldTopR) > 1e-5;
     std::vector<TopoDS_Face> faces;
     for (TopExp_Explorer ex(body, TopAbs_FACE); ex.More(); ex.Next()) {
         if (!m_face.IsNull() && ex.Current().IsSame(m_face)) { m_faceOf = body; return; }
@@ -240,8 +242,8 @@ void ResizeCylindricalOp::followCylinder(const TopoDS_Shape& body) {
         if (now.IsNull()) return;   // no such cylinder any more: change the place it was at
     }
     // An end that was not changed stays not changed.
-    if (std::abs(m_newBottomR - m_oldBottomR) < 1e-5) m_newBottomR = c.radius;
-    if (std::abs(m_newTopR - m_oldTopR) < 1e-5) m_newTopR = c.radius;
+    if (!m_ownBottom) m_newBottomR = c.radius;
+    if (!m_ownTop) m_newTopR = c.radius;
     m_axis = c.axis;
     m_height = c.height;
     m_oldBottomR = m_oldTopR = c.radius;
@@ -699,11 +701,11 @@ std::string ResizeCylindricalOp::serializeParams() const {
     const gp_Dir& xd  = m_axis.XDirection();
     char buf[420];
     std::snprintf(buf, sizeof(buf),
-        "body=%d;oldBot=%.6f;oldTop=%.6f;newBot=%.6f;newTop=%.6f;height=%.6f;isHole=%d;"
+        "body=%d;oldBot=%.6f;oldTop=%.6f;newBot=%.6f;newTop=%.6f;height=%.6f;isHole=%d;own=%d;"
         "axx=%.9g;axy=%.9g;axz=%.9g;adx=%.9g;ady=%.9g;adz=%.9g;"
         "aux=%.9g;auy=%.9g;auz=%.9g",
         m_bodyId, m_oldBottomR, m_oldTopR, m_newBottomR, m_newTopR, m_height,
-        m_isHole ? 1 : 0,
+        m_isHole ? 1 : 0, (m_ownBottom ? 1 : 0) + (m_ownTop ? 2 : 0),
         loc.X(), loc.Y(), loc.Z(), dir.X(), dir.Y(), dir.Z(),
         xd.X(), xd.Y(), xd.Z());
     return buf;
@@ -728,6 +730,7 @@ bool ResizeCylindricalOp::deserializeParams(const std::string& blob) {
         else if (key == "newTop") { m_newTopR    = d; any = true; }
         else if (key == "height") { m_height     = d; any = true; }
         else if (key == "isHole") { m_isHole = (std::atoi(val.c_str()) != 0); any = true; }
+        else if (key == "own")    { m_ownBottom = std::atoi(val.c_str()) & 1; m_ownTop = std::atoi(val.c_str()) & 2; }
         else if (key == "body")   { m_bodyId = std::atoi(val.c_str()); any = true; }
         else if (key == "axx") { lx = d; haveAxis = true; }
         else if (key == "axy") { ly = d; }

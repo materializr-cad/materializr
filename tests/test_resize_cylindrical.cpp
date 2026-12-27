@@ -203,6 +203,36 @@ TEST(ResizeCylindricalFollows, ACircleThatMovesOrChangesItsSize) {
         }
 }
 
+// The cylinder is made just as wide as the changed diameter, and back. For that while the
+// numbers say "not changed", and the diameter was forgotten.
+TEST(ResizeCylindricalFollows, ThroughTheSameDiameterAndBack) {
+    for (const Want& w : wants())
+        for (bool openedBetween : {false, true}) {
+            SCOPED_TRACE(say(w) + (openedBetween ? ", saved and opened in between" : ""));
+            Scene s, before;
+            build(s, w, 20, 0);
+            build(before, w, 20, 0);
+            const int step = w.hole ? 1 : 0, last = s.hist->currentStep();
+            const auto circle = [&](double radius) {
+                s.circle->setCircleRadius(s.circle->getCircles().front().id, radius);
+                auto* op = dynamic_cast<ExtrudeOp*>(const_cast<Operation*>(s.hist->getStep(step)));
+                return op && op->rebuildProfileFromSketch(*s.doc) && s.hist->editStep(step, *s.doc, true);
+            };
+            ASSERT_TRUE(circle(w.top));
+            if (openedBetween) {
+                auto* op = dynamic_cast<ResizeCylindricalOp*>(const_cast<Operation*>(s.hist->getStep(last)));
+                Operation::ReloadState state;
+                state.modifiedBefore = op->captureDiff().modifiedBefore;
+                ResizeCylindricalOp opened;
+                ASSERT_TRUE(opened.deserializeParams(op->serializeParams()));
+                ASSERT_TRUE(opened.rehydrateFromReload(state, *s.doc));
+                *op = opened;
+            }
+            ASSERT_TRUE(circle(w.radius));
+            expectSameBody(s, before);
+        }
+}
+
 // The file has the numbers and not the face: the opened step finds it on the body it
 // was made on, and goes on from there.
 TEST(ResizeCylindricalFollows, AfterAProjectWasOpenedAgain) {
