@@ -27,7 +27,9 @@
 #include <gp_Ax3.hxx>
 #include <gp_Ax2.hxx>
 #include <gp_Trsf.hxx>
+#include "../core/SketchSignature.h"
 #include <algorithm>
+#include <limits>
 #include <utility>
 #include <vector>
 #include <cmath>
@@ -340,7 +342,52 @@ bool ProjectSketchOp::rebuildFromSketch(Document& doc) {
     const auto sketch = doc.getSketch(m_sketchId);
     if (!sketch) return false;
     m_builtFrom = std::make_shared<materializr::Sketch>(*sketch);
+    m_asSaved = {};   // the user changed the sketch: this one it is
     return true;
+}
+
+void ProjectSketchOp::settleDrawing(const materializr::Sketch& asAtThisStep) {
+    const AsSaved saved = std::exchange(m_asSaved, {});
+    if (saved.before.IsNull() || saved.after.IsNull() || !m_builtFrom) return;
+    const gp_Ax3 here = asAtThisStep.getPlane().Position(),
+                 now = m_builtFrom->getPlane().Position();
+    if (materializr::sketchGeometrySignature(asAtThisStep) ==
+            materializr::sketchGeometrySignature(*m_builtFrom) &&
+        here.Location().IsEqual(now.Location(), 1e-7) &&
+        here.Direction().IsEqual(now.Direction(), 1e-9) &&
+        here.XDirection().IsEqual(now.XDirection(), 1e-9))
+        return;   // nearly every file: nothing was changed after the step
+
+    // How far the step, made with this drawing and the values in the file, is from what it
+    // had made.
+    const double made = shapeVolume(saved.after);
+    const auto off = [&](const materializr::Sketch& drawing) {
+        std::vector<TopoDS_Shape> face;
+        if (!SubShapeIndex::resolveAll(saved.before, m_faceIndices, TopAbs_FACE, face) || face.empty())
+            return std::numeric_limits<double>::max();
+        Document doc;
+        ProjectSketchOp op;
+        op.setBody(doc.addBody(saved.before, "before"));
+        op.setSketchId(doc.addSketch(std::make_shared<materializr::Sketch>(drawing)));
+        op.setTargetFace(TopoDS::Face(face.front()));
+        op.setRegionFilter(m_regionFilter, m_regionAnchors);
+        op.setDepth(saved.depth);
+        op.setMode(saved.mode);
+        op.setMirror(saved.mirror);
+        op.setRadial(saved.radial);
+        if (!op.execute(doc)) return std::numeric_limits<double>::max();
+        // The volume alone cannot tell a drawing from the same one at another place.
+        const TopoDS_Shape result = doc.getBody(op.getBodyId());
+        GProp_GProps a, b;
+        BRepGProp::VolumeProperties(result, a);
+        BRepGProp::VolumeProperties(saved.after, b);
+        return std::abs(shapeVolume(result) - made) +
+               made * a.CentreOfMass().Distance(b.CentreOfMass());
+    };
+    if (off(asAtThisStep) < off(*m_builtFrom)) {
+        m_builtFrom = std::make_shared<materializr::Sketch>(asAtThisStep);
+        sawTarget(asAtThisStep);
+    }
 }
 
 void ProjectSketchOp::sawTarget(const materializr::Sketch& sketch) {
@@ -362,8 +409,10 @@ bool ProjectSketchOp::execute(Document& doc) {
     // step switched off). The live sketch is rolled back in it just the same, so the stamp
     // fell back to the outline from before the sketch's later edits: use the one of the
     // last run, as the steps that keep their outline do.
-    if (sketch && m_builtFrom && doc.isReplaying() && !doc.cascadeSketchOverride(m_sketchId))
+    if (sketch && m_builtFrom && doc.isReplaying() && !doc.cascadeSketchOverride(m_sketchId)) {
+        settleDrawing(*sketch);
         sketch = m_builtFrom;
+    }
     if (!sketch) {
         std::fprintf(stderr, "[ProjectSketch] sketch %d not found\n",
                      m_sketchId);
@@ -973,7 +1022,11 @@ bool ProjectSketchOp::rehydrateFromReload(const ReloadState& state,
     m_targetFace = TopoDS::Face(resolved.front());
     m_targetOf = m_previousShape;
     if (const auto sketch = doc.getSketch(m_sketchId)) sawTarget(*sketch);
-    rebuildFromSketch(doc);
+    if (rebuildFromSketch(doc)) {
+        m_asSaved = {m_previousShape, {}, m_depth, m_mode, m_mirror, m_radial};
+        for (const auto& [id, shp] : state.modifiedAfter)
+            if (id == m_bodyId) { m_asSaved.after = shp; break; }
+    }
     return true;
 }
 

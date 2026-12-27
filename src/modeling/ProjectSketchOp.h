@@ -94,4 +94,15 @@ private:
     TopoDS_Shape m_previousShape;   // for undo
     // The sketch as the last run read it, as an extrude keeps its outline.
     std::shared_ptr<materializr::Sketch> m_builtFrom;
+    // After a reopen that is only a guess: the sketch of now. It can have been changed since,
+    // even cleared and used for another engraving. The body from before and after the step
+    // tells which drawing it was; asked when it first matters, see settleDrawing().
+    struct AsSaved {
+        TopoDS_Shape before, after;
+        double depth = 0.0;
+        Mode mode = Mode::Engrave;
+        bool mirror = false, radial = false;
+    };
+    AsSaved m_asSaved;
+    void settleDrawing(const materializr::Sketch& asAtThisStep);
 };

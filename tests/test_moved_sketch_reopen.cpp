@@ -688,6 +688,52 @@ TEST(MovedHoleReopen, AlsoFromAFileWithPointsOfAnEarlierPlace) {
 // The circles that were left out move as well, and are not taken for new ones. Files from
 // before 1.8.0 do not say whether an extrude was made from picked contours; one drawn later
 // is added to it then.
+// A text is engraved, the sketch is cleared and used for something else, and that is engraved
+// as well. After a reopen the first engraving took the drawing of the second one, as soon as
+// anything before it changed.
+TEST(MovedSketch, AnEngravingKeepsTheDrawingItWasMadeFrom) {
+    const auto stamp = [](Project& p, int sketch, double depth) {
+        auto op = std::make_unique<ProjectSketchOp>();
+        op->setBody(p.doc->getAllBodyIds().front());
+        op->setTargetFace(faceTowards(p.doc->getBody(p.doc->getAllBodyIds().front()), gp_Dir(0, 0, 1)));
+        op->setSketchId(sketch);
+        op->setDepth(depth);
+        ASSERT_TRUE(p.push(std::move(op)));
+    };
+    for (const bool again : {true, false}) {
+        SCOPED_TRACE(again ? "engraved again" : "only drawn");
+        const auto build = [&](Project& p) {
+            const int base = p.doc->addSketch(rectangle(0, 0, 40, 30, 0));
+            auto block = std::make_unique<ExtrudeOp>();
+            block->setSketchSource(base);
+            block->setDistance(20);
+            ASSERT_TRUE(block->rebuildProfileFromSketch(*p.doc));
+            ASSERT_TRUE(p.push(std::move(block)));
+
+            const auto drawing = rectangle(5, 5, 12, 9, 40);
+            const int sketch = p.doc->addSketch(drawing);
+            stamp(p, sketch, 1);
+
+            const auto before = std::make_shared<Sketch>(*drawing);
+            *drawing = *rectangle(22, 14, 34, 25, 40);
+            auto edit = std::make_unique<SketchEditOp>(drawing, before, std::make_shared<Sketch>(*drawing));
+            edit->setSketchId(sketch);
+            ASSERT_TRUE(p.push(std::move(edit)));
+            if (again) stamp(p, sketch, 2);
+        };
+        doInBoth(build, "the block higher", [](Project& p) { return distance(p, 0, 22); });
+        doInBoth(build, "the first one deeper", [](Project& p) {
+            auto* op = p.step<ProjectSketchOp>(1);
+            op->setDepth(3);
+            return p.hist->editStep(1, *p.doc, true);
+        });
+        doInBoth(build, "the first one off and on", [](Project& p) {
+            p.hist->setStepEnabled(1, false, *p.doc);
+            return p.hist->setStepEnabled(1, true, *p.doc);
+        });
+    }
+}
+
 TEST(MovedHoleReopen, TheCirclesLeftOutStayLeftOut) {
     int sketch = -1;
     const Project saved = plateWithHoles(false, sketch);
