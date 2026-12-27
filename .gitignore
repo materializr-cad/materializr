@@ -53,3 +53,6 @@ android/keystore.properties
 dist-apk-*
 /dist/
 .worktrees/
+
+# What tools/hunt_clicker.py leaves
+/hunt_clicker/

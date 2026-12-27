@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Tells Linux desktops what a project file is. Without it a .mzr is taken for a gzip
+     archive, by its content, and a double-click offers the archive manager. -->
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-materializr">
+    <comment>Materializr project</comment>
+    <sub-class-of type="application/gzip"/>
+    <glob pattern="*.mzr"/>
+    <glob pattern="*.materializr"/>
+  </mime-type>
+</mime-info>

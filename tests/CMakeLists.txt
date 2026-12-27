@@ -976,6 +976,12 @@ target_link_libraries(test_chamfer_overlap PRIVATE materializr_core gtest gtest_
 target_compile_definitions(test_chamfer_overlap PRIVATE MZR_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")
 add_test(NAME test_chamfer_overlap COMMAND test_chamfer_overlap)
 
+# test_cli_options - files and options the desktop program is started with
+add_executable(test_cli_options test_cli_options.cpp)
+target_include_directories(test_cli_options PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_cli_options PRIVATE gtest gtest_main)
+add_test(NAME test_cli_options COMMAND test_cli_options)
+
 # test_i18n_format_safety - no translation may reorder/add printf conversions (would crash trf())
 add_executable(test_i18n_format_safety test_i18n_format_safety.cpp)
 target_include_directories(test_i18n_format_safety PRIVATE ${CMAKE_SOURCE_DIR}/src)
@@ -1041,6 +1047,12 @@ target_link_libraries(probe_moveface_shell PRIVATE materializr_core)
 add_executable(test_moveface_hollow test_moveface_hollow.cpp)
 target_link_libraries(test_moveface_hollow PRIVATE materializr_core gtest gtest_main)
 add_test(NAME test_moveface_hollow COMMAND test_moveface_hollow)
+
+# test_move_face_keeps_features - Move Face keeps holes, pockets, bosses and roundings, or
+# is refused; it used to fill them, and now and then crippled the body
+add_executable(test_move_face_keeps_features test_move_face_keeps_features.cpp)
+target_link_libraries(test_move_face_keeps_features PRIVATE materializr_core gtest gtest_main)
+add_test(NAME test_move_face_keeps_features COMMAND test_move_face_keeps_features)
 
 # test_reopened_step_settings - Move Face from a project file still knows its angle, size
 # and holes; Remove Feature and Move Hole find their face on a rebuilt body
@@ -1627,3 +1639,15 @@ add_test(NAME test_engraving_turns_along COMMAND test_engraving_turns_along)
 add_executable(test_starting_body_stays test_starting_body_stays.cpp)
 target_link_libraries(test_starting_body_stays PRIVATE materializr_core gtest gtest_main)
 add_test(NAME test_starting_body_stays COMMAND test_starting_body_stays)
+
+# hunt - looks for faults with random parts, run by hand: docs/bug-hunt.md
+set(HUNT_SOURCES hunt/World.cpp hunt/Steps.cpp hunt/Checks.cpp hunt/Projects.cpp)
+add_executable(hunt hunt/main.cpp ${HUNT_SOURCES})
+target_include_directories(hunt PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(hunt PRIVATE materializr_core)
+
+# test_hunt_knows_every_step - a new step of the app has to be known to the bug hunter
+add_executable(test_hunt_knows_every_step test_hunt_knows_every_step.cpp ${HUNT_SOURCES})
+target_include_directories(test_hunt_knows_every_step PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_hunt_knows_every_step PRIVATE materializr_core gtest gtest_main)
+add_test(NAME test_hunt_knows_every_step COMMAND test_hunt_knows_every_step)

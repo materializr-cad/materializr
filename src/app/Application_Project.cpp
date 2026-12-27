@@ -1477,14 +1477,29 @@ void Application::openProjectPath(const std::string& path) {
     }); });
 }
 
+void Application::openAtStart(const std::vector<std::string>& files) {
+    for (const std::string& f : files) {
+        // Absolute, because the path is kept: as the save target and in Open Recent.
+        std::error_code ec;
+        std::filesystem::path full = std::filesystem::absolute(f, ec);
+        if (ec) full = f;
+        // Without "../", so that a project that is already open is recognised.
+        const std::filesystem::path plain = full.lexically_normal();
+        if (std::filesystem::equivalent(plain, full, ec)) full = plain;
+        m_window->addDroppedFile(full.string());
+    }
+}
+
 void Application::openProjectInNewTab(const std::string& path) {
     if (path.empty()) return;
     // One project, one tab - and check BEFORE creating a tab, so an
     // already-open project never leaves an empty one behind.
     if (focusExistingProject(path)) return;
     // A fresh untouched workspace is the natural landing spot; otherwise a
-    // new tab (a refused switch, e.g. mid-sketch, has already toasted).
-    if (!activeSessionIsScratch() && !openNewTab()) return;
+    // new tab (a refused switch, e.g. mid-sketch, has already toasted). It is not
+    // free while a project is still queued to load into it: of two files opened
+    // together, the second used to replace the first.
+    if (!(activeSessionIsScratch() && m_deferredHeavy.empty()) && !openNewTab()) return;
     openProjectPath(path);
 }
 

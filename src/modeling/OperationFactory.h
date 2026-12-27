@@ -1,6 +1,7 @@
 #pragma once
 #include <memory>
 #include <string>
+#include <vector>
 
 class Operation;
 
@@ -15,4 +16,6 @@ class Operation;
 // ids) - the loader then falls back to ReplayOp.
 namespace OperationFactory {
 std::unique_ptr<Operation> create(const std::string& typeId);
+// Every typeId create() knows. The bug hunter has to know them too (tests/hunt).
+std::vector<std::string> typeIds();
 }

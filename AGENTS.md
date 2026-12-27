@@ -43,6 +43,18 @@ cmake --build build -j$(nproc)
 `build/` already exists, so rebuilds are incremental - don't reconfigure from
 scratch unless CMake files changed. Full details per platform in `BUILD.md`.
 
+## Looking for faults
+
+`docs/bug-hunt.md`: random parts and rules that must hold for each of them, run by hand
+(`build/tests/hunt --minutes 10`). Read it before you hunt, and follow its loop: one find at a
+time, seen by hand, with a test that fails without the fix.
+
+- After a change to a modeling operation, to History or to saving and opening: hunt for ten
+  minutes, and compare `hunt projects` before and after if you have a folder of projects.
+- A new operation goes into `tests/hunt/Steps.cpp`. `test_hunt_knows_every_step` fails until
+  it is there.
+- Real project files are private. Never commit them.
+
 ## Layout (`src/`)
 
 | Path | What lives there |
