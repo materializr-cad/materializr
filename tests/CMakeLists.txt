@@ -1627,3 +1627,15 @@ add_test(NAME test_engraving_turns_along COMMAND test_engraving_turns_along)
 add_executable(test_starting_body_stays test_starting_body_stays.cpp)
 target_link_libraries(test_starting_body_stays PRIVATE materializr_core gtest gtest_main)
 add_test(NAME test_starting_body_stays COMMAND test_starting_body_stays)
+
+# hunt - looks for faults with random parts, run by hand: docs/bug-hunt.md
+set(HUNT_SOURCES hunt/World.cpp hunt/Steps.cpp hunt/Checks.cpp hunt/Projects.cpp)
+add_executable(hunt hunt/main.cpp ${HUNT_SOURCES})
+target_include_directories(hunt PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(hunt PRIVATE materializr_core)
+
+# test_hunt_knows_every_step - a new step of the app has to be known to the bug hunter
+add_executable(test_hunt_knows_every_step test_hunt_knows_every_step.cpp ${HUNT_SOURCES})
+target_include_directories(test_hunt_knows_every_step PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_hunt_knows_every_step PRIVATE materializr_core gtest gtest_main)
+add_test(NAME test_hunt_knows_every_step COMMAND test_hunt_knows_every_step)
