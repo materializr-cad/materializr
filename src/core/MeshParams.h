@@ -25,6 +25,7 @@
 #include <Adaptor3d_Curve.hxx>
 #include <BRepAdaptor_Surface.hxx>
 #include <BRepAdaptor_Curve2d.hxx>
+#include <gp_Lin.hxx>
 #include <gp_Pnt2d.hxx>
 #include <set>
 #include <map>
@@ -546,6 +547,182 @@ inline int repairInaccurateFaces(const TopoDS_Shape& shape, double deflection,
     return improved;
 }
 
+// A turned face with a free profile that nothing has cut into: four edges, all
+// iso-lines, none of them shrunk to a point on the axis.
+inline bool isWholeTurnedFace(const TopoDS_Face& f) {
+    if (BRepAdaptor_Surface(f, Standard_False).GetType() != GeomAbs_SurfaceOfRevolution) return false;
+    int alongU = 0, alongV = 0;
+    for (TopExp_Explorer ex(f, TopAbs_EDGE); ex.More(); ex.Next()) {
+        const TopoDS_Edge& e = TopoDS::Edge(ex.Current());
+        double a = 0.0, b = 0.0;
+        Handle(Geom2d_Curve) pc = BRep_Tool::CurveOnSurface(e, f, a, b);
+        if (Handle(Geom2d_TrimmedCurve) t = Handle(Geom2d_TrimmedCurve)::DownCast(pc))
+            pc = t->BasisCurve();
+        Handle(Geom2d_Line) ln = Handle(Geom2d_Line)::DownCast(pc);
+        if (ln.IsNull() || BRep_Tool::Degenerated(e)) return false;
+        if (std::abs(ln->Direction().Y()) < 1e-9) ++alongU;
+        else if (std::abs(ln->Direction().X()) < 1e-9) ++alongV;
+        else return false;
+    }
+    return alongU == 2 && alongV == 2;
+}
+
+// A whole turned face (a lathe body's spline or other free profile, its four
+// edges all iso-lines) laid out as a grid: rows along the profile, columns
+// around the axis. BRepMesh gets there by putting in points until the surface
+// is met; on a spline profile that took 6 s and 83,000 triangles at High and
+// close to a minute at Ultra (#315). Its answer without that search supplies
+// the border here, so the neighbours share every node; only the inside is new.
+// A face that a boolean cut into, one that reaches the axis, or a grid that
+// strays too far from the surface is left bare for the general pass.
+inline bool meshTurnedGrid(const TopoDS_Face& f, double deflection, double angularDeflection) {
+    try {
+        if (!isWholeTurnedFace(f)) return false;
+        BRepAdaptor_Surface s(f, Standard_False);
+
+        TopLoc_Location loc;
+        const Handle(Poly_Triangulation) had = BRep_Tool::Triangulation(f, loc);
+        IMeshTools_Parameters p = meshParams(deflection, angularDeflection, false);
+        p.ControlSurfaceDeflection = false;
+        BRepMesh_IncrementalMesh(f, p);
+        const Handle(Poly_Triangulation) tri = BRep_Tool::Triangulation(f, loc);
+        // Fine enough already, and maybe shared with another shape: not to be changed.
+        if (!had.IsNull() && had == tri) return false;
+        const auto decline = [&f] { BRepTools::Clean(f); return false; };
+        if (tri.IsNull() || !tri->HasUVNodes()) return decline();
+
+        // The border: its nodes come first in what BRepMesh makes.
+        std::set<int> border;
+        for (TopExp_Explorer ex(f, TopAbs_EDGE); ex.More(); ex.Next()) {
+            const Handle(Poly_PolygonOnTriangulation) po =
+                BRep_Tool::PolygonOnTriangulation(TopoDS::Edge(ex.Current()), tri, loc);
+            if (po.IsNull()) return decline();
+            for (int i = 1; i <= po->NbNodes(); ++i) border.insert(po->Node(i));
+        }
+        const int nBorder = static_cast<int>(border.size());
+        if (nBorder < 4 || *border.rbegin() != nBorder) return decline();
+
+        double u0, u1, v0, v1;
+        BRepTools::UVBounds(f, u0, u1, v0, v1);
+        const double tu = 1e-6 * (u1 - u0), tv = 1e-6 * (v1 - v0);
+        if (!(tu > 0.0) || !(tv > 0.0)) return decline();
+        using Node = std::pair<double, int>;   // u (or v), number
+        std::vector<Node> low, high, left, right;
+        for (int i : border) {
+            const gp_Pnt2d q = tri->UVNode(i);
+            const bool l = std::abs(q.X() - u0) < tu, r = std::abs(q.X() - u1) < tu;
+            const bool b = std::abs(q.Y() - v0) < tv, t = std::abs(q.Y() - v1) < tv;
+            if (!l && !r && !b && !t) return decline();
+            if (b) low.push_back({q.X(), i});
+            if (t) high.push_back({q.X(), i});
+            if (l) left.push_back({q.Y(), i});
+            if (r) right.push_back({q.Y(), i});
+        }
+        for (auto* side : {&low, &high, &left, &right}) std::sort(side->begin(), side->end());
+        if (low.size() < 2 || high.size() < 2 || left.size() < 2 || left.size() != right.size())
+            return decline();
+        for (std::size_t i = 0; i < left.size(); ++i)
+            if (std::abs(left[i].first - right[i].first) > tv) return decline();
+
+        TopLoc_Location surfaceLoc;
+        const Handle(Geom_Surface) surface = BRep_Tool::Surface(f, surfaceLoc);
+        if (!loc.IsEqual(surfaceLoc)) return decline();
+
+        // The inside: as many columns as the widest place needs, and the rows of the
+        // profile's edge with more between them where the profile bends. Each takes
+        // half the deflection. The first and last column lie close to the border,
+        // which has the coarser rows of its edge.
+        const gp_Lin axis(s.AxeOfRevolution());
+        std::vector<double> radius;
+        for (const Node& n : left) radius.push_back(axis.Distance(s.Value(u0, n.first)));
+        const double widest = *std::max_element(radius.begin(), radius.end());
+        if (widest < 1e-9) return decline();
+        const double chord = std::min(1.0, 0.5 * deflection / widest);
+        const double wanted = std::ceil((u1 - u0) / std::min(angularDeflection, 2.0 * std::acos(1.0 - chord)));
+        if (!(wanted * static_cast<double>(left.size()) < 1e6)) return decline();
+        const int columns = std::max(2, static_cast<int>(wanted));
+        const double step = (u1 - u0) / columns;
+        std::vector<double> vs;
+        for (std::size_t r = 1; r < left.size(); ++r) {
+            const double from = left[r - 1].first, to = left[r].first;
+            const gp_XYZ a = surface->Value(u0, from).XYZ(), b = surface->Value(u0, to).XYZ();
+            double off = 0.0;
+            for (double t : {0.25, 0.5, 0.75})
+                off = std::max(off, surface->Value(u0, from + (to - from) * t).Distance(
+                                        gp_Pnt(a * (1.0 - t) + b * t)));
+            // Where the rows differ in width, a triangle's middle lies beside the
+            // surface point it stands for. Harmless, but meshSag() counts it.
+            const double beside = 0.25 * step * std::abs(radius[r] - radius[r - 1]);
+            const int parts = static_cast<int>(std::clamp(std::max(
+                std::ceil(std::sqrt(2.0 * off / deflection)), std::ceil(beside / (4.0 * deflection))),
+                1.0, 32.0));
+            for (int k = 1; k < parts; ++k) vs.push_back(from + (to - from) * k / parts);
+            if (r + 1 < left.size()) vs.push_back(to);
+        }
+        if (vs.empty()) vs.push_back(0.5 * (v0 + v1));
+        if (static_cast<double>(columns) * static_cast<double>(vs.size()) > 2e6) return decline();
+        std::vector<double> us{u0 + 0.25 * step};
+        for (int c = 1; c < columns; ++c) us.push_back(u0 + step * c);
+        us.push_back(u1 - 0.25 * step);
+
+        const int nu = static_cast<int>(us.size()), nv = static_cast<int>(vs.size());
+        const auto inside = [&](int c, int r) { return nBorder + r * nu + c + 1; };
+        tri->ResizeNodes(nBorder + nu * nv, Standard_True);
+        for (int r = 0; r < nv; ++r)
+            for (int c = 0; c < nu; ++c) {
+                tri->SetNode(inside(c, r), surface->Value(us[c], vs[r]));
+                tri->SetUVNode(inside(c, r), gp_Pnt2d(us[c], vs[r]));
+            }
+
+        std::vector<Poly_Triangle> triangles;
+        for (int r = 0; r + 1 < nv; ++r)
+            for (int c = 0; c + 1 < nu; ++c) {
+                triangles.emplace_back(inside(c, r), inside(c + 1, r), inside(c + 1, r + 1));
+                triangles.emplace_back(inside(c, r), inside(c + 1, r + 1), inside(c, r + 1));
+            }
+        // The four strips to the border, whose nodes stand elsewhere than those inside.
+        // `b` lies above `a` (a strip along u) or, with `flip`, to its right (along v).
+        const auto strip = [&triangles](const std::vector<Node>& a, const std::vector<Node>& b, bool flip) {
+            std::size_t i = 0, j = 0;
+            while (i + 1 < a.size() || j + 1 < b.size()) {
+                const int x = a[i].second, y = b[j].second;
+                const bool alongA = j + 1 >= b.size() ||
+                                    (i + 1 < a.size() && a[i + 1].first <= b[j + 1].first);
+                const int z = alongA ? a[++i].second : b[++j].second;
+                if (flip) triangles.emplace_back(x, y, z);
+                else triangles.emplace_back(x, z, y);
+            }
+        };
+        std::vector<Node> first, last, start, end;
+        for (int c = 0; c < nu; ++c) { first.push_back({us[c], inside(c, 0)}); last.push_back({us[c], inside(c, nv - 1)}); }
+        for (int r = 0; r < nv; ++r) { start.push_back({vs[r], inside(0, r)}); end.push_back({vs[r], inside(nu - 1, r)}); }
+        strip(low, first, false);
+        strip(last, high, false);
+        strip(left, start, true);
+        strip(end, right, true);
+        tri->ResizeTriangles(static_cast<int>(triangles.size()), Standard_False);
+        for (std::size_t k = 0; k < triangles.size(); ++k)
+            tri->SetTriangle(static_cast<int>(k) + 1, triangles[k]);
+        tri->Deflection(deflection);
+        for (const Poly_Triangle& t : triangles) {   // how far off, at right angles to the surface
+            int a, b, c;
+            t.Get(a, b, c);
+            const gp_XY uv = (tri->UVNode(a).XY() + tri->UVNode(b).XY() + tri->UVNode(c).XY()) / 3.0;
+            gp_Pnt on;
+            gp_Vec du, dv;
+            surface->D1(uv.X(), uv.Y(), on, du, dv);
+            const gp_Vec off(on, gp_Pnt((tri->Node(a).XYZ() + tri->Node(b).XYZ() + tri->Node(c).XYZ()) / 3.0));
+            const gp_Vec n = du.Crossed(dv);
+            const double away = n.Magnitude() > 1e-9 ? std::abs(off.Dot(n.Normalized())) : off.Magnitude();
+            if (away > 1.25 * deflection) return decline();
+        }
+        return true;
+    } catch (...) {
+        BRepTools::Clean(f);
+        return false;
+    }
+}
+
 // Delabella (meshParams()'s algorithm, chosen for speed on many-holed faces)
 // can leave a face with zero triangles on otherwise fully BRepCheck-valid,
 // closed geometry - confirmed on real boolean-result bodies (issue #117).
@@ -563,12 +740,26 @@ inline int repairInaccurateFaces(const TopoDS_Shape& shape, double deflection,
 // deflection. Delabella spent 82 s (in parallel) on autumn.mzr's 3243-pole
 // lettering wall at export quality, and fanned it wrong; the strip is exact
 // and takes milliseconds. Straight-sided ruled faces (a flat quad patch) are
-// left to Delabella - nothing to gain there. Returns how many faces it took.
+// left to Delabella - nothing to gain there. Whole turned faces go the same way,
+// as a grid. Returns how many faces it took.
 inline int premeshRuledWalls(const TopoDS_Shape& shape, double deflection,
                              double angularDeflection) {
+    // A coarser mesh from before (the 3D view, then an export) goes first: next to
+    // its leftovers the general pass does not keep a grid.
+    bool meshed = false, wanted = false;
+    for (TopExp_Explorer fx(shape, TopAbs_FACE); fx.More(); fx.Next()) {
+        const TopoDS_Face& f = TopoDS::Face(fx.Current());
+        TopLoc_Location loc;
+        const Handle(Poly_Triangulation) t = BRep_Tool::Triangulation(f, loc);
+        if (!t.IsNull()) meshed = true;
+        if (!wanted && (t.IsNull() || t->Deflection() > 1.1 * deflection)) wanted = isWholeTurnedFace(f);
+    }
+    if (meshed && wanted) BRepTools::Clean(shape);
+
     int n = 0;
     for (TopExp_Explorer fx(shape, TopAbs_FACE); fx.More(); fx.Next()) {
         const TopoDS_Face& f = TopoDS::Face(fx.Current());
+        if (meshTurnedGrid(f, deflection, angularDeflection)) { ++n; continue; }
         RuledWall w;
         if (!ruledWallOf(f, w)) continue;
         const GeomAbs_CurveType ct = w.base->GetType();
