@@ -23,7 +23,6 @@
 #include <TopExp.hxx>
 #include <TopTools_IndexedMapOfShape.hxx>
 #include <TopTools_IndexedDataMapOfShapeListOfShape.hxx>
-#include <TopTools_DataMapOfShapeInteger.hxx>
 #include <TopTools_ListOfShape.hxx>
 // TopTools_ListIteratorOfListOfShape typedef comes from TopTools_ListOfShape.hxx
 // above. The standalone <...ListIteratorOfListOfShape.hxx> shim was removed in
@@ -36,6 +35,7 @@
 #include <GProp_GProps.hxx>
 #include <gp_Ax1.hxx>
 #include <BRep_Tool.hxx>
+#include <BRepAdaptor_Surface.hxx>
 #include <BRepTools.hxx>
 #include <Geom_Surface.hxx>
 #include <Geom_Plane.hxx>
@@ -57,6 +57,9 @@
 namespace {
 std::atomic<int> g_moveFaceAdoptedCount{0};
 std::atomic<int> g_moveFaceRecomputedCount{0};
+
+// How far two volumes may differ and still be the same part, as a share of it.
+constexpr double kSameVolume = 1e-5;
 } // namespace
 
 namespace {
@@ -90,24 +93,28 @@ std::vector<TopoDS_Wire> featureFarLoops(const TopoDS_Shape& body,
 
         // Count tube faces per edge (the seam of a periodic wall is shared by
         // its own face twice → count 2 → excluded, same as a box-corner edge).
-        TopTools_DataMapOfShapeInteger cnt;
+        // In the order of the walls, not of a hash map: that one goes by address, so the
+        // loop started at another corner from run to run. The same move on the same body
+        // was refused once and gave a crippled body the next time.
+        TopTools_IndexedMapOfShape wallEdges;
+        std::vector<int> cnt(1, 0);   // indices of the map start at 1
         for (int i = 1; i <= tubeFaces.Extent(); ++i)
             for (TopExp_Explorer ex(tubeFaces(i), TopAbs_EDGE); ex.More(); ex.Next()) {
-                const TopoDS_Shape& e = ex.Current();
-                if (cnt.IsBound(e)) cnt.ChangeFind(e)++;
-                else cnt.Bind(e, 1);
+                const int e = wallEdges.Add(ex.Current());
+                if (e == static_cast<int>(cnt.size())) cnt.push_back(0);
+                ++cnt[e];
             }
 
         // Far edges: on exactly ONE tube face and NOT a near edge.
         Handle(TopTools_HSequenceOfShape) farEdges = new TopTools_HSequenceOfShape();
-        for (TopTools_DataMapIteratorOfDataMapOfShapeInteger it(cnt); it.More(); it.Next()) {
-            if (it.Value() != 1) continue;
-            if (nearEdges.Contains(it.Key())) continue;
+        for (int e = 1; e <= wallEdges.Extent(); ++e) {
+            if (cnt[e] != 1) continue;
+            if (nearEdges.Contains(wallEdges(e))) continue;
             // A line that lies in the wall and borders nothing (a hole that only touched
             // it). ConnectEdgesToWires reads past the end of its list for such an edge.
-            const TopAbs_Orientation side = it.Key().Orientation();
+            const TopAbs_Orientation side = wallEdges(e).Orientation();
             if (side == TopAbs_INTERNAL || side == TopAbs_EXTERNAL) continue;
-            farEdges->Append(it.Key());
+            farEdges->Append(wallEdges(e));
         }
         if (farEdges->IsEmpty()) return loops;
 
@@ -350,7 +357,14 @@ bool MoveFaceOp::execute(Document& doc) {
                     if (i != oi) baseInners.push_back(farLoops[i]);
             }
         }
-        if (!subFeature) collect(baseFace, baseOuter, baseInners);
+        if (!subFeature) {
+            collect(baseFace, baseOuter, baseInners);
+            // A pocket in the moved face ends at its own floor, not at the far cap. Without
+            // that end it was left out of the new body, which filled it.
+            const gp_Pln cap = BRepAdaptor_Surface(baseFace).Plane();
+            for (const TopoDS_Wire& w : farLoops)
+                if (cap.Distance(centroid(w)) > 1e-4) baseInners.push_back(w);
+        }
         if (topOuter.IsNull() || baseOuter.IsNull()) return false;
 
         auto moved = [&](const TopoDS_Wire& w) {
@@ -373,12 +387,14 @@ bool MoveFaceOp::execute(Document& doc) {
         // A single ruled loft re-aligns wires and only twists honestly to
         // ~45deg; stepping the rotation up the height in small increments keeps
         // corner correspondence for any angle (proven in probe_twist_face). The
-        // axis runs through the BASE centroid along the face normal; each layer
+        // axis runs through the middle of the face along its normal; each layer
         // is the base wire rotated by angle·t and lifted by heightVec·t. Holes
         // ride the same axis (they orbit + spin), so a hole loft twists too.
-        const gp_Pnt twBaseCtr = centroid(baseOuter);
-        const gp_Ax1 twAxis(twBaseCtr, gp_Dir(N.X(), N.Y(), N.Z()));
-        const gp_Vec twHeight(twBaseCtr, pivot);
+        // From the base loop to the moved one. Both ends measured the same way: from the
+        // middle of the corners to the middle of the AREA the body leaned over, unless its
+        // outline was symmetric.
+        const gp_Vec twHeight(centroid(baseOuter), centroid(topOuter));
+        const gp_Ax1 twAxis(pivot.Translated(-twHeight), gp_Dir(N.X(), N.Y(), N.Z()));
         int twSteps = 2;
         {
             // ~10deg per layer: the ruled walls chord the true helicoid, so
@@ -421,6 +437,19 @@ bool MoveFaceOp::execute(Document& doc) {
             return feat;
         };
 
+        // The far loop that belongs to a hole of the moved face: the nearest one, seen
+        // along the normal.
+        auto farEndOf = [&](const TopoDS_Wire& hole) -> int {
+            const gp_Pnt tc = centroid(hole);
+            int best = -1; double bd = 1e300;
+            for (size_t i = 0; i < baseInners.size(); ++i) {
+                const gp_Vec dv(tc, centroid(baseInners[i]));
+                const double d = (dv - N * dv.Dot(N)).Magnitude();
+                if (d < bd) { bd = d; best = static_cast<int>(i); }
+            }
+            return best;
+        };
+
         // Build the feature solid base→top. applyMove OFF reconstructs the
         // ORIGINAL feature (the cut tool); ON builds the transformed one. The
         // hole rings ride/stay per the three-state flags (TILT must ride, else
@@ -437,14 +466,7 @@ bool MoveFaceOp::execute(Document& doc) {
                 bool topRidesFace = m_moveOuter && m_kind == Kind::Rotate;
                 bool topSlides = applyMove && (topRidesFace || slant || vertical);
                 bool botSlides = applyMove && vertical;
-                gp_Pnt tc = centroid(tw);
-                int best = -1; double bd = 1e300;
-                for (size_t i = 0; i < baseInners.size(); ++i) {
-                    gp_Pnt bc = centroid(baseInners[i]);
-                    gp_Vec dv(bc.X() - tc.X(), bc.Y() - tc.Y(), bc.Z() - tc.Z());
-                    double d = (dv - N * dv.Dot(N)).Magnitude(); // in-plane only
-                    if (d < bd) { bd = d; best = static_cast<int>(i); }
-                }
+                const int best = farEndOf(tw);
                 if (best < 0) continue;
                 TopoDS_Wire bi = baseInners[best]; bi.Reverse();
                 TopoDS_Shape holeSolid;
@@ -485,15 +507,40 @@ bool MoveFaceOp::execute(Document& doc) {
                 std::fprintf(stderr, "[MoveFace] no precomputed candidate - recomputing\n");
         }
 
-        TopoDS_Shape newFeature = isTwist ? buildTwistFeature(true) : buildFeature(true);
-        if (newFeature.IsNull()) {
-            std::fprintf(stderr, "[MoveFace] feature loft failed - refusing\n");
+        auto volumeOf = [](const TopoDS_Shape& s) {
+            GProp_GProps g; BRepGProp::VolumeProperties(s, g);
+            return std::abs(g.Mass());
+        };
+        // The new body is made of lofts between the loops, and knows nothing of what else
+        // is there: a hole through the sides, a pocket or a boss on them, a fillet at the
+        // far end. So first the same lofts WITHOUT the move. They have to give the part as
+        // it is; what they do not contain, the new body would lose without a word.
+        const double bodyVolume = volumeOf(m_previousShape);
+        auto nothingLost = [&](double lofts) {
+            if (std::abs(lofts - bodyVolume) <= kSameVolume * bodyVolume) return true;
+            std::fprintf(stderr, "[MoveFace] would lose a feature of the body (%.3f of %.3f) - "
+                                 "refusing\n", lofts, bodyVolume);
             return false;
-        }
+        };
 
         TopoDS_Shape result;
         if (!subFeature) {
-            result = newFeature; // the loft IS the new body (plain prism)
+            TopoDS_Wire base = baseOuter; base.Reverse();
+            TopoDS_Shape solid;
+            if (!loftSolid(base, topOuter, solid)) return false;
+            double lofts = volumeOf(solid);
+            for (const TopoDS_Wire& hole : topInners) {
+                const int other = farEndOf(hole);
+                TopoDS_Wire end;
+                if (other >= 0) { end = baseInners[other]; end.Reverse(); }
+                if (other >= 0 && loftSolid(end, hole, solid)) lofts -= volumeOf(solid);
+            }
+            if (!nothingLost(lofts)) return false;
+            result = isTwist ? buildTwistFeature(true) : buildFeature(true);
+            if (result.IsNull()) {
+                std::fprintf(stderr, "[MoveFace] feature loft failed - refusing\n");
+                return false;
+            }
         } else {
             // Cut the ORIGINAL feature out of the body, fuse the transformed one
             // back - keeps every other feature (the funnel above the spout).
@@ -511,6 +558,13 @@ bool MoveFaceOp::execute(Document& doc) {
             int restSolids = 0;
             if (!rest.IsNull())
                 for (TopExp_Explorer sx(rest, TopAbs_SOLID); sx.More(); sx.Next()) ++restSolids;
+            if (!nothingLost(volumeOf(oldFeature) + (restSolids ? volumeOf(rest) : 0.0)))
+                return false;
+            TopoDS_Shape newFeature = isTwist ? buildTwistFeature(true) : buildFeature(true);
+            if (newFeature.IsNull()) {
+                std::fprintf(stderr, "[MoveFace] feature loft failed - refusing\n");
+                return false;
+            }
             if (restSolids < 1) {
                 result = newFeature; // the feature was the whole body after all
             } else {
@@ -532,7 +586,15 @@ bool MoveFaceOp::execute(Document& doc) {
         }
         int nsolids = 0;
         for (TopExp_Explorer sx(result, TopAbs_SOLID); sx.More(); sx.Next()) ++nsolids;
-        if (nsolids < 1) return false;
+        int solidsBefore = 0;
+        for (TopExp_Explorer sx(m_previousShape, TopAbs_SOLID); sx.More(); sx.Next())
+            ++solidsBefore;
+        // More than before: a wall moved away from what stood on it.
+        if (nsolids < 1 || nsolids > std::max(1, solidsBefore)) {
+            std::fprintf(stderr, "[MoveFace] %d solids out of %d - refusing\n", nsolids,
+                         solidsBefore);
+            return false;
+        }
 
         // Sanity guards BRepCheck can't provide - a shelled (hollow) body run
         // through the loft/shear rebuild can come out topologically "valid" yet
