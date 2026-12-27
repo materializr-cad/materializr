@@ -1539,6 +1539,11 @@ add_executable(test_sketch_rect_drag test_sketch_rect_drag.cpp)
 target_link_libraries(test_sketch_rect_drag PRIVATE materializr_core gtest gtest_main)
 add_test(NAME test_sketch_rect_drag COMMAND test_sketch_rect_drag)
 
+# test_arc_goes_along - an arc stays on its ends when they are dragged, moved or turned (#309)
+add_executable(test_arc_goes_along test_arc_goes_along.cpp)
+target_link_libraries(test_arc_goes_along PRIVATE materializr_core gtest gtest_main)
+add_test(NAME test_arc_goes_along COMMAND test_arc_goes_along)
+
 # test_sketch_edit_keeps_host - replaying a sketch's edits keeps the body it is drawn on (#185)
 add_executable(test_sketch_edit_keeps_host test_sketch_edit_keeps_host.cpp)
 target_link_libraries(test_sketch_edit_keeps_host PRIVATE materializr_core gtest gtest_main)

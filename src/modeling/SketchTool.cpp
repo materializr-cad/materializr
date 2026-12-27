@@ -70,6 +70,7 @@ void SketchTool::setMode(SketchToolMode mode) {
     m_lastPointId = -1;
     m_chainStartPointId = -1;
     m_isDragging = false;
+    m_dragBefore.reset();
     m_dragPointId = -1;
     m_splinePoints.clear();
     m_activeSplineId = -1; // a partial spline stays committed (>=2 points)
@@ -419,6 +420,8 @@ void SketchTool::onMouseMove(glm::vec2 pos) {
     // selection exists) by the cursor delta each frame.
     if (m_isDragging && m_sketch) {
         const std::set<int>& pts = dragPts;
+        if (!m_dragBefore && !m_sketch->getArcs().empty())
+            m_dragBefore = std::make_shared<Sketch>(*m_sketch);
 
         // When a single point is being dragged, run inference snap on its
         // target position so endpoint / midpoint / on-line / axis-from-point
@@ -481,6 +484,7 @@ void SketchTool::onMouseMove(glm::vec2 pos) {
             // so the overlay doesn't draw guides from the previous frame.
             m_activeInferences.clear();
         }
+        if (m_dragBefore) m_sketch->refitArcs(*m_dragBefore, pts);
         if (m_solver) m_solver->solve(*m_sketch);
     }
 }
@@ -490,6 +494,7 @@ void SketchTool::onMouseUp(glm::vec2 /*pos*/) {
         const bool singlePoint = dragPoints().size() == 1;
         const int dropped = m_dragPointId;
         m_isDragging = false;
+        m_dragBefore.reset();
         m_dragPointId = -1;
         // A single point let go exactly on another point JOINS it, as drawing a line to
         // an existing point does. Without this, a corner dragged onto a line's end looked

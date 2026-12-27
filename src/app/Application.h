@@ -1136,6 +1136,8 @@ private:
     glm::vec2 m_sketchGizmoAnchor{0.0f};   // cursor sketch pos at drag start
     std::shared_ptr<Sketch> m_sketchGizmoBefore;
     std::vector<std::pair<int, glm::vec2>> m_sketchGizmoOriginals;
+    void refitGizmoArcs();      // the arcs on the points that the gizmo moves go along (#309)
+    void revertSketchGizmo();   // Cancel: the sketch as it was before the drag
     // Rotate handle: snap drag to 15°; on release enter "adjusting" mode where
     // the popup is shown with the current angle pre-filled. Apply (or Enter)
     // commits the typed angle; Cancel / Esc reverts.

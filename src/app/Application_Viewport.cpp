@@ -357,6 +357,19 @@ glm::vec2 Application::dimensionAutoAnchor(const PendingDimension& pd) const {
     }
 }
 
+void Application::refitGizmoArcs() {
+    if (!m_activeSketch || !m_sketchGizmoBefore) return;
+    std::set<int> moved;
+    for (const auto& [id, orig] : m_sketchGizmoOriginals) moved.insert(id);
+    m_activeSketch->refitArcs(*m_sketchGizmoBefore, moved);
+}
+
+void Application::revertSketchGizmo() {
+    // All of it, not only the points that were dragged: arcs went along, and a circle can
+    // have got a centre of its own.
+    if (m_activeSketch && m_sketchGizmoBefore) *m_activeSketch = *m_sketchGizmoBefore;
+}
+
 void Application::renderViewport() {
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
     ImGuiWindowFlags vpFlags = 0;
@@ -7048,6 +7061,7 @@ void Application::renderViewport() {
                         for (auto& [id, orig] : m_sketchGizmoOriginals)
                             m_activeSketch->movePoint(id, orig + delta);
                     }
+                    refitGizmoArcs();
                     // Re-solve so dimensional/geometric constraints hold while
                     // the gizmo drags geometry - otherwise a constrained
                     // circle/line could be dragged off its dimension and the
@@ -7144,6 +7158,7 @@ void Application::renderViewport() {
                             float rad = deg * static_cast<float>(M_PI) / 180.0f;
                             m_activeSketch->rotatePointsAbout(m_sketchGizmoOriginals, m_sketchGizmoCenter,
                                                               rad, m_sketchGizmoBefore->getConstraints());
+                            refitGizmoArcs();
                         }
                         ImGui::Separator();
                         bool apply  = ImGui::Button(materializr::tr("Apply"), materializr::uiSz(70, 0)) || typedEnter;
@@ -7156,6 +7171,7 @@ void Application::renderViewport() {
                             float rad = deg * static_cast<float>(M_PI) / 180.0f;
                             m_activeSketch->rotatePointsAbout(m_sketchGizmoOriginals, m_sketchGizmoCenter,
                                                               rad, m_sketchGizmoBefore->getConstraints());
+                            refitGizmoArcs();
                             bool changed = false;
                             for (auto& [id, orig] : m_sketchGizmoOriginals) {
                                 if (auto* p = m_activeSketch->getPoint(id))
@@ -7182,10 +7198,7 @@ void Application::renderViewport() {
                             m_sketchGizmoRotateAdjusting = false;
                             ImGui::CloseCurrentPopup();
                         } else if (cancel) {
-                            for (auto& [id, orig] : m_sketchGizmoOriginals)
-                                m_activeSketch->movePoint(id, orig);
-                            if (m_sketchGizmoBefore)
-                                m_activeSketch->getMutableConstraints() = m_sketchGizmoBefore->getConstraints();
+                            revertSketchGizmo();
                             m_sketchGizmoHandle = SketchGizmoHandle::None;
                             m_sketchGizmoBefore.reset();
                             m_sketchGizmoOriginals.clear();

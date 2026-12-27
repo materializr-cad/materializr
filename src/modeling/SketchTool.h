@@ -928,6 +928,7 @@ private:
     bool m_isDragging = false;
     // Set when a Select drag begins; onMouseDown then baselines the snapped cursor.
     bool m_dragNeedsBaseline = false;
+    std::shared_ptr<materializr::Sketch> m_dragBefore;   // the sketch as the drag found it, when it has arcs
     glm::vec2 m_dragGrab{0.0f};   // single-point drag: point position minus snapped cursor at the press
     std::set<int> dragPoints() const;
     glm::vec2 dragAwareSnap(glm::vec2 pos, const std::set<int>& dragPts);
