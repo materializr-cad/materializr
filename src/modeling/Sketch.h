@@ -396,6 +396,8 @@ public:
     // region comes out of a general fuse and carries no element ids. Edges that
     // match no element (a host face's own outline) are ignored; empty when none do.
     std::vector<int> faceRootSignature(const TopoDS_Face& face) const;
+    // The same with the ids of the elements themselves, so copies differ.
+    std::vector<int> faceElements(const TopoDS_Face& face) const;
 
     // True when buildRegions() would be a cache HIT (valid cache + current
     // geometry hash). Lets the per-frame hover pick skip sketches whose

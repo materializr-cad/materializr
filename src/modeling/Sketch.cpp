@@ -3586,6 +3586,12 @@ int Sketch::elementRoot(int id) const {
 }
 
 std::vector<int> Sketch::faceRootSignature(const TopoDS_Face& face) const {
+    std::set<int> roots;
+    for (int id : faceElements(face)) roots.insert(elementRoot(id));
+    return std::vector<int>(roots.begin(), roots.end());
+}
+
+std::vector<int> Sketch::faceElements(const TopoDS_Face& face) const {
     std::vector<int> out;
     if (face.IsNull()) return out;
 
@@ -3662,7 +3668,7 @@ std::vector<int> Sketch::faceRootSignature(const TopoDS_Face& face) const {
     }
     if (cands.empty() || cands.size() > 2000) return out;
 
-    std::set<int> roots;
+    std::set<int> found;
     try {
         for (TopExp_Explorer ex(face, TopAbs_EDGE); ex.More(); ex.Next()) {
             BRepAdaptor_Curve c(TopoDS::Edge(ex.Current()));
@@ -3673,13 +3679,13 @@ std::vector<int> Sketch::faceRootSignature(const TopoDS_Face& face) const {
             for (const Cand& cd : cands) {
                 int hit = 0;
                 for (const auto& q : pts) if (cd.on(q)) ++hit;
-                if (hit >= 2) roots.insert(elementRoot(cd.id));
+                if (hit >= 2) found.insert(cd.id);
             }
         }
     } catch (...) {
         return {};
     }
-    out.assign(roots.begin(), roots.end());
+    out.assign(found.begin(), found.end());
     return out;
 }
 

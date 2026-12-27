@@ -43,6 +43,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <functional>
@@ -87,7 +88,8 @@ TopoDS_Face faceTowards(const TopoDS_Shape& s, const gp_Dir& n) {
 
 // The same way the app saves a project and brings its steps back. `older`: as a file of
 // 1.8.1-beta.2 or before, which says nothing of the sketches that a move took along.
-Project reopened(const Project& p, bool older = false) {
+Project reopened(const Project& p, bool older = false,
+                 const std::function<void(std::string&)>& change = {}) {
     ProjectHistory h;
     h.present = true;
     std::map<int, TopoDS_Shape> cur;
@@ -106,6 +108,7 @@ Project reopened(const Project& p, bool older = false) {
             for (const char* key : {";ride=", ";cut="})
                 if (const size_t at = st.params.find(key); at != std::string::npos)
                     st.params.erase(at, st.params.find(';', at + 1) - at);
+        if (change) change(st.params);
         const OperationDiff d = op->captureDiff();
         for (const auto& [id, before] : d.modifiedBefore) {
             st.changed.push_back({id, cur[id]});
@@ -561,4 +564,153 @@ TEST(MovedSketch, DamagedPlanesInTheFile) {
     EXPECT_TRUE(parseSketchPlanes("3 0 0 0 0 0 0 1 0 0").empty());
     EXPECT_TRUE(parseSketchPlanes("3 0 0 0 0 0 1 0 0 1").empty());
     EXPECT_EQ(parseSketchPlanes("3 0 0 0 0 0 1 1 0 0 4 x").size(), 1u);
+}
+
+// ---- A hole that is moved in its sketch after a reopen -------------------------------
+// An extrude knows its contour by points inside it. A hole moved by more than its radius
+// left them behind, and the outline saved in the file was used instead: the sketch showed
+// the hole at the new place, the body had it at the old one. In a project that was not
+// closed in between it went right.
+namespace {
+
+// A plate with three circles on it. The step cuts the first one, or all of them.
+Project plateWithHoles(bool all, int& sketch) {
+    Project p;
+    auto plate = std::make_unique<ExtrudeOp>();
+    plate->setSketchSource(p.doc->addSketch(rectangle(0, 0, 60, 40, 0)));
+    plate->setDistance(10);
+    EXPECT_TRUE(plate->rebuildProfileFromSketch(*p.doc));
+    EXPECT_TRUE(p.push(std::move(plate)));
+    auto circles = std::make_shared<Sketch>();
+    circles->setPlane(gp_Pln(gp_Ax3(gp_Pnt(0, 0, 10), gp_Dir(0, 0, 1), gp_Dir(1, 0, 0))));
+    for (float x : {15.0f, 30.0f, 45.0f}) circles->addCircle(circles->addPoint({x, 20}), 2.5f);
+    circles->setSourceBody(p.body());
+    sketch = p.doc->addSketch(circles);
+    auto cut = std::make_unique<ExtrudeOp>();
+    cut->setSketchSource(sketch);
+    cut->setDistance(-20);
+    cut->setMode(ExtrudeMode::Subtract);
+    cut->setTargetBody(p.body());
+    if (all) {
+        EXPECT_TRUE(cut->rebuildProfileFromSketch(*p.doc));
+    } else {
+        for (const auto& region : circles->buildRegions())
+            if (glm::length(region.representativePoint - glm::vec2(15, 20)) < 2.5f)
+                cut->setProfile(region.face);
+        cut->setSketchScope(SketchScope::Contours);
+    }
+    EXPECT_TRUE(p.push(std::move(cut)));
+    return p;
+}
+
+// Moves the first circle in the sketch, as a drag in the sketch does, and lets the body follow.
+bool moveFirstHole(Project& p, int sketch, float dx, float dy, bool theOthersToo = false) {
+    const auto live = p.doc->getSketch(sketch);
+    const auto before = std::make_shared<Sketch>(*live);
+    for (const auto& point : before->getPoints()) {
+        live->movePoint(point.id, {point.pos.x + dx, point.pos.y + dy});
+        if (!theOthersToo) break;
+    }
+    auto edit = std::make_unique<SketchEditOp>(live, before, std::make_shared<Sketch>(*live));
+    edit->setSketchId(sketch);
+    if (!p.push(std::move(edit))) return false;
+    const int first = rederiveSketchDrivenOps(*p.hist, *p.doc, sketch);
+    if (first < 0) return false;
+    pinSketchesForReplay(*p.hist, *p.doc, {sketch}, first);
+    const bool ok = p.hist->editStep(first, *p.doc, true);
+    p.doc->clearCascadeSketchOverrides();
+    return ok;
+}
+
+std::string holes(const Project& p) {
+    std::vector<std::string> at;
+    for (TopExp_Explorer e(p.doc->getBody(p.body()), TopAbs_FACE); e.More(); e.Next()) {
+        const BRepAdaptor_Surface face(TopoDS::Face(e.Current()));
+        if (face.GetType() != GeomAbs_Cylinder) continue;
+        const gp_Pnt c = face.Cylinder().Location();
+        char text[40];
+        std::snprintf(text, sizeof(text), "(%.2f, %.2f)", c.X(), c.Y());
+        at.push_back(text);
+    }
+    std::sort(at.begin(), at.end());
+    std::string out;
+    for (const std::string& s : at) out += s;
+    return out;
+}
+
+} // namespace
+
+TEST(MovedHoleReopen, TheHoleGoesWhereTheSketchHasIt) {
+    for (bool all : {false, true}) {
+        const std::string rest = all ? "(30.00, 20.00)(45.00, 20.00)" : "";
+        for (float step : {1.0f, 2.5f, 8.0f}) {
+            SCOPED_TRACE(std::string(all ? "all" : "one") + " of the circles, " +
+                         std::to_string(step) + " mm");
+            int sketch = -1;
+            const Project saved = plateWithHoles(all, sketch);
+            Project p = reopened(saved);
+            char want[80];
+            for (int i = 1; i <= 3; ++i) {
+                ASSERT_TRUE(moveFirstHole(p, sketch, 0, step / (i == 2 ? -2 : 1)));
+                const float y = 20 + step * (i == 1 ? 1.0f : i == 2 ? 0.5f : 1.5f);
+                std::snprintf(want, sizeof(want), "(15.00, %.2f)", y);
+                EXPECT_EQ(holes(p), want + rest) << "change " << i;
+                if (i != 2) p = reopened(p);
+                EXPECT_EQ(holes(p), want + rest) << "reopened after change " << i;
+            }
+            ASSERT_TRUE(p.hist->editStep(0, *p.doc, true));
+            EXPECT_EQ(holes(p), want + rest) << "Apply Changes on the plate";
+        }
+    }
+}
+
+// 1.8.0 let the hole follow as long as the project was open, and then wrote the points of the
+// first place next to the outline of the last one.
+TEST(MovedHoleReopen, AlsoFromAFileWithPointsOfAnEarlierPlace) {
+    int sketch = -1;
+    Project p = plateWithHoles(false, sketch);
+    auto points = [](const std::string& text) {
+        const size_t from = text.find(";regions=");
+        return text.substr(from, text.find(';', from + 1) - from);
+    };
+    const std::string first = points(p.step<ExtrudeOp>(1)->serializeParams());
+    ASSERT_TRUE(moveFirstHole(p, sketch, 0, 8));
+    const std::string now = points(p.step<ExtrudeOp>(1)->serializeParams());
+    ASSERT_NE(first, now) << "the points follow the hole";
+    Project old = reopened(p, false, [&](std::string& params) {
+        if (const size_t at = params.find(now); at != std::string::npos) params.replace(at, now.size(), first);
+    });
+    EXPECT_EQ(holes(old), "(15.00, 28.00)");
+    ASSERT_TRUE(moveFirstHole(old, sketch, 9, 0));
+    EXPECT_EQ(holes(old), "(24.00, 28.00)");
+}
+
+// The circles that were left out move as well, and are not taken for new ones. Files from
+// before 1.8.0 do not say whether an extrude was made from picked contours; one drawn later
+// is added to it then.
+TEST(MovedHoleReopen, TheCirclesLeftOutStayLeftOut) {
+    int sketch = -1;
+    const Project saved = plateWithHoles(false, sketch);
+    Project p = reopened(saved, false, [](std::string& params) {
+        const size_t at = params.find(";scope=1");
+        if (at == std::string::npos) return;
+        params.erase(at, params.find(";known=") - at);   // and the signatures behind it
+    });
+    float y = 20;
+    for (float step : {8.0f, -8.0f, 3.0f, 9.0f, -12.0f}) {
+        y += step;
+        ASSERT_TRUE(moveFirstHole(p, sketch, 0, step, true));
+        char want[40];
+        std::snprintf(want, sizeof(want), "(15.00, %.2f)", y);
+        EXPECT_EQ(holes(p), want) << "all circles moved by " << step;
+    }
+    // A circle that is drawn now does count as new.
+    const auto live = p.doc->getSketch(sketch);
+    const auto before = std::make_shared<Sketch>(*live);
+    live->addCircle(live->addPoint({52, 8}), 2);
+    auto edit = std::make_unique<SketchEditOp>(live, before, std::make_shared<Sketch>(*live));
+    edit->setSketchId(sketch);
+    ASSERT_TRUE(p.push(std::move(edit)));
+    ASSERT_TRUE(moveFirstHole(p, sketch, 0, 7, true));
+    EXPECT_EQ(holes(p), "(15.00, 27.00)(52.00, 15.00)");
 }
