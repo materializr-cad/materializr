@@ -11,6 +11,7 @@
 #include "modeling/FaceTweak.h"
 
 #include <BRepAdaptor_Surface.hxx>
+#include <BRepBuilderAPI_Transform.hxx>
 #include <BRepGProp.hxx>
 #include <BRepPrimAPI_MakeBox.hxx>
 #include <BRepPrimAPI_MakeCylinder.hxx>
@@ -27,6 +28,7 @@
 #include <gp_Trsf.hxx>
 
 #include <cmath>
+#include <vector>
 
 using namespace materializr;
 
@@ -284,6 +286,37 @@ TEST(FaceTweak, AClosedCavityStays) {
     EXPECT_NEAR(vol(r.shape), vol(full.shape) - 4800, 1e-6);
     EXPECT_EQ(faceCount(r.shape), 12);
     EXPECT_TRUE(BRepCheck_Analyzer(r.shape).IsValid());
+}
+
+// The body that goes in is the document's. It stayed as it was only by luck: the repair of
+// the rebuilt faces wrote into edges they share with it, so a refusal could leave a broken
+// part behind.
+TEST(FaceTweak, TheBodyItStartsFromIsNotTouched) {
+    gp_Trsf mirror;
+    mirror.SetMirror(gp_Ax2(gp_Pnt(0, 0, 0), gp_Dir(1, 0, 0)));
+    int tried = 0;
+    for (int kind = 0; kind < 4; ++kind)
+        for (int side = 0; side < 6; ++side)
+            for (const gp_Dir axis : {gp_Dir(1, 0, 0), gp_Dir(0, 1, 0), gp_Dir(0, 0, 1)}) {
+                TopoDS_Shape body = kind % 2 ? BRepPrimAPI_MakeCylinder(8, 35).Shape()
+                                             : BRepPrimAPI_MakeBox(30, 20, 10).Shape();
+                if (kind > 1) body = BRepBuilderAPI_Transform(body, mirror, Standard_True).Shape();
+                std::vector<TopoDS_Face> flat;
+                for (TopExp_Explorer ex(body, TopAbs_FACE); ex.More(); ex.Next())
+                    if (BRepAdaptor_Surface(TopoDS::Face(ex.Current())).GetType() == GeomAbs_Plane)
+                        flat.push_back(TopoDS::Face(ex.Current()));
+                if (side >= static_cast<int>(flat.size())) continue;
+                ASSERT_TRUE(BRepCheck_Analyzer(body).IsValid());
+                GProp_GProps g;
+                BRepGProp::SurfaceProperties(flat[side], g);
+                gp_Trsf tilt;
+                tilt.SetRotation(gp_Ax1(g.CentreOfMass(), axis), 0.1);
+                const bool ok = materializr::tweak::moveFace(body, flat[side], tilt).ok();
+                ++tried;
+                EXPECT_TRUE(BRepCheck_Analyzer(body).IsValid())
+                    << "body " << kind << ", side " << side << (ok ? "" : " (refused)");
+            }
+    EXPECT_GE(tried, 40);
 }
 
 TEST(FaceTweak, AFaceFromAnotherBodyIsRefused) {

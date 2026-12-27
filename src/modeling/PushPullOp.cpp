@@ -923,6 +923,7 @@ bool PushPullOp::execute(Document& doc) {
             BRepAlgoAPI_Cut cut;
             cut.SetArguments(args);
             cut.SetTools(tools);
+            materializr::keepOperands(cut);
             cut.SetRunParallel(true);
              cut.Build(batchScope.Next()); 
             if (cut.IsDone()) {

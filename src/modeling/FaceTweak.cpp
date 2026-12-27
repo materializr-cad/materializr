@@ -12,6 +12,7 @@
 #include <BRepTools.hxx>
 #include <BRepTools_WireExplorer.hxx>
 #include <BRep_Builder.hxx>
+#include <BRepBuilderAPI_Copy.hxx>
 #include <BRep_Tool.hxx>
 #include <GProp_GProps.hxx>
 #include <GeomAPI_IntCS.hxx>
@@ -150,11 +151,11 @@ const char* refusalText(Refusal r) {
     return "";
 }
 
-// `body` is one solid here, see moveFace() below.
-static Result moveFaceOfSolid(const TopoDS_Shape& body, const TopoDS_Face& face,
+// `given` is one solid here, see moveFace() below.
+static Result moveFaceOfSolid(const TopoDS_Shape& given, const TopoDS_Face& picked,
                 const gp_Trsf& xf) {
     Result res;
-    if (body.IsNull() || face.IsNull()) {
+    if (given.IsNull() || picked.IsNull()) {
         res.refusal = Refusal::FaceNotFound;
         return res;
     }
@@ -162,10 +163,23 @@ static Result moveFaceOfSolid(const TopoDS_Shape& body, const TopoDS_Face& face,
     try {
         OCC_CATCH_SIGNALS
 
-        bool onBody = false;
-        for (TopExp_Explorer ex(body, TopAbs_FACE); ex.More(); ex.Next())
-            if (ex.Current().IsSame(face)) { onBody = true; break; }
-        if (!onBody) { res.refusal = Refusal::FaceNotFound; return res; }
+        TopTools_IndexedMapOfShape givenFaces, ownFaces;
+        TopExp::MapShapes(given, TopAbs_FACE, givenFaces);
+        const int index = givenFaces.FindIndex(picked);
+        if (index <= 0) { res.refusal = Refusal::FaceNotFound; return res; }
+
+        // Everything below works on edges of its own (the curves and surfaces are
+        // shared). ShapeFix_Face writes into the edges a rebuilt face has in common with
+        // the faces around it, and those are the document's: the body could be invalid
+        // after a refusal, or after a mere preview.
+        const TopoDS_Shape body = BRepBuilderAPI_Copy(given, Standard_False).Shape();
+        TopExp::MapShapes(body, TopAbs_FACE, ownFaces);
+        if (ownFaces.Extent() != givenFaces.Extent()) {
+            res.refusal = Refusal::BuildFailed;
+            return res;
+        }
+        const TopoDS_Face face =
+            TopoDS::Face(ownFaces(index).Oriented(picked.Orientation()));
 
         gp_Pln planeF;
         if (!planeOf(face, planeF)) { res.refusal = Refusal::NotPlanar; return res; }

@@ -1622,3 +1622,8 @@ add_test(NAME test_slanted_extrude COMMAND test_slanted_extrude)
 add_executable(test_engraving_turns_along test_engraving_turns_along.cpp)
 target_link_libraries(test_engraving_turns_along PRIVATE materializr_core gtest gtest_main)
 add_test(NAME test_engraving_turns_along COMMAND test_engraving_turns_along)
+
+# test_starting_body_stays - a step leaves the body it starts from as it is
+add_executable(test_starting_body_stays test_starting_body_stays.cpp)
+target_link_libraries(test_starting_body_stays PRIVATE materializr_core gtest gtest_main)
+add_test(NAME test_starting_body_stays COMMAND test_starting_body_stays)

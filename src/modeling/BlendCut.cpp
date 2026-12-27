@@ -1,3 +1,4 @@
+#include "BoolArgs.h"
 #include "BlendCut.h"
 
 #include <BRepAdaptor_Curve.hxx>
@@ -450,7 +451,9 @@ bool applyCut(const TopoDS_Shape& body, const std::vector<Tool>& tools,
     bb.MakeCompound(comp);
     for (const auto& t : tools) bb.Add(comp, t.solid);
 
-    BRepAlgoAPI_Cut cut(body, comp);
+    BRepAlgoAPI_Cut cut;
+    setBooleanShapes(cut, body, comp);
+    cut.Build();
     if (!cut.IsDone()) return false;
     TopoDS_Shape res = cut.Shape();
     if (res.IsNull()) return false;
