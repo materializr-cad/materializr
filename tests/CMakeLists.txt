@@ -1048,6 +1048,12 @@ add_executable(test_moveface_hollow test_moveface_hollow.cpp)
 target_link_libraries(test_moveface_hollow PRIVATE materializr_core gtest gtest_main)
 add_test(NAME test_moveface_hollow COMMAND test_moveface_hollow)
 
+# test_move_face_keeps_features - Move Face keeps holes, pockets, bosses and roundings, or
+# is refused; it used to fill them, and now and then crippled the body
+add_executable(test_move_face_keeps_features test_move_face_keeps_features.cpp)
+target_link_libraries(test_move_face_keeps_features PRIVATE materializr_core gtest gtest_main)
+add_test(NAME test_move_face_keeps_features COMMAND test_move_face_keeps_features)
+
 # test_reopened_step_settings - Move Face from a project file still knows its angle, size
 # and holes; Remove Feature and Move Hole find their face on a rebuilt body
 add_executable(test_reopened_step_settings test_reopened_step_settings.cpp)

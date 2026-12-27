@@ -1465,6 +1465,8 @@ inline const TrEntry kZhCatalogue[] = {
     { "Chamfer couldn't be built on those edges - the result wasn't valid geometry. Try a smaller size or fewer edges.", "无法在这些边上构建倒角 - 结果不是有效几何。请试试更小的尺寸或更少的边。" },
     { "Only simple through-holes can be moved for now - not pockets, countersunk, or stepped holes.", "目前只能移动简单的通孔 - 沉孔、台阶孔等不行。" },
     { "Move Face needs a flat face - pick a planar face.", "移动面需要一个平面面 - 请选一个平面。" },
+    { "This face can't be moved like that. A hole, pocket, boss or fillet in the walls around it may be in the way.", "无法这样移动此面。可能是周围壁面上的孔、凹槽、凸台或圆角造成了阻碍。" },
+    { "This face can't be tilted like that. Something in the walls around it may be in the way - try Local (rebuild neighbours).", "无法这样倾斜此面。可能是周围壁面上的某些特征造成了阻碍 - 请尝试“局部（重建邻面）”。" },
     { "Hollow body: the preview stays put - the change applies when you release (re-shelled automatically).", "掏空实体：预览保持不动 - 松手后才应用改动（会自动重新抽壳）。" },
     { "Union couldn't make a valid solid from these bodies - they may not overlap, share a coincident face, or the geometry is too degenerate.", "合并无法从这些实体生成有效实体 - 它们可能不重叠、不共享重合面，或几何过于退化。" },
     { "Intersect couldn't make a valid solid from these bodies - they may not overlap, share a coincident face, or the geometry is too degenerate.", "相交无法从这些实体生成有效实体 - 它们可能不重叠、不共享重合面，或几何过于退化。" },

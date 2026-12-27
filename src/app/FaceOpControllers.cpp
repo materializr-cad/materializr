@@ -2074,6 +2074,10 @@ void MoveFaceController::commitMoveFace(const IopContext& ctx) {
                          (m_st.faceXformKind == FaceXform::Rotate && m_st.moveFaceIsTwist) ? "twist"
                          : m_st.faceXformKind == FaceXform::Rotate ? "tilt"
                          : m_st.faceXformKind == FaceXform::Scale ? "scale" : "move");
+        else if (m_st.faceXformKind == FaceXform::Rotate && !m_st.moveFaceIsTwist)
+            ctx.toast(materializr::tr("This face can't be tilted like that. Something in the walls around it may be in the way - try Local (rebuild neighbours)."));
+        else
+            ctx.toast(materializr::tr("This face can't be moved like that. A hole, pocket, boss or fillet in the walls around it may be in the way."));
     }
 
     // Re-select the moved face in the REBUILT body, so the highlight + the next
