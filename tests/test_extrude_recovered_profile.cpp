@@ -32,6 +32,7 @@
 #include <gp_Trsf.hxx>
 #include <gp_Vec.hxx>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <map>
@@ -341,11 +342,18 @@ struct Rig {
         return nullptr;
     }
 
-    void moveRegionAAway() {   // every recorded point now misses
-        for (int id : {a, b, c, d}) {
-            const glm::vec2 p = sk->getPoint(id)->pos;
-            sk->movePoint(id, {p.x, p.y + 30});
+    // Region A is deleted and another one drawn beside it: every recorded point misses.
+    // (Lines that are only moved take the step along, see test_moved_sketch_reopen.)
+    void replaceRegionA() {
+        std::vector<int> around;
+        for (const auto& line : sk->getLines()) {
+            const std::vector<int> corners{a, b, c, d};
+            if (std::count(corners.begin(), corners.end(), line.startPointId) &&
+                std::count(corners.begin(), corners.end(), line.endPointId))
+                around.push_back(line.id);
         }
+        for (int id : around) sk->removeElement(id);
+        sk->addRectangle({0, 30}, {10, 40});
     }
     void widenA(float w) { sk->movePoint(b, {w, 0}); sk->movePoint(c, {w, 10}); }
 
@@ -486,7 +494,7 @@ TEST(ExtrudeStoredOutline, StandsInWhenTheRegionIsGone) {
         ExtrudeOp* op = rig.extrudeA();
         ASSERT_NE(op, nullptr);
         auto re = rig.reloadNothingToRecover(op->serializeForSave());
-        rig.moveRegionAAway();
+        rig.replaceRegionA();
         rig.rerun(*re);
         rig.expectMade(500, 5, 5);
     }
@@ -508,7 +516,7 @@ TEST(ExtrudeStoredOutline, SketchMovedInItsPlaneBeforeTheSave) {
     rig.expectMade(500, 25, 5);
 
     auto re = rig.reloadNothingToRecover(rig.extrude()->serializeForSave());
-    rig.moveRegionAAway();
+    rig.replaceRegionA();
     rig.rerun(*re);
     rig.expectMade(500, 25, 5);
 }
@@ -526,7 +534,7 @@ TEST(ExtrudeStoredOutline, SketchMovedOutOfATiltedPlaneBeforeTheSave) {
     rig.expectMade(500, 5, 5, 3 + kDist / 2);
 
     auto re = rig.reloadNothingToRecover(rig.extrude()->serializeForSave());
-    rig.moveRegionAAway();
+    rig.replaceRegionA();
     rig.rerun(*re);
     rig.expectMade(500, 5, 5, 3 + kDist / 2);
 }
@@ -538,7 +546,7 @@ TEST(ExtrudeStoredOutline, FollowsASketchMovedAfterTheReload) {
     ASSERT_NE(op, nullptr);
     auto re = rig.reloadNothingToRecover(op->serializeForSave());
     rig.sk->setPlane(rig.start.Translated(gp_Vec(20, 0, 0)));
-    rig.moveRegionAAway();
+    rig.replaceRegionA();
     rig.rerun(*re);
     rig.expectMade(500, 25, 5);
 }
@@ -560,7 +568,7 @@ TEST(ExtrudeStoredOutline, SameResultAsTheRecoveredOne) {
                 // with its own sketch, which is what the outline is for (#53).
                 if (merge) rig.sk->removeElement(rig.divider);
                 auto re = rig.reopen(text);
-                if (!merge) rig.moveRegionAAway();
+                if (!merge) rig.replaceRegionA();
                 rig.rerun(*re);
                 rig.expectMade(500, 5, 5);
             }
@@ -769,7 +777,7 @@ TEST(ExtrudeStretchAfterReopen, RegionGoneOnLoadIsNotAgreement) {
         Rig rig(m, /*neighbour=*/true);
         ExtrudeOp* op = rig.extrudeA();
         ASSERT_NE(op, nullptr);
-        rig.moveRegionAAway();
+        rig.replaceRegionA();
         auto re = rig.reopen(*op);
         rig.sk->movePoint(rig.a, {0, 0});
         rig.sk->movePoint(rig.b, {10, 0});
@@ -805,7 +813,7 @@ TEST(ExtrudeStretchAfterReopen, OutlineStillStandsInWhenTheRegionIsGone) {
         ExtrudeOp* op = rig.extrudeA();
         ASSERT_NE(op, nullptr);
         auto re = rig.reopen(*op);
-        rig.moveRegionAAway();
+        rig.replaceRegionA();
         rig.rerun(*re);
         rig.expectMade(500, 5, 5);
     }
@@ -860,7 +868,7 @@ TEST(ExtrudeStretchAfterReopen, BothSidesOutlineIsNotDoubled) {
     GProp_GProps g;
     BRepGProp::VolumeProperties(rig.doc.getBody(rig.made), g);
     auto re = rig.reopen(*op);
-    rig.moveRegionAAway();
+    rig.replaceRegionA();
     rig.rerun(*re);
     rig.expectMade(g.Mass(), 5, 5, 0);
 }
@@ -888,8 +896,10 @@ TEST(ExtrudeStretchAfterReopen, BothSidesWithDifferentRegionsKeepsBoth) {
     const double removed = was.Mass() - now.Mass();
     ASSERT_GT(removed, 1.0);
     auto re = rig.reopen(withoutOutline(op->serializeForSave()));
-    for (const auto& pt : rig.sk->getPoints())
-        rig.sk->movePoint(pt.id, {pt.pos.x, pt.pos.y + 30});
+    std::vector<int> lines;
+    for (const auto& line : rig.sk->getLines()) lines.push_back(line.id);
+    for (int id : lines) rig.sk->removeElement(id);
+    rig.sk->addRectangle({0, 30}, {10, 40});
     rig.rerun(*re);
     rig.expectMade(removed, 40, 5, 0);
 }
@@ -906,7 +916,7 @@ TEST(ExtrudeStretchAfterReopen, DraftedBodyDoesNotDriftWithEveryReopen) {
     drafted->setDraftAngle(3.0);
     ASSERT_TRUE(drafted->execute(rig.doc));
     rig.made = drafted->createdBodyId();
-    rig.moveRegionAAway();
+    rig.replaceRegionA();
     std::unique_ptr<ExtrudeOp> last = std::move(drafted);
     double volume[3];
     for (double& v : volume) {
@@ -931,7 +941,7 @@ TEST(ExtrudeStretchAfterReopen, NewBodyOutlineFollowsAMovedSketch) {
     rig.rerun(*first);
     rig.expectMade(500, 25, 5);
     auto second = rig.reopen(*first);
-    rig.moveRegionAAway();
+    rig.replaceRegionA();
     rig.rerun(*second);
     rig.expectMade(500, 25, 5);
 }

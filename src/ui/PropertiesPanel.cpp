@@ -7,6 +7,7 @@
 #include "core/Material.h"
 #include "MaterialPicker.h"
 #include "../app/AsyncJob.h"
+#include <vector>
 #include <TopExp_Explorer.hxx>
 #include <BRepAdaptor_Surface.hxx>
 #include <BRepAdaptor_Curve.hxx>
@@ -426,6 +427,10 @@ void PropertiesPanel::renderContent() {
              m_selection->primaryType() == SelectionType::Body) {
         const auto& sel = m_selection->getSelection();
         int bodyId = sel[0].bodyId;
+        // The body of a preview can be gone while it is still selected, for a frame or
+        // two. Asking for it threw, and the frame was given up.
+        const std::vector<int> bodies = m_document->getAllBodyIds();
+        if (std::find(bodies.begin(), bodies.end(), bodyId) == bodies.end()) return;
 
         // Header
         ImGui::TextColored(materializr::accentText(), "%s", materializr::tr("Body Properties"));
