@@ -54,7 +54,7 @@ TEST(SlantedExtrude, IsTheSamePartWhereverTheSketchLies) {
                 // The end in the sketch is the outline, the other one is smaller (or larger)
                 // by the lean on every side.
                 const double in = 15.0 * lean * (draft > 0 ? 1 : -1);
-                double drawn = 0, far = 0;
+                double drawn = 0, end = 0;
                 for (TopExp_Explorer e(part, TopAbs_FACE); e.More(); e.Next()) {
                     const BRepAdaptor_Surface face(TopoDS::Face(e.Current()));
                     ASSERT_EQ(face.GetType(), GeomAbs_Plane);
@@ -62,9 +62,9 @@ TEST(SlantedExtrude, IsTheSamePartWhereverTheSketchLies) {
                     GProp_GProps g;
                     BRepGProp::SurfaceProperties(e.Current(), g);
                     const bool here = gp_Pln(places[i]).Distance(g.CentreOfMass()) < 1e-6;
-                    (here ? drawn : far) = g.Mass();
+                    (here ? drawn : end) = g.Mass();
                 }
                 EXPECT_NEAR(drawn, 30.0 * 20.0, 1e-3);
-                EXPECT_NEAR(far, (30.0 - 2 * in) * (20.0 - 2 * in), 1e-3);
+                EXPECT_NEAR(end, (30.0 - 2 * in) * (20.0 - 2 * in), 1e-3);
             }
 }
