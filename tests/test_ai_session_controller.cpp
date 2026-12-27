@@ -439,6 +439,28 @@ TEST(AiSessionController, CancelStopsAnInFlightTurnAndSurfacesItAsNotAnError) {
     EXPECT_EQ(last.text, "Cancelled.");
 }
 
+// The assistant is switched off while an answer is on its way. The answer is a tool call, and
+// poll() would carry it out.
+TEST(AiSessionController, AbandonDropsTheAnswerInsteadOfCarryingItOut) {
+    Document doc;
+    History hist;
+    PluginContext ctx = makeCtx(doc, hist);
+    AiSessionController sess(std::make_unique<ScriptedClient>(std::vector<LlmTurnResult>{
+        toolCall("call_1", "add_box", {{"width", 10.0}, {"height", 10.0}, {"depth", 10.0}}),
+        finalText("Made your box.")}));
+
+    EXPECT_TRUE(sess.abandon()) << "nothing is running yet";
+    sess.submitPrompt("make a box");
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (!sess.abandon() && std::chrono::steady_clock::now() < deadline)
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+
+    EXPECT_FALSE(sess.isBusy());
+    sess.poll(ctx);
+    EXPECT_TRUE(doc.getAllBodyIds().empty());
+    EXPECT_EQ(hist.stepCount(), 0);
+}
+
 TEST(AiSessionController, CancelWithNothingInFlightIsANoOp) {
     Document doc;
     History hist;

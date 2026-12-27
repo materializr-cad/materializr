@@ -68,6 +68,11 @@ void renderOverlay(materializr::PluginContext& ctx) {
     static char inputBuf[2048] = {};
 
     const auto& ai = ctx.aiSettings();
+    if (!ai.enabled) {
+        g_overlayOpen = false;
+        if (g_session) g_session->abandon();
+        return;
+    }
     AiSessionController& session = sessionFor(ai);
     // Poll unconditionally so an in-flight turn keeps advancing even while
     // the window is collapsed or closed - otherwise isBusy() never clears.
@@ -199,6 +204,7 @@ REGISTER_PLUGIN(AiAssistant, [](materializr::PluginContext& ctx) {
     ctx.registerToolbarButton({"AI Assistant", "AI Assistant",
         materializr::SelectionContext::Always, 100,
         [](materializr::PluginContext&) { g_overlayOpen = !g_overlayOpen; },
-        nullptr, "Open the AI Assistant chat."});
+        nullptr, "Open the AI Assistant chat.",
+        [](const materializr::PluginContext& c) { return c.aiSettings().enabled; }});
     ctx.registerOverlay({"AI Assistant", 100, renderOverlay});
 });

@@ -1294,6 +1294,8 @@
  "Boundary Fill": "邊界填充",
  "Assembly": "裝配",
  "AI Assistant": "AI 助手",
+ "Show the AI Assistant": "顯示 AI 助手",
+ "Off: there is no AI button anywhere, and nothing is sent. Your key and model stay saved.": "關閉後：任何介面都沒有 AI 按鈕，也不會傳送任何內容。您的金鑰和模型仍會保留。",
  "Open the AI Assistant chat.": "開啟 AI 助手對話。",
  "Provider": "服務商",
  "OpenAI-compatible (OpenAI/Ollama/LM Studio)": "兼容 OpenAI（OpenAI/Ollama/LM Studio）",

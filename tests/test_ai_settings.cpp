@@ -44,6 +44,19 @@ TEST(AiSettings, RoundTripsThroughTheCfgFile) {
     fs::remove(p);
 }
 
+TEST(AiSettings, SwitchedOffStaysOffAndKeepsTheKey) {
+    EXPECT_TRUE(AppSettings{}.ai.enabled);
+    const std::string p = tmpCfg("off");
+    AppSettings s;
+    s.ai.enabled = false;
+    s.ai.anthropicApiKey = "sk-ant-test123";
+    ASSERT_TRUE(SettingsIO::save(p, s));
+    const AppSettings loaded = SettingsIO::load(p);
+    EXPECT_FALSE(loaded.ai.enabled);
+    EXPECT_EQ(loaded.ai.anthropicApiKey, "sk-ant-test123");
+    fs::remove(p);
+}
+
 TEST(AiSettings, DefaultsToAnthropicWithNoKeys) {
     AppSettings s;
     EXPECT_EQ(s.ai.provider, AiProvider::Anthropic);

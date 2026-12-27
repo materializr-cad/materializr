@@ -260,6 +260,7 @@ std::vector<Toolbar::RailTool> Toolbar::railTools() const {
             const auto& c = contribs[i];
             if (!((1 << static_cast<int>(c.context)) & contextMask)) continue;
             if (m_historyLocked && worksOnBodies(c.context)) continue;
+            if (c.shown && m_pluginCtx && !c.shown(*m_pluginCtx)) continue;
             // Base construction creation is covered by the shared Construct
             // menu ("New Plane/Axis…", renderConstructionMenuItems) which the
             // rail's Construct group and the im-touch + FAB both host - rail
@@ -687,6 +688,7 @@ void Toolbar::renderPluginButtons(int contextMask) {
         auto& c = contribs[i];
         if (!((1 << static_cast<int>(c.context)) & contextMask)) continue;
         if (m_historyLocked && worksOnBodies(c.context)) continue;
+        if (c.shown && !c.shown(*m_pluginCtx)) continue;
         if (c.section != lastSection) {
             if (!lastSection.empty()) ImGui::Separator();
             ImGui::TextColored(materializr::accentText(), "%s", materializr::tr(c.section.c_str()));

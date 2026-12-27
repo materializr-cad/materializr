@@ -1303,6 +1303,8 @@ inline const TrEntry kRuCatalogue[] = {
     { "Boundary Fill", "Заполнение границ" },
     { "Assembly", "Сборка" },
     { "AI Assistant", "ИИ-ассистент" },
+    { "Show the AI Assistant", "Показывать ИИ-ассистента" },
+    { "Off: there is no AI button anywhere, and nothing is sent. Your key and model stay saved.", "Выключено: кнопки ИИ нигде нет, и ничего не отправляется. Ключ и модель остаются сохранёнными." },
     { "Open the AI Assistant chat.", "Открыть чат ИИ-ассистента." },
     { "Provider", "Провайдер" },
     { "OpenAI-compatible (OpenAI/Ollama/LM Studio)", "Совместимый с OpenAI (OpenAI/Ollama/LM Studio)" },

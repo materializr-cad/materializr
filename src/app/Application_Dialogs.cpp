@@ -739,6 +739,11 @@ void Application::renderSettings() {
 
 #if !defined(MZ_MOBILE)
                 if (ImGui::BeginTabItem(materializr::tr("AI Assistant###AI Assistant"))) {
+                    if (ImGui::Checkbox(materializr::tr("Show the AI Assistant"), &m_aiSettings.enabled))
+                        changed = true;
+                    ImGui::SetItemTooltip("%s", materializr::tr("Off: there is no AI button anywhere, and nothing is sent. Your key and model stay saved."));
+                    // Off means off: greyed out, Test Connection included.
+                    ImGui::BeginDisabled(!m_aiSettings.enabled);
                     static char anthropicKeyBuf[256] = {};
                     static char anthropicModelBuf[128] = {};
                     static char openAiKeyBuf[256] = {};
@@ -835,6 +840,7 @@ void Application::renderSettings() {
                                                              : ImVec4(0.4f, 1.0f, 0.4f, 1.0f),
                                            "%s", testResultText.c_str());
                     }
+                    ImGui::EndDisabled();
                     ImGui::EndTabItem();
                 }
 #endif // !defined(MZ_MOBILE)
