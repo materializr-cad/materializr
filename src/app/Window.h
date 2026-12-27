@@ -83,6 +83,8 @@ public:
     // Files dropped onto the window (SDL_DROPFILE), oldest first. Drains the
     // queue. Desktop only in practice - mobile never produces drop events.
     std::vector<std::string> takeDroppedFiles();
+    // Put a file into that queue, as if it had been dropped.
+    void addDroppedFile(std::string path) { m_droppedFiles.push_back(std::move(path)); }
 
     // The ImGui platform backend (SDL) for this window. Owned here so nothing
     // outside Window needs to know which windowing library is underneath:

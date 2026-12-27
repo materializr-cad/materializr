@@ -1,4 +1,5 @@
 #include "app/Application.h"
+#include "app/CliOptions.h"
 #include "core/LogCapture.h"
 #include "core/Verbose.h"
 #include "core/WinStdio.h"
@@ -67,47 +68,13 @@ void installCrashBacktrace() {
 // 0xC0000409 in ucrtbase.dll, size 4096 returns 0.
 constexpr std::size_t kStdioBufSize = 4096;
 
-struct CliOptions {
-    bool safeMode = false;
-    bool wantHelp = false;
-    bool verbose  = false;
-    const char* logPath = "/tmp/materializr.log";
-    float uiScale = 0.0f;   // desktop UI scale override; 0 = use the saved setting
-    bool  forceX11 = false; // Linux: skip native Wayland, use X11/XWayland
-};
-
-CliOptions parseArgs(int argc, char* argv[]) {
-    CliOptions o;
-    for (int i = 1; i < argc; ++i) {
-        const char* a = argv[i];
-        if (std::strcmp(a, "--safe-mode")      == 0 ||
-            std::strcmp(a, "--safe-graphics")  == 0 ||
-            std::strcmp(a, "--low-graphics")   == 0) {
-            o.safeMode = true;
-        } else if (std::strcmp(a, "--help") == 0 || std::strcmp(a, "-h") == 0) {
-            o.wantHelp = true;
-        } else if (std::strcmp(a, "--verbose") == 0 || std::strcmp(a, "-v") == 0) {
-            o.verbose = true;
-        } else if (std::strcmp(a, "--log") == 0 && i + 1 < argc) {
-            o.verbose = true;
-            o.logPath = argv[++i];
-        } else if ((std::strcmp(a, "--ui-scale") == 0 ||
-                    std::strcmp(a, "--scale") == 0) && i + 1 < argc) {
-            o.uiScale = static_cast<float>(std::atof(argv[++i]));
-        } else if (std::strcmp(a, "--x11") == 0) {
-            o.forceX11 = true;
-        } else if (std::strcmp(a, "--hidpi") == 0) {
-            o.uiScale = 2.0f;   // shortcut for the common high-DPI case
-        }
-    }
-    return o;
-}
-
 void printHelp() {
     std::cout <<
         "Materializr - parametric 3D CAD\n"
         "\n"
-        "Usage: materializr [options]\n"
+        "Usage: materializr [options] [file ...]\n"
+        "\n"
+        "Each project file opens in its own tab.\n"
         "\n"
         "Options:\n"
         "  --safe-mode | --safe-graphics | --low-graphics\n"
@@ -173,7 +140,7 @@ int main(int argc, char* argv[]) {
     // (MSVC treats _IOLBF as full buffering, so that intent is Linux-only -
     // but the call must still pass a valid size there. See kStdioBufSize.)
     std::setvbuf(stdout, nullptr, _IOLBF, kStdioBufSize);
-    CliOptions opts = parseArgs(argc, argv);
+    const materializr::CliOptions opts = materializr::parseArgs(argc, argv);
     if (opts.wantHelp) {
         printHelp();
         return 0;
@@ -214,6 +181,7 @@ int main(int argc, char* argv[]) {
 
     try {
         materializr::Application app(opts.safeMode, opts.uiScale);
+        app.openAtStart(opts.files);
         app.run();
     } catch (const Standard_Failure& e) {
         // OCCT's exceptions do NOT derive from std::exception, so the catch

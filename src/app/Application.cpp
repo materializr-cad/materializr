@@ -3443,8 +3443,13 @@ void Application::run() {
             // Files dropped on the window. Drained only here (not in the
             // nested progress-window pumps, which also call pollEvents) so an
             // import never starts from inside another import's frame pump.
-            auto dropped = m_window->takeDroppedFiles();
-            if (!dropped.empty()) handleDroppedFiles(dropped);
+            // They wait until queued work is done. At startup that is the tabs of the
+            // last session: a project opened before or among them ended up behind them,
+            // or in a tab that was then filled with another project.
+            if (m_deferredHeavy.empty()) {
+                auto dropped = m_window->takeDroppedFiles();
+                if (!dropped.empty()) handleDroppedFiles(dropped);
+            }
         }
         // Start of this iteration's frame budget - read by the frame-rate cap
         // at the bottom of the loop (measured after the event wait so the

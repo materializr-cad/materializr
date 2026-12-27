@@ -124,6 +124,11 @@ public:
 
     void run();
 
+    // Open these files once the program is up: what it was started with, by a
+    // double-click on a project or on the command line. They take the same way as
+    // files dropped on the window.
+    void openAtStart(const std::vector<std::string>& files);
+
 private:
 #ifdef MZR_PARALLEL_MESH_TESTING
     friend struct ParallelMeshTestAccess;
