@@ -572,6 +572,7 @@ bool timedBooleanBuild(OP& op, const TopoDS_Shape& a, const TopTools_ListOfShape
     la.Append(a);
     op.SetArguments(la);
     op.SetTools(tools);
+    materializr::keepOperands(op);
     op.SetRunParallel(Standard_True);
     Handle(ExtrudeTimeBox) tb = new ExtrudeTimeBox(45.0, std::move(sink),
                                                    materializr::tr("Extrude"));

@@ -1,3 +1,4 @@
+#include "BoolArgs.h"
 #include "app/UserAxes.h"
 #include "SplitBodyOp.h"
 #include <cstdio>
@@ -77,6 +78,7 @@ bool SplitBodyOp::execute(Document& doc) {
         BRepAlgoAPI_Splitter splitter;
         splitter.SetArguments(arguments);
         splitter.SetTools(tools);
+        materializr::keepOperands(splitter);
         // Thread-cut bodies carry healed spline faces whose tolerances the
         // splitter rejects without slack ("produced 1 solid" on a plane
         // straight through the body). Same remedy as the thread cut itself.

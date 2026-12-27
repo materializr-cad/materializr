@@ -18,11 +18,19 @@
 //
 // Constructing empty and declaring the operands through this helper keeps one
 // build per boolean and leaves the setters where they read as if they work.
+//
+// The bodies that go in stay as they are (keepOperands). By default the kernel
+// writes into them: it widens the tolerance of an edge or a vertex where the two
+// meet, in the shape it was given. That shape is the one Undo brings back and the
+// next change of the step starts from. It can be invalid afterwards, and a cut on
+// it then took nothing off.
 #include <BRepAlgoAPI_BooleanOperation.hxx>
 #include <TopTools_ListOfShape.hxx>
 #include <TopoDS_Shape.hxx>
 
 namespace materializr {
+
+template <class Algo> inline void keepOperands(Algo& op) { op.SetNonDestructive(Standard_True); }
 
 inline void setBooleanShapes(BRepAlgoAPI_BooleanOperation& op,
                              const TopoDS_Shape& argument,
@@ -32,6 +40,7 @@ inline void setBooleanShapes(BRepAlgoAPI_BooleanOperation& op,
     tools.Append(tool);
     op.SetArguments(args);
     op.SetTools(tools);
+    keepOperands(op);
 }
 
 } // namespace materializr
