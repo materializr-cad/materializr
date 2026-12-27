@@ -343,6 +343,11 @@ bool ProjectSketchOp::rebuildFromSketch(Document& doc) {
     return true;
 }
 
+void ProjectSketchOp::sawTarget(const materializr::Sketch& sketch) {
+    m_targetSeenFrom = sketch.getPlane().Position();
+    m_haveSeenFrom = true;
+}
+
 bool ProjectSketchOp::execute(Document& doc) {
     if (m_bodyId < 0 || m_sketchId < 0 || m_targetFace.IsNull() ||
         m_depth < static_cast<double>(kMinProjectDepthMm)) {
@@ -396,16 +401,29 @@ bool ProjectSketchOp::execute(Document& doc) {
                     // Orientation sanity guard (see MoveFaceOp): a resolution
                     // that flips the face normal is a mis-resolve - keep the
                     // stale handle's behaviour rather than stamp a wrong wall.
+                    // A part that is turned takes its sketches along, so the face
+                    // looks another way by just as much as this sketch does.
                     gp_Vec nOld, nNew;
-                    if (outwardNormal(m_targetFace, nOld) &&
-                        outwardNormal(TopoDS::Face(f), nNew) &&
-                        nOld.Normalized().Dot(nNew.Normalized()) > 0.7) {
+                    const auto sameWay = [&] {
+                        if (!outwardNormal(m_targetFace, nOld) ||
+                            !outwardNormal(TopoDS::Face(f), nNew))
+                            return false;
+                        if (nOld.Normalized().Dot(nNew.Normalized()) > 0.7) return true;
+                        if (!m_haveSeenFrom) return false;
+                        gp_Trsf turned;
+                        turned.SetDisplacement(m_targetSeenFrom, sketch->getPlane().Position());
+                        return nOld.Transformed(turned).Normalized().Dot(nNew.Normalized()) > 0.7;
+                    };
+                    if (sameWay()) {
                         m_targetFace = TopoDS::Face(f);
                         live = true;
                     }
                 }
             }
-            if (live) m_targetOf = m_previousShape;
+            if (live) {
+                m_targetOf = m_previousShape;
+                sawTarget(*sketch);
+            }
         }
 
         // With nothing picked ("All regions"), the regions are the shapes drawn in
@@ -954,6 +972,7 @@ bool ProjectSketchOp::rehydrateFromReload(const ReloadState& state,
     }
     m_targetFace = TopoDS::Face(resolved.front());
     m_targetOf = m_previousShape;
+    if (const auto sketch = doc.getSketch(m_sketchId)) sawTarget(*sketch);
     rebuildFromSketch(doc);
     return true;
 }

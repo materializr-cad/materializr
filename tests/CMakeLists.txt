@@ -1612,3 +1612,13 @@ add_executable(test_save_keeps_file test_save_keeps_file.cpp)
 target_include_directories(test_save_keeps_file PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_save_keeps_file PRIVATE materializr_core gtest gtest_main)
 add_test(NAME test_save_keeps_file COMMAND test_save_keeps_file)
+
+# test_slanted_extrude - Extrude with a draft angle is measured from the sketch
+add_executable(test_slanted_extrude test_slanted_extrude.cpp)
+target_link_libraries(test_slanted_extrude PRIVATE materializr_core gtest gtest_main)
+add_test(NAME test_slanted_extrude COMMAND test_slanted_extrude)
+
+# test_engraving_turns_along - an engraving stays on its side when the part is turned
+add_executable(test_engraving_turns_along test_engraving_turns_along.cpp)
+target_link_libraries(test_engraving_turns_along PRIVATE materializr_core gtest gtest_main)
+add_test(NAME test_engraving_turns_along COMMAND test_engraving_turns_along)
