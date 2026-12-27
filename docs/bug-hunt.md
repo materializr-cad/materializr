@@ -49,6 +49,7 @@ The rules:
 | `refuse` | what is refused changes nothing, and no step leaves a faulty body |
 | `start` | no step damages the body it started from, the one Undo brings back |
 | `turn` | a body that is moved or turned stays the same body |
+| `slide` | a flat face that slides in its plane (Move Face) takes nothing away: no hole, no boss |
 
 ## The loop
 
@@ -125,16 +126,18 @@ Open, somebody should mend them. Take the entry out with the change that does:
 
 - An engraving on the second arm of a swept body can be refused when the body is turned by 90
   degrees or more, and can come back frozen after a reopen.
-- A loft with a tilted face, a fillet and a chamfer: undo everything, and Redo refuses the
-  chamfer (`undo`, `back`, `noop`; the edge is looked for in another place).
 - A chamfer can jump to the edge on the other side when Ruled of the loft under it is
   switched there and back.
 - Move Face does not always come back when a join before it is switched off and on.
+- Push/Pull on a block with a pinched face, and a fillet next to it: the fillet does not come
+  back when the Push/Pull is switched off and on (`toggle`, seed 2030011).
 
 Harmless, nothing to do:
 
 - Push/Pull inwards on the round end of a ruled loft leaves a rim that gets infinitely thin.
   The kernel calls the body faulty; its volume is right.
 - Differences in the last digits after a twist (Move Face) or a thread.
+- A Shell that cannot follow a moved face pauses, with a banner; the face move stays. Redo
+  then stops at that Shell (`undo`).
 - `no end after 60 seconds`: Move Face, Remove Feature and threads are slow on some bodies.
   A fault only when a simple part does it.

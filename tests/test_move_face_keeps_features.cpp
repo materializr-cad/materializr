@@ -4,6 +4,7 @@
 // everything, or be refused and change nothing.
 #include "core/Document.h"
 #include "modeling/MoveFaceOp.h"
+#include "modeling/ShellOp.h"
 
 #include <BRepAdaptor_Surface.hxx>
 #include <BRepAlgoAPI_Cut.hxx>
@@ -106,6 +107,44 @@ TEST(MoveFaceKeepsFeatures, AHoleThroughTheSidesIsNotFilled) {
     refusedAndUntouched(
         BRepAlgoAPI_Cut(block(), rod(gp_Pnt(20, -1, 10), gp_Dir(0, 1, 0), 5, 0.5)).Shape(),
         "small hole");
+    // And a mark of 1 x 0.5 mm, 0.2 mm deep.
+    refusedAndUntouched(
+        BRepAlgoAPI_Cut(block(), BRepPrimAPI_MakeBox(gp_Pnt(20, 0, 10), 1, 0.2, 0.5).Shape()).Shape(),
+        "shallow mark");
+}
+
+// The walls inside a hollow box have nothing behind them that could move along. The move
+// swept material into the hollow, or took it out of the walls.
+TEST(MoveFaceKeepsFeatures, AWallInAHollowDoesNotSweep) {
+    for (const double wall : {0.5, 2.0}) {
+        Document doc;
+        const int id = doc.addBody(block(), "Body");
+        ShellOp shell;
+        shell.setBody(id);
+        shell.setThickness(wall);
+        shell.addFaceToRemove(faceTowards(doc.getBody(id), gp_Dir(0, 0, 1)));
+        ASSERT_TRUE(shell.execute(doc));
+        const TopoDS_Shape body = doc.getBody(id);
+        TopTools_IndexedMapOfShape faces;
+        TopExp::MapShapes(body, TopAbs_FACE, faces);
+        int inside = 0;
+        for (int i = 1; i <= faces.Extent(); ++i) {
+            const TopoDS_Face face = TopoDS::Face(faces(i));
+            Bnd_Box box;
+            BRepBndLib::Add(face, box);
+            double x0, y0, z0, x1, y1, z1;
+            box.Get(x0, y0, z0, x1, y1, z1);
+            if (x0 < 0.1 || y0 < 0.1 || x1 > 39.9 || y1 > 19.9) continue;
+            ++inside;
+            for (Kind kind : kAll) {
+                const Outcome o = move(body, face, kind);
+                EXPECT_FALSE(o.done) << "wall " << wall << ", face " << i << ", kind "
+                                     << static_cast<int>(kind);
+                EXPECT_TRUE(o.body.IsSame(body));
+            }
+        }
+        EXPECT_EQ(inside, 5);
+    }
 }
 
 TEST(MoveFaceKeepsFeatures, APocketOrABossOnTheSideIsNotLost) {
