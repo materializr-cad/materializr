@@ -29,9 +29,11 @@
 #include <BRepAdaptor_Curve.hxx>
 #include <BRepAdaptor_Surface.hxx>
 #include <BRepAlgoAPI_Cut.hxx>
+#include <BRepAlgoAPI_Fuse.hxx>
 #include <BRepBuilderAPI_Transform.hxx>
 #include <BRepGProp.hxx>
 #include <BRepPrimAPI_MakeBox.hxx>
+#include <BRep_Tool.hxx>
 #include <GProp_GProps.hxx>
 #include <TopExp.hxx>
 #include <TopTools_IndexedMapOfShape.hxx>
@@ -351,4 +353,66 @@ TEST(Counterparts, OnlyInABodyOfTheSameStructure) {
     EXPECT_FALSE(SubShapeIndex::counterparts(was, BRepBuilderAPI_Transform(was, quarter, true).Shape(),
                                              pick, TopAbs_FACE, out));
     EXPECT_FALSE(SubShapeIndex::counterparts(bigger, was, pick, TopAbs_FACE, out)) << "not a face of it";
+}
+
+// The same body, its faces and edges listed in another order.
+TEST(Counterparts, WhateverTheOrder) {
+    // A step on a plate, off to one side, with a notch: no two faces alike.
+    const auto part = [](double wide, bool otherWay) {
+        const TopoDS_Shape plate = BRepPrimAPI_MakeBox(wide, 30, 10).Shape();
+        const TopoDS_Shape step = BRepPrimAPI_MakeBox(gp_Pnt(-5, 4, 3), 12, 9, 20).Shape();
+        const TopoDS_Shape both = otherWay ? BRepAlgoAPI_Fuse(step, plate).Shape()
+                                           : BRepAlgoAPI_Fuse(plate, step).Shape();
+        return BRepAlgoAPI_Cut(both, BRepPrimAPI_MakeBox(gp_Pnt(wide - 6, 20, -1), 20, 20, 8).Shape()).Shape();
+    };
+    const TopoDS_Shape was = part(40, false), now = part(55, true);
+    ASSERT_FALSE(SubShapeIndex::sameStructure(was, now)) << "the same order: this test shows nothing";
+    // Where a point of `was` lies in the wider one.
+    const auto wider = [](gp_Pnt p) { if (p.X() > 20) p.SetX(p.X() + 15); return p; };
+    const auto ends = [](const TopoDS_Shape& edge) {
+        TopoDS_Vertex a, b;
+        TopExp::Vertices(TopoDS::Edge(edge), a, b);
+        return std::make_pair(BRep_Tool::Pnt(a), BRep_Tool::Pnt(b));
+    };
+    TopTools_IndexedMapOfShape edges;
+    TopExp::MapShapes(was, TopAbs_EDGE, edges);
+    int found = 0;
+    for (int i = 1; i <= edges.Extent(); ++i) {
+        std::vector<TopoDS_Shape> out;
+        if (!SubShapeIndex::counterparts(was, now, {edges(i)}, TopAbs_EDGE, out)) continue;
+        ++found;
+        const auto [a, b] = ends(edges(i));
+        const auto [c, d] = ends(out.at(0));
+        const gp_Pnt p = wider(a), q = wider(b);
+        EXPECT_LT(std::min(p.Distance(c) + q.Distance(d), p.Distance(d) + q.Distance(c)), 1e-6) << "edge " << i;
+    }
+    EXPECT_EQ(found, edges.Extent());
+
+    // Turned or mirrored in between, it is not the same body here.
+    const std::vector<TopoDS_Shape> pick{edges(1)};
+    std::vector<TopoDS_Shape> out;
+    for (const gp_Dir axis : {gp_Dir(1, 0, 0), gp_Dir(0, 1, 0), gp_Dir(0, 0, 1)}) {
+        gp_Trsf half, flip;
+        half.SetRotation(gp_Ax1(gp_Pnt(0, 0, 0), axis), std::acos(-1.0));
+        flip.SetMirror(gp_Ax2(gp_Pnt(0, 0, 0), axis));
+        for (const gp_Trsf& t : {half, flip})
+            EXPECT_FALSE(SubShapeIndex::counterparts(was, BRepBuilderAPI_Transform(now, t, true).Shape(),
+                                                     pick, TopAbs_EDGE, out));
+    }
+    // Turned over, a plate with a bar across it looks as before. Only its place says so.
+    const auto cross = [](bool otherWay) {
+        const TopoDS_Shape plate = BRepPrimAPI_MakeBox(40, 30, 10).Shape();
+        const TopoDS_Shape bar = BRepPrimAPI_MakeBox(gp_Pnt(-5, 10, 2), 50, 10, 6).Shape();
+        return otherWay ? BRepAlgoAPI_Fuse(bar, plate).Shape() : BRepAlgoAPI_Fuse(plate, bar).Shape();
+    };
+    const TopoDS_Shape one = cross(false), other = cross(true);
+    ASSERT_FALSE(SubShapeIndex::sameStructure(one, other)) << "the same order: this shows nothing";
+    TopTools_IndexedMapOfShape faces;
+    TopExp::MapShapes(one, TopAbs_FACE, faces);
+    EXPECT_TRUE(SubShapeIndex::counterparts(one, other, {faces(1)}, TopAbs_FACE, out));
+    gp_Trsf over;
+    over.SetRotation(gp_Ax1(gp_Pnt(0, 0, 0), gp_Dir(1, 0, 0)), std::acos(-1.0));
+    for (const TopoDS_Shape& s : {one, other})
+        EXPECT_FALSE(SubShapeIndex::counterparts(one, BRepBuilderAPI_Transform(s, over, true).Shape(),
+                                                 {faces(1)}, TopAbs_FACE, out));
 }

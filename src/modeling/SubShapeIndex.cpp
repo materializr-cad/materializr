@@ -13,8 +13,12 @@
 #include <gp_Pnt.hxx>
 #include <gp_Lin.hxx>
 #include <gp_Circ.hxx>
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <map>
+#include <utility>
+#include <vector>
 
 namespace SubShapeIndex {
 
@@ -266,8 +270,8 @@ bool sameWay(const TopoDS_Face& a, const TopoDS_Face& b) {
     return (sa ? dot : std::abs(dot)) > kDot;
 }
 
-// Same faces and edges, joined the same way and facing the same way.
-bool structureMatches(const TopoDS_Shape& a, const TopoDS_Shape& b) {
+// Same faces and edges, joined the same way and, with `looks`, facing the same way.
+bool structureMatches(const TopoDS_Shape& a, const TopoDS_Shape& b, bool looks) {
     TopTools_IndexedMapOfShape va, vb, ea, eb, fa, fb;
     TopExp::MapShapes(a, TopAbs_FACE, fa);
     TopExp::MapShapes(b, TopAbs_FACE, fb);
@@ -301,9 +305,141 @@ bool structureMatches(const TopoDS_Shape& a, const TopoDS_Shape& b) {
         if (BRepAdaptor_Surface(x, Standard_False).GetType() !=
             BRepAdaptor_Surface(y, Standard_False).GetType())
             return false;
-        if (!sameParts(x, y, TopAbs_EDGE, ea, eb) || !sameWay(x, y)) return false;
+        if (!sameParts(x, y, TopAbs_EDGE, ea, eb) || (looks && !sameWay(x, y))) return false;
     }
     return true;
+}
+
+// A mark for each face, edge and corner of a body, whatever the order they are listed in: from
+// what it is (the kind of surface, the way a face looks, the kind of curve), and then again
+// and again from the marks of its neighbours, until no more differ.
+class ByNeighbours {
+public:
+    explicit ByNeighbours(const TopoDS_Shape& s) {
+        TopExp::MapShapes(s, TopAbs_FACE, m_faces);
+        TopExp::MapShapes(s, TopAbs_EDGE, m_edges);
+        TopExp::MapShapes(s, TopAbs_VERTEX, m_corners);
+        m_borders.resize(m_faces.Extent() + 1);
+        m_ends.resize(m_edges.Extent() + 1);
+        m_marks[0].assign(m_faces.Extent() + 1, 0);
+        m_marks[1].assign(m_edges.Extent() + 1, 0);
+        m_marks[2].assign(m_corners.Extent() + 1, 1);
+        for (int i = 1; i <= m_faces.Extent(); ++i) {
+            const TopoDS_Face& f = TopoDS::Face(m_faces(i));
+            size_t h = mix(7, BRepAdaptor_Surface(f, Standard_False).GetType());
+            gp_Dir d;
+            bool isSigned = false;
+            if (faceDirection(f, d, isSigned)) {
+                gp_XYZ v = d.XYZ();
+                // An axis has no sign: always the half with the first large part positive.
+                if (!isSigned)
+                    for (int k = 1; k <= 3; ++k)
+                        if (std::abs(v.Coord(k)) > 0.1) { if (v.Coord(k) < 0) v.Reverse(); break; }
+                // Steps of 0.05, set so that the usual directions are not on a border.
+                for (int k = 1; k <= 3; ++k)
+                    h = mix(h, static_cast<size_t>(std::llround(v.Coord(k) * 20.0 + 0.2) + 100));
+            }
+            m_marks[0][i] = h;
+            for (TopExp_Explorer e(f, TopAbs_EDGE); e.More(); e.Next())
+                m_borders[i].push_back(m_edges.FindIndex(e.Current()));
+        }
+        for (int i = 1; i <= m_edges.Extent(); ++i) {
+            const TopoDS_Edge& e = TopoDS::Edge(m_edges(i));
+            m_marks[1][i] = BRep_Tool::Degenerated(e) ? 3 : mix(5, BRepAdaptor_Curve(e).GetType());
+            for (TopExp_Explorer v(e, TopAbs_VERTEX); v.More(); v.Next())
+                m_ends[i].push_back(m_corners.FindIndex(v.Current()));
+        }
+        size_t different = 0;
+        for (int round = 0; round < 40; ++round) {
+            step();
+            const size_t now = count(m_marks[0]) + count(m_marks[1]) + count(m_marks[2]);
+            if (now == different) break;
+            different = now;
+        }
+    }
+
+    // out[i]: the number in `other` of sub-shape i, both counted from 1; 0 for one with a twin.
+    // False when the two are not the same body.
+    bool to(const ByNeighbours& other, TopAbs_ShapeEnum type, std::vector<int>& out) const {
+        for (int k = 0; k < 3; ++k) {   // the same marks, each as often: the same body
+            std::vector<size_t> a = m_marks[k], b = other.m_marks[k];
+            std::sort(a.begin(), a.end());
+            std::sort(b.begin(), b.end());
+            if (a != b) return false;
+        }
+        const int k = type == TopAbs_FACE ? 0 : type == TopAbs_EDGE ? 1 : 2;
+        std::map<size_t, std::vector<int>> where;
+        for (size_t i = 1; i < other.m_marks[k].size(); ++i)
+            where[other.m_marks[k][i]].push_back(static_cast<int>(i));
+        out.assign(m_marks[k].size(), 0);
+        for (size_t i = 1; i < m_marks[k].size(); ++i) {
+            const std::vector<int>& hits = where[m_marks[k][i]];
+            if (hits.size() == 1) out[i] = hits.front();
+        }
+        return true;
+    }
+
+    gp_Pnt corner(int i) const { return BRep_Tool::Pnt(TopoDS::Vertex(m_corners(i))); }
+
+private:
+    static size_t mix(size_t h, size_t v) {
+        h ^= v + 0x9e3779b97f4a7c15ull + (h << 6) + (h >> 2);
+        return h * 0xff51afd7ed558ccdull ^ (h >> 29);
+    }
+    static size_t count(std::vector<size_t> marks) {
+        std::sort(marks.begin(), marks.end());
+        return static_cast<size_t>(std::unique(marks.begin(), marks.end()) - marks.begin());
+    }
+    static size_t all(size_t own, std::vector<size_t> around) {
+        std::sort(around.begin(), around.end());   // whatever the order
+        for (size_t m : around) own = mix(own, m);
+        return own;
+    }
+    void step() {
+        std::vector<std::vector<size_t>> atEdge(m_marks[1].size()), atCorner(m_marks[2].size());
+        std::vector<size_t> faces = m_marks[0], edges = m_marks[1], corners = m_marks[2];
+        for (size_t f = 1; f < m_borders.size(); ++f) {
+            std::vector<size_t> around;
+            for (int e : m_borders[f]) { around.push_back(m_marks[1][e]); atEdge[e].push_back(m_marks[0][f]); }
+            faces[f] = all(m_marks[0][f], around);
+        }
+        for (size_t e = 1; e < m_ends.size(); ++e) {
+            for (int v : m_ends[e]) { atEdge[e].push_back(m_marks[2][v]); atCorner[v].push_back(m_marks[1][e]); }
+            edges[e] = all(m_marks[1][e], atEdge[e]);
+        }
+        for (size_t v = 1; v < corners.size(); ++v) corners[v] = all(m_marks[2][v], atCorner[v]);
+        m_marks[0] = std::move(faces);
+        m_marks[1] = std::move(edges);
+        m_marks[2] = std::move(corners);
+    }
+
+    TopTools_IndexedMapOfShape m_faces, m_edges, m_corners;
+    std::vector<std::vector<int>> m_borders, m_ends;   // edges of a face, corners of an edge
+    std::vector<size_t> m_marks[3];                    // faces, edges, corners; 0 is not used
+};
+
+// The same body with its faces and edges in another order: a boolean does not always list them
+// in the same one, and the bodies in a file can come from another run of it. The way a face
+// looks tells a box's top from its bottom, but only in a body that was not turned or flipped
+// in between. So part of it has to be where it was: three corners, not in one line. And no
+// answer for a part that has a twin, so this is never a guess.
+bool inAnotherOrder(const TopoDS_Shape& was, const TopoDS_Shape& now, TopAbs_ShapeEnum type,
+                    std::vector<int>& to) {
+    if (structureMatches(was, now, false)) return false;   // the same order: it was turned
+    const ByNeighbours a(was), b(now);
+    std::vector<int> corners;
+    if (!a.to(b, TopAbs_VERTEX, corners)) return false;
+    std::vector<gp_Pnt> stayed;
+    for (std::size_t i = 1; i < corners.size() && stayed.size() < 3; ++i) {
+        if (corners[i] == 0) continue;
+        const gp_Pnt p = a.corner(static_cast<int>(i));
+        if (p.Distance(b.corner(corners[i])) > 1e-5) continue;
+        if (stayed.size() == 2 &&
+            gp_Vec(stayed[0], stayed[1]).Crossed(gp_Vec(stayed[0], p)).Magnitude() < 1e-4)
+            continue;
+        stayed.push_back(p);
+    }
+    return stayed.size() == 3 && a.to(b, type, to);
 }
 
 } // namespace
@@ -311,7 +447,7 @@ bool structureMatches(const TopoDS_Shape& a, const TopoDS_Shape& b) {
 bool sameStructure(const TopoDS_Shape& was, const TopoDS_Shape& now) {
     if (was.IsNull() || now.IsNull()) return false;
     if (was.IsSame(now)) return true;
-    try { return structureMatches(was, now); } catch (...) { return false; }
+    try { return structureMatches(was, now, true); } catch (...) { return false; }
 }
 
 bool counterparts(const TopoDS_Shape& was, const TopoDS_Shape& now,
@@ -326,8 +462,14 @@ bool counterparts(const TopoDS_Shape& was, const TopoDS_Shape& now,
         if (mw.Extent() != mn.Extent()) return false;
         for (const TopoDS_Shape& s : subs)
             if (s.IsNull() || mw.FindIndex(s) <= 0) return false;
-        if (!sameStructure(was, now)) return false;
-        for (const TopoDS_Shape& s : subs) out.push_back(mn.FindKey(mw.FindIndex(s)));
+        std::vector<int> to;
+        if (!sameStructure(was, now) && !inAnotherOrder(was, now, type, to))
+            return false;
+        for (const TopoDS_Shape& s : subs) {
+            const int i = to.empty() ? mw.FindIndex(s) : to[mw.FindIndex(s)];
+            if (i <= 0) { out.clear(); return false; }   // it has a twin
+            out.push_back(mn.FindKey(i));
+        }
         return true;
     } catch (...) {
         out.clear();
