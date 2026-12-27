@@ -15,7 +15,9 @@
 #include "io/ProjectIO.h"
 #include "io/SketchesAtStep.h"
 #include "modeling/BatchTransformOp.h"
+#include "modeling/ChamferOp.h"
 #include "modeling/ExtrudeOp.h"
+#include "modeling/FilletOp.h"
 #include "modeling/LoftOp.h"
 #include "modeling/OperationFactory.h"
 #include "modeling/ProjectSketchOp.h"
@@ -35,7 +37,9 @@
 #include <BRepGProp.hxx>
 #include <Bnd_Box.hxx>
 #include <GProp_GProps.hxx>
+#include <TopExp.hxx>
 #include <TopExp_Explorer.hxx>
+#include <TopTools_IndexedMapOfShape.hxx>
 #include <TopoDS.hxx>
 #include <gp_Ax3.hxx>
 #include <gp_GTrsf.hxx>
@@ -690,6 +694,57 @@ TEST(MovedHoleReopen, AlsoFromAFileWithPointsOfAnEarlierPlace) {
 // is added to it then.
 // A text is engraved, the sketch is cleared and used for something else, and that is engraved
 // as well. After a reopen the first engraving took the drawing of the second one, as soon as
+// #310: a bar joined to a block, a chamfer on one of its edges. The bodies in the file list
+// their edges in another order than the ones made again, so after a reopen the chamfer went to
+// a neighbouring edge when the bar was made longer. Every edge of the part, and a fillet on
+// every third.
+TEST(ReopenedEdges, AChamferStaysWhenAnEarlierStepChangesItsSize) {
+    int tried = 0;
+    for (const bool round : {false, true})
+        for (int edge = 1; edge <= 40; edge += round ? 3 : 1) {
+            bool made = false;
+            const auto build = [&](Project& p) {
+                made = false;
+                auto block = std::make_unique<ExtrudeOp>();
+                block->setSketchSource(p.doc->addSketch(rectangle(0, 30, 10, 50, 0)));
+                block->setDistance(25);
+                block->setDirection(ExtrudeDirection::Symmetric);
+                ASSERT_TRUE(block->rebuildProfileFromSketch(*p.doc));
+                ASSERT_TRUE(p.push(std::move(block)));
+                auto bar = std::make_unique<ExtrudeOp>();
+                bar->setSketchSource(p.doc->addSketch(rectangle(3, 48, 18, 53, 2)));
+                bar->setDistance(14);
+                bar->setMode(ExtrudeMode::Union);
+                bar->setTargetBody(p.body());
+                ASSERT_TRUE(bar->rebuildProfileFromSketch(*p.doc));
+                ASSERT_TRUE(p.push(std::move(bar)));
+                TopTools_IndexedMapOfShape edges;
+                TopExp::MapShapes(p.doc->getBody(p.body()), TopAbs_EDGE, edges);
+                if (edge > edges.Extent()) return;
+                if (round) {
+                    auto op = std::make_unique<FilletOp>();
+                    op->setBody(p.body());
+                    op->setEdges({TopoDS::Edge(edges(edge))});
+                    op->setRadius(1);
+                    made = p.push(std::move(op));
+                } else {
+                    auto op = std::make_unique<ChamferOp>();
+                    op->setBody(p.body());
+                    op->setEdges({TopoDS::Edge(edges(edge))});
+                    op->setDistance(1);
+                    made = p.push(std::move(op));
+                }
+            };
+            Project probe;
+            build(probe);
+            if (!made) continue;
+            ++tried;
+            SCOPED_TRACE(std::string(round ? "fillet" : "chamfer") + " on edge " + std::to_string(edge));
+            doInBoth(build, "the bar longer", [](Project& p) { return distance(p, 1, 18); });
+        }
+    EXPECT_GE(tried, 35);
+}
+
 // anything before it changed.
 TEST(MovedSketch, AnEngravingKeepsTheDrawingItWasMadeFrom) {
     const auto stamp = [](Project& p, int sketch, double depth) {
