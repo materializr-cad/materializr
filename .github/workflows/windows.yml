@@ -63,9 +63,7 @@ jobs:
       #
       # Skipped for PRs from a FORK: that token cannot authenticate to this
       # org's feed at all, so configuring the source would only produce 401s on
-      # every restore. Those runs compile the dependencies from source instead -
-      # slow (OCCT is ~1h cold) but correct. Same-repo PRs keep the cache and
-      # stay fast.
+      # every restore. Those runs take the dependencies from the tree cache below.
       - name: Configure vcpkg binary cache (GitHub Packages NuGet feed)
         if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
         shell: pwsh
@@ -79,6 +77,33 @@ jobs:
             -Password "${{ secrets.GITHUB_TOKEN }}"
           & $nuget setapikey "${{ secrets.GITHUB_TOKEN }}" -Source "$env:NUGET_FEED_URL"
 
+      # The installed dependency tree, for PRs from a FORK. They cannot read the
+      # NuGet feed, but every PR can read a cache that main has saved. Without it
+      # they compile OCCT from source: 1h45 instead of half a minute.
+      #
+      # The cache is a head start, never the authority: `vcpkg install` below
+      # compares each port's ABI hash (compiler, port files, triplet) with the
+      # tree and rebuilds what differs. So an older tree, taken through
+      # restore-keys after a runner update, is safe.
+      #
+      # ImageVersion is part of the key because a new runner image can bring a new
+      # compiler or vcpkg, and a cache is never overwritten under the same key.
+      - name: Key of the dependency tree
+        id: depskey
+        shell: pwsh
+        run: |
+          $prefix = "vcpkg-tree-x64-windows-${{ hashFiles('vcpkg.json') }}-"
+          "prefix=$prefix" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "key=$prefix$env:ImageOS-$env:ImageVersion" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
+      - name: Restore the dependency tree
+        id: deps
+        uses: actions/cache/restore@v4
+        with:
+          path: vcpkg_installed
+          key: ${{ steps.depskey.outputs.key }}
+          restore-keys: ${{ steps.depskey.outputs.prefix }}
+
       - name: Install dependencies (OpenCASCADE 7.9.3 pinned + GLEW + curl) via vcpkg; SDL3 is built by CMake
         shell: pwsh
         run: |
@@ -88,6 +113,16 @@ jobs:
           # tracks upstream, then install into ./vcpkg_installed.
           & "$env:VCPKG_INSTALLATION_ROOT\vcpkg.exe" x-update-baseline
           & "$env:VCPKG_INSTALLATION_ROOT\vcpkg.exe" install --triplet x64-windows
+
+      # Only main fills it. GitHub keeps a PR's caches apart from main's anyway, so
+      # a PR cannot put anything into a trusted build. Saved here, not at the end,
+      # so a failing test does not lose it.
+      - name: Save the dependency tree
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.deps.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: vcpkg_installed
+          key: ${{ steps.depskey.outputs.key }}
 
       # BUILD_TESTS=ON: this build used to skip the test suite entirely, so
       # every Windows-specific code path (the _WIN32 branches in
