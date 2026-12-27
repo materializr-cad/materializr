@@ -350,6 +350,16 @@ void PushPullOp::refreshFaceTargets(Document& doc) {
                 live = true;
             }
         }
+        // The name can point at the wrong thing: the end of a lathe part lies on the
+        // sketch line that touches the axis, until the profile is moved away from it.
+        // Without this the outline of the old face was pushed, into the new body.
+        if (!live && !t.profile.IsNull()) {
+            std::vector<TopoDS_Shape> face{t.profile};
+            if (SubShapeIndex::rebindFaces(m_profileOf[i], src, face)) {
+                t.profile = TopoDS::Face(face[0]);
+                live = true;
+            }
+        }
         if (live) m_profileOf[i] = src;
     }
 }

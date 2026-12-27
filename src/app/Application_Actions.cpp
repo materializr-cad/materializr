@@ -1285,33 +1285,7 @@ void Application::handleShortcuts() {
         } else if (m_mirrorPickFace) {
             m_mirrorPickFace = false; // cancel "mirror across a face" mode
         } else if (m_gizmoDragging) {
-            // Cancel the drag. The live preview is GPU-only (model matrices on
-            // the mesh slots - the document never moved), so reverting the
-            // bodies is just resetting the matrices: no doc write, no remesh.
-            // Sketch planes / construction planes / axes WERE live-written
-            // during the drag, so restore those from their captured
-            // before-poses (the old cancel missed them - and missed every
-            // body but the primary in a multi-drag).
-            gizmoPreviewReset();
-            try {
-                for (auto& [sid, plnBefore] : m_sketchGizmoDragSketches) {
-                    auto sk = m_document->getSketch(sid);
-                    if (sk) sk->setPlane(plnBefore);
-                }
-                for (auto& [pid, plnBefore] : m_planeGizmoDrag)
-                    m_document->setPlane(pid, plnBefore);
-                for (auto& a : m_axisGizmoDrag)
-                    m_document->setAxis(a.id, a.origin, a.direction);
-            } catch (...) {}
-            m_gizmo->cancelDrag();
-            m_gizmoDragging = false;
-            m_gizmoDragOriginalShape.Nullify();
-            m_gizmoDragBodyId = -1;
-            m_gizmoTotalDelta = glm::vec3(0.0f);
-            m_gizmoDragOriginals.clear();
-            m_sketchGizmoDragSketches.clear();
-            m_planeGizmoDrag.clear();
-            m_axisGizmoDrag.clear();
+            cancelGizmoDrag();
         } else if (anyIopActive()) {   // push/pull included - it's in m_iops now
             for (auto* c : m_iops)
                 if (c->active()) { c->cancel(iopContext()); break; }
