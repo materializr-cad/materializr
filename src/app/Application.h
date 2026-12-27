@@ -13,6 +13,7 @@
 #include <functional>
 #include <string>
 #include <set>
+#include <optional>
 #include <unordered_map>
 #include <map>
 #include <glm/glm.hpp>
@@ -1115,6 +1116,10 @@ private:
     // (which only moves positions, no structural change) can be committed to
     // history on mouse-up.
     std::shared_ptr<Sketch> m_sketchDragBefore;
+    struct SketchSelectionSnapshot {
+        std::set<int> points, lines, circles, arcs, splines;
+    };
+    std::optional<SketchSelectionSnapshot> m_touchSketchSelectionBeforePress;
 
     // Sketch Move/Rotate gizmo (drawn on the selection centroid in Select mode):
     // axis arrows + free-move dot + rotate ring. Held-drag - clicking a handle
