@@ -127,7 +127,8 @@ RUN patchelf --set-rpath '$ORIGIN/../lib' /AppDir/usr/bin/materializr || true
 # Create .desktop file. StartupWMClass must match the WM_CLASS / Wayland
 # app-id the running window reports (set in Window.cpp via SDL)
 # so taskbar extensions like Dash-to-Panel can tie the window to its icon.
-RUN printf '[Desktop Entry]\nName=Materializr\nExec=materializr\nIcon=materializr\nType=Application\nCategories=Graphics;3DGraphics;Engineering;\nComment=Open-source parametric 3D CAD\nStartupWMClass=Materializr\n' \
+# %%F (printf's way to write %F) is where the desktop puts the double-clicked files.
+RUN printf '[Desktop Entry]\nName=Materializr\nExec=materializr %%F\nMimeType=application/x-materializr;\nIcon=materializr\nType=Application\nCategories=Graphics;3DGraphics;Engineering;\nComment=Open-source parametric 3D CAD\nStartupWMClass=Materializr\n' \
     > /AppDir/materializr.desktop
 
 # AppStream metainfo - lets Gear Lever / AppImagePool / software centres
@@ -136,6 +137,11 @@ RUN printf '[Desktop Entry]\nName=Materializr\nExec=materializr\nIcon=materializ
 RUN mkdir -p /AppDir/usr/share/metainfo \
     && cp /src/com.materializr.app.metainfo.xml \
         /AppDir/usr/share/metainfo/com.materializr.app.metainfo.xml
+
+# The project file type, for the tools that install an AppImage into the desktop's menu.
+RUN mkdir -p /AppDir/usr/share/mime/packages \
+    && cp /src/packaging/linux/com.materializr.app.mime.xml \
+        /AppDir/usr/share/mime/packages/com.materializr.app.xml
 
 # Use the project's icon.png if present at the repo root, resized to the
 # canonical 256x256 + 512x512 hicolor sizes so desktop environments pick

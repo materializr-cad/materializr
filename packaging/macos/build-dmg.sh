@@ -123,7 +123,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <array>
     <dict>
       <key>CFBundleTypeName</key><string>Materializr Project</string>
-      <key>CFBundleTypeExtensions</key><array><string>materializr</string></array>
+      <key>CFBundleTypeExtensions</key><array><string>mzr</string><string>materializr</string></array>
       <key>CFBundleTypeRole</key><string>Editor</string>
       <key>LSHandlerRank</key><string>Owner</string>
     </dict>

@@ -976,6 +976,12 @@ target_link_libraries(test_chamfer_overlap PRIVATE materializr_core gtest gtest_
 target_compile_definitions(test_chamfer_overlap PRIVATE MZR_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")
 add_test(NAME test_chamfer_overlap COMMAND test_chamfer_overlap)
 
+# test_cli_options - files and options the desktop program is started with
+add_executable(test_cli_options test_cli_options.cpp)
+target_include_directories(test_cli_options PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_cli_options PRIVATE gtest gtest_main)
+add_test(NAME test_cli_options COMMAND test_cli_options)
+
 # test_i18n_format_safety - no translation may reorder/add printf conversions (would crash trf())
 add_executable(test_i18n_format_safety test_i18n_format_safety.cpp)
 target_include_directories(test_i18n_format_safety PRIVATE ${CMAKE_SOURCE_DIR}/src)
