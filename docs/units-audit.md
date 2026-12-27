@@ -286,7 +286,7 @@ classifier is heuristic; rows it cannot decide are pinned in the script's OVERRI
 
 - CONVERTED: 1
 - allowed-by-hand: 93
-- comment: 360
+- comment: 361
 - diagnostic: 13
 - identifier/other: 14
 
@@ -575,6 +575,7 @@ classifier is heuristic; rows it cannot decide are pinned in the script's OVERRI
 | comment | src/modeling/MergeFacesOp.cpp | `// and 15.38 mm long, each exactly 3.0546e-6 mm wide -- the same figure as the` |
 | comment | src/modeling/MergeFacesOp.cpp | `// "Extrude"): two coplanar faces, centres 0.47 mm apart, outward normals` |
 | comment | src/modeling/MergeFacesOp.cpp | `// thing it was not: they are the same plane to 3e-6 mm.` |
+| comment | src/modeling/MoveFaceOp.cpp | `// stay below 0.01 mm3, and a groove of 0.3 mm around an engraving has more than ten times that.` |
 | comment | src/modeling/MoveHoleOp.cpp | `// measured on a Ø10 hole it left a 14 mm-wide opening, the silhouette of the` |
 | allowed-by-hand | src/modeling/PatchOp.cpp | `ImGui::TextDisabled(materializr::tr("Fit: gap %.4f mm, tangency %.2f deg"),` |
 | comment | src/modeling/PatchOp.h | `double tol3d       = 1e-4;   // G0: max gap to the boundary, mm` |

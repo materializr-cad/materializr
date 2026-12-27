@@ -158,6 +158,25 @@ bool rebuildFromSketch(World& w, int sketch) {
     return ok;
 }
 
+// Nothing to say when that is refused: between the two sketches of a sweep that was moved, it
+// has to be. The next step puts it right.
+static void followSketch(World& w, int step) {
+    dispatchUndoRedoCascade(step, step < 0 ? nullptr : w.hist->getStep(step), *w.doc, -1,
+                            [&w](int sketch) { rebuildFromSketch(w, sketch); });
+}
+
+bool undo(World& w) {
+    if (!w.hist->undo(*w.doc)) return false;
+    followSketch(w, w.hist->lastUndoneStep());
+    return true;
+}
+
+bool redo(World& w) {
+    if (!w.hist->redo(*w.doc)) return false;
+    followSketch(w, w.hist->lastRedoneStep());
+    return true;
+}
+
 static Answer editSketch(World& w, Dice& dice, std::string& what) {
     std::vector<int> used;
     for (const auto& [sketch, made] : w.links())

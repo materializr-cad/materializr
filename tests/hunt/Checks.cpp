@@ -2,9 +2,16 @@
 #include "Hunt.h"
 
 #include "core/SketchCascadeTarget.h"
+#include "modeling/MoveFaceOp.h"
 #include "modeling/Sketch.h"
 
+#include <BRepAdaptor_Surface.hxx>
 #include <BRepCheck_Analyzer.hxx>
+#include <BRepGProp.hxx>
+#include <GProp_GProps.hxx>
+#include <TopExp.hxx>
+#include <TopTools_IndexedMapOfShape.hxx>
+#include <TopoDS.hxx>
 #include <gp_Ax1.hxx>
 #include <gp_Pnt.hxx>
 
@@ -53,6 +60,18 @@ std::string kindOf(const std::string& what) {
     std::string out = text.substr(0, text.find_first_of("0123456789-"));
     while (!out.empty() && (out.back() == ' ' || out.back() == ',')) out.pop_back();
     return out;
+}
+
+double volume(const TopoDS_Shape& s) {
+    GProp_GProps g;
+    BRepGProp::VolumeProperties(s, g);
+    return g.Mass();
+}
+
+int faceCount(const TopoDS_Shape& s) {
+    TopTools_IndexedMapOfShape m;
+    TopExp::MapShapes(s, TopAbs_FACE, m);
+    return m.Extent();
 }
 
 std::string compared(const char* first, const Look& a, const char* second, const Look& b) {
@@ -117,13 +136,13 @@ Finding undoAll(const std::vector<Action>& part, const Options& options) {
     };
     int undone = 0;
     while (w.hist->canUndo() && anythingOn()) {
-        if (!w.hist->undo(*w.doc)) return {"undo is refused", b.story};
+        if (!undo(w)) return {"undo is refused", b.story};
         ++undone;
     }
     if (!w.bodies().empty())
         return {"bodies are left after undoing everything", b.story + describe(look(w))};
     for (int i = 0; i < undone; ++i)
-        if (!w.hist->redo(*w.doc))
+        if (!redo(w))
             return {"redo is refused", b.story + "   undo all, redo " + std::to_string(i + 1) + " steps\n"};
     const Look after = look(w);
     if (same(before, after)) return {};
@@ -195,6 +214,43 @@ Finding thereAndBack(const std::vector<Action>& part, const Options& options) {
                    : "a value changed, and the old one is refused",
                 b.story + line + ", then back\n" + compared("before", before, "with the other value", between) +
                     "   back:\n" + describe(after)};
+    }
+    return {};
+}
+
+// Each flat face of the finished part slides a little, one after the other. That shears the
+// body: a hole that gets filled on the way, or a boss that gets lost, takes its faces along.
+// The volume changes a little where the far end is not parallel.
+Finding slides(const std::vector<Action>& part, const Options& options) {
+    Builder b(options);
+    b.all(part);
+    World& w = b.world;
+    for (int body : w.bodies()) {
+        const TopoDS_Shape was = w.doc->getBody(body);
+        TopTools_IndexedMapOfShape all;
+        TopExp::MapShapes(was, TopAbs_FACE, all);
+        for (int i = 1; i <= std::min(all.Extent(), 12); ++i) {
+            const TopoDS_Face face = TopoDS::Face(all(i));
+            const BRepAdaptor_Surface surface(face, Standard_False);
+            if (surface.GetType() != GeomAbs_Plane) continue;
+            Document doc;
+            const int copy = doc.addBody(was, "slide");
+            MoveFaceOp op;
+            op.setBody(copy);
+            op.setFace(face);
+            op.setKind(MoveFaceOp::Kind::Translate);
+            op.setMoveVector(gp_Vec(surface.Plane().XAxis().Direction()));
+            if (!op.execute(doc)) continue;
+            const TopoDS_Shape is = doc.getBody(copy);
+            const int before = all.Extent(), after = faceCount(is);
+            const double ratio = volume(is) / volume(was);
+            if (after >= before && ratio > 0.9 && ratio < 1.1) continue;
+            char text[160];
+            std::snprintf(text, sizeof(text),
+                          "   slide face %d of body %d by 1\n   faces %d -> %d, volume x %.4f\n",
+                          i - 1, body, before, after, ratio);
+            return {"sliding a face takes something away", b.story + text};
+        }
     }
     return {};
 }
@@ -306,6 +362,7 @@ const std::vector<Check>& checks() {
         {"refuse", "what is refused changes nothing, and no step leaves a faulty body", refusals},
         {"start", "no step damages the body it started from, the one Undo brings back", startingBodies},
         {"turn", "a body that is moved or turned stays the same body", turned},
+        {"slide", "a flat face that slides in its plane takes nothing away", slides},
     };
     return all;
 }

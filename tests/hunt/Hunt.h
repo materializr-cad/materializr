@@ -88,6 +88,10 @@ Answer act(World&, const Action&, const Options&, std::string& what, bool reopen
 bool moveBody(World&, int body, const gp_Trsf& motion, std::string& what);
 // Builds everything again that was made from the sketch, as after an edit of it.
 bool rebuildFromSketch(World&, int sketch);
+// Ctrl+Z and Ctrl+Y as the app does them: after a change of a sketch, what was made from it
+// is built again. History::undo() alone leaves the bodies and the sketch out of step.
+bool undo(World&);
+bool redo(World&);
 
 bool reopen(World&);                          // save to a file and open it again
 bool open(World&, const std::string& path);   // a project file, UTF-8 path

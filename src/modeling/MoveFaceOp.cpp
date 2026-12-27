@@ -58,8 +58,9 @@ namespace {
 std::atomic<int> g_moveFaceAdoptedCount{0};
 std::atomic<int> g_moveFaceRecomputedCount{0};
 
-// How far two volumes may differ and still be the same part, as a share of it.
-constexpr double kSameVolume = 1e-5;
+// How far two volumes may differ and still be the same part. Measured: harmless differences
+// stay below 0.01 mm3, and a groove of 0.3 mm around an engraving has more than ten times that.
+double sameVolume(double volume) { return std::min(0.02, 1e-5 * volume) + 1e-7 * volume; }
 } // namespace
 
 namespace {
@@ -366,6 +367,13 @@ bool MoveFaceOp::execute(Document& doc) {
                 if (cap.Distance(centroid(w)) > 1e-4) baseInners.push_back(w);
         }
         if (topOuter.IsNull() || baseOuter.IsNull()) return false;
+        // What is moved hangs on the BACK of the face. On the wall of a hollow the sides run to
+        // the front, into the open, and the loft across it swept material into the hollow.
+        for (TopExp_Explorer vx(baseOuter, TopAbs_VERTEX); vx.More(); vx.Next())
+            if ((gp_Vec(BRep_Tool::Pnt(TopoDS::Vertex(vx.Current())).XYZ()) - P0).Dot(N) > -1e-6) {
+                std::fprintf(stderr, "[MoveFace] nothing behind the face to move - refusing\n");
+                return false;
+            }
 
         auto moved = [&](const TopoDS_Wire& w) {
             if (useGT)
@@ -517,7 +525,7 @@ bool MoveFaceOp::execute(Document& doc) {
         // it is; what they do not contain, the new body would lose without a word.
         const double bodyVolume = volumeOf(m_previousShape);
         auto nothingLost = [&](double lofts) {
-            if (std::abs(lofts - bodyVolume) <= kSameVolume * bodyVolume) return true;
+            if (std::abs(lofts - bodyVolume) <= sameVolume(bodyVolume)) return true;
             std::fprintf(stderr, "[MoveFace] would lose a feature of the body (%.3f of %.3f) - "
                                  "refusing\n", lofts, bodyVolume);
             return false;
