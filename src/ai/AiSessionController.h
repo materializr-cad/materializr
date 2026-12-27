@@ -46,6 +46,11 @@ public:
     // a second, so isBusy() clears within about a second of calling this,
     // not immediately. A no-op if nothing is in flight.
     void cancel();
+
+    // For when the assistant is switched off: stops the turn, and what it still brings is
+    // dropped. poll() would carry out its tool calls, so the model could change after that.
+    // Call it every frame until it returns true: nothing is running any more.
+    bool abandon();
     // Seconds since the CURRENT network round-trip started (resets every
     // startTurn(), including each step of a multi-tool-call turn) - lets the
     // UI show "Thinking... 47s" instead of a static label, so a slow-but-

@@ -174,6 +174,7 @@ void applyKv(const std::map<std::string, std::string>& kv, AppSettings& s) {
         else if (v == "anthropic")    s.ai.provider = AiProvider::Anthropic;
         // unknown/missing value: keep the default (Anthropic)
     }
+    readBool(kv, "aiEnabled",           s.ai.enabled);
     readString(kv, "aiAnthropicApiKey", s.ai.anthropicApiKey);
     readString(kv, "aiAnthropicModel",  s.ai.anthropicModel);
     readString(kv, "aiOpenAiApiKey",    s.ai.openAiApiKey);
@@ -528,6 +529,7 @@ bool SettingsIO::save(const std::string& path, const AppSettings& s) {
     ofs << "snapToGrid = "              << (s.snapToGrid ? "true" : "false") << "\n";
     ofs << "menuSectionsOpen = "        << s.menuSectionsOpen << "\n";
     ofs << "toolSwitches = "            << s.toolSwitches     << "\n";
+    ofs << "aiEnabled = "          << (s.ai.enabled ? "true" : "false")   << "\n";
     ofs << "aiProvider = "         << aiProviderName(s.ai.provider)      << "\n";
     ofs << "aiAnthropicApiKey = "  << sanitizeValue(s.ai.anthropicApiKey) << "\n";
     ofs << "aiAnthropicModel = "   << sanitizeValue(s.ai.anthropicModel)  << "\n";
@@ -698,6 +700,7 @@ AppSettings SettingsIO::importJson(const std::string& path, bool* ok) {
     // file can't inject this machine's session state (a lastProjectPath that
     // becomes a silent save target, a lastFileDir, or fabricated recents).
     kv.erase("lastProjectPath");
+    kv.erase("aiEnabled");
     kv.erase("aiProvider");
     kv.erase("aiAnthropicApiKey");
     kv.erase("aiAnthropicModel");

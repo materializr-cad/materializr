@@ -1303,6 +1303,8 @@ inline const TrEntry kZhCatalogue[] = {
     { "Boundary Fill", "边界填充" },
     { "Assembly", "装配" },
     { "AI Assistant", "AI 助手" },
+    { "Show the AI Assistant", "显示 AI 助手" },
+    { "Off: there is no AI button anywhere, and nothing is sent. Your key and model stay saved.", "关闭后：任何界面都没有 AI 按钮，也不会发送任何内容。您的密钥和模型仍会保留。" },
     { "Open the AI Assistant chat.", "打开 AI 助手对话。" },
     { "Provider", "服务商" },
     { "OpenAI-compatible (OpenAI/Ollama/LM Studio)", "兼容 OpenAI（OpenAI/Ollama/LM Studio）" },

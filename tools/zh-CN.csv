@@ -1860,3 +1860,5 @@ follow a path, use Sweep.",它始终保持相对底面居中。若要让截面�
 1755,"Nothing was exported: there is nothing visible to export, or the file can't be written there.",未导出任何内容：没有可见的对象可导出，或无法在该位置写入文件。
 1756,"This face can't be moved like that. A hole, pocket, boss or fillet in the walls around it may be in the way.",无法这样移动此面。可能是周围壁面上的孔、凹槽、凸台或圆角造成了阻碍。
 1757,This face can't be tilted like that. Something in the walls around it may be in the way - try Local (rebuild neighbours).,无法这样倾斜此面。可能是周围壁面上的某些特征造成了阻碍 - 请尝试“局部（重建邻面）”。
+1758,Show the AI Assistant,显示 AI 助手
+1759,"Off: there is no AI button anywhere, and nothing is sent. Your key and model stay saved.",关闭后：任何界面都没有 AI 按钮，也不会发送任何内容。您的密钥和模型仍会保留。

@@ -34,6 +34,8 @@ struct ToolbarContribution {
     // Optional hover-description shown when "Show toolbar tooltips" is on.
     // Empty = no tooltip for this button.
     std::string tooltip;
+    // Asked every frame when set; false leaves the button out of every layout.
+    std::function<bool(const PluginContext&)> shown;
 };
 
 struct CommandContribution {

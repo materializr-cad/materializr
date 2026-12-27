@@ -53,6 +53,15 @@ void AiSessionController::cancel() {
     if (isBusy()) m_cancelRequested = true;
 }
 
+bool AiSessionController::abandon() {
+    if (!isBusy()) return true;
+    cancel();
+    if (m_future.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return false;
+    try { m_future.get(); } catch (...) {}
+    m_scrollback.push_back({ScrollbackLine::Kind::ToolSummary, "Cancelled."});
+    return true;
+}
+
 double AiSessionController::elapsedSeconds() const {
     if (!isBusy()) return 0.0;
     return std::chrono::duration<double>(

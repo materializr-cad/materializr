@@ -286,6 +286,7 @@ struct AppSettings {
     // SettingsIO::exportJson/importJson) so a shared settings backup can't
     // leak an API key, same treatment as lastProjectPath.
     struct AiSettings {
+        bool enabled = true;   // false: no button, no chat window, nothing is sent (#331)
         AiProvider provider = AiProvider::Anthropic;
         std::string anthropicApiKey;
         std::string anthropicModel = "claude-sonnet-4-5";
