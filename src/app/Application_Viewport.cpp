@@ -6671,6 +6671,60 @@ void Application::renderViewport() {
                 }
 
                 if (!patternPickingNow && !mirrorActiveNow) {
+                // Hit-test helper shared by the gizmo-arm rule, box-select start
+                // and chain-select (double-click). Mirrors handleSelectTool:
+                // nearest point first, then a nearby line, then circle/arc/spline
+                // perimeters, within the same tolerance.
+                auto pickSketchAt = [&](glm::vec2 pos, int& outPointId, int& outLineId,
+                                        int& outCurveId) {
+                    outPointId = -1; outLineId = -1; outCurveId = -1;
+                    const float pointTol = 0.3f; // matches SketchTool::findCoincidentPoint
+                    for (const auto& pt : m_activeSketch->getPoints()) {
+                        if (glm::length(pos - pt.pos) < pointTol) { outPointId = pt.id; return; }
+                    }
+                    float bestD = 0.0f;
+                    const float lineTol = m_sketchTool->selectTolerance();
+                    for (const auto& l : m_activeSketch->getLines()) {
+                        const SketchPoint* a = m_activeSketch->getPoint(l.startPointId);
+                        const SketchPoint* b = m_activeSketch->getPoint(l.endPointId);
+                        if (!a || !b) continue;
+                        glm::vec2 ab = b->pos - a->pos;
+                        float len2 = glm::dot(ab, ab);
+                        if (len2 < 1e-12f) continue;
+                        float t = glm::clamp(glm::dot(pos - a->pos, ab) / len2, 0.0f, 1.0f);
+                        glm::vec2 proj = a->pos + ab * t;
+                        float d = glm::distance(proj, pos);
+                        if (d < lineTol && (outLineId < 0 || d < bestD)) {
+                            outLineId = l.id; bestD = d;
+                        }
+                    }
+                    // Circle / arc perimeters - only consulted when no line landed,
+                    // mirroring SketchTool::handleSelectTool. Clicking the blue rim
+                    // (not just the tiny centre point) counts as hitting the element.
+                    if (outLineId < 0) {
+                        float bestC = 0.0f;
+                        for (const auto& c : m_activeSketch->getCircles()) {
+                            const SketchPoint* ctr = m_activeSketch->getPoint(c.centerPointId);
+                            if (!ctr) continue;
+                            float d = std::abs(glm::distance(pos, ctr->pos) -
+                                               static_cast<float>(c.radius));
+                            if (d < lineTol && (outCurveId < 0 || d < bestC)) {
+                                outCurveId = c.id; bestC = d;
+                            }
+                        }
+                        for (const auto& a : m_activeSketch->getArcs()) {
+                            if (!m_activeSketch->getPoint(a.centerPointId)) continue;
+                            // The arc itself, not the whole circle it came from (#183).
+                            float d = m_activeSketch->distanceToArc(a, pos);
+                            if (d < lineTol && (outCurveId < 0 || d < bestC)) {
+                                outCurveId = a.id; bestC = d;
+                            }
+                        }
+                        if (outCurveId < 0)
+                            outCurveId = m_sketchTool->pickSpline(pos, lineTol);
+                    }
+                };
+
                 // === Sketch Move/Rotate gizmo ====================================
                 // Drawn on the selection centroid in Select mode. Axis arrows for
                 // constrained X/Y move, centre dot for free move, ring for rotate.
@@ -6900,12 +6954,19 @@ void Application::renderViewport() {
                             // Start drag: clicking a handle arms the gizmo, snapshots
                             // the involved points, and stops the click from reaching
                             // the SketchTool below. A physical Ctrl+click remains a
-                            // selection gesture; the touch Multi-Select toggle must
-                            // not disable move/rotate handles.
-                             if (!gizmoOwnsInput && hover != SketchGizmoHandle::None &&
-                                 !keyboardCtrlHeld &&
-                                 !(materializr::touchMode() && m_multiSelectToggle) &&
-                                 ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+                            // selection gesture. In Multi-Select mode sketch objects
+                            // take priority over transform handles: a tap on geometry
+                            // selects it additively below instead of arming the gizmo;
+                            // the gizmo still arms on empty space / a bare handle.
+                            bool sketchHit = false;
+                            if (m_multiSelectToggle) {
+                                int hp = -1, hl = -1, hc = -1;
+                                pickSketchAt(sketchCoord, hp, hl, hc);
+                                sketchHit = (hp >= 0 || hl >= 0 || hc >= 0);
+                            }
+                            if (!gizmoOwnsInput && hover != SketchGizmoHandle::None &&
+                                !keyboardCtrlHeld && !sketchHit &&
+                                ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
                                 m_sketchGizmoHandle = hover;
                                 m_sketchGizmoCenter = c;
                                 m_sketchGizmoAnchor = sketchCoord;
@@ -7159,58 +7220,6 @@ void Application::renderViewport() {
                     ImGui::PopStyleVar(); // ##SketchRotateAdjust WindowPadding
                 }
 
-                // Hit-test helper shared by box-select start and chain-select
-                // (double-click). Mirrors handleSelectTool: nearest point first,
-                // then a nearby line, within the same tolerance.
-                auto pickSketchAt = [&](glm::vec2 pos, int& outPointId, int& outLineId,
-                                        int& outCurveId) {
-                    outPointId = -1; outLineId = -1; outCurveId = -1;
-                    const float pointTol = 0.3f; // matches SketchTool::findCoincidentPoint
-                    for (const auto& pt : m_activeSketch->getPoints()) {
-                        if (glm::length(pos - pt.pos) < pointTol) { outPointId = pt.id; return; }
-                    }
-                    float bestD = 0.0f;
-                    const float lineTol = m_sketchTool->selectTolerance();
-                    for (const auto& l : m_activeSketch->getLines()) {
-                        const SketchPoint* a = m_activeSketch->getPoint(l.startPointId);
-                        const SketchPoint* b = m_activeSketch->getPoint(l.endPointId);
-                        if (!a || !b) continue;
-                        glm::vec2 ab = b->pos - a->pos;
-                        float len2 = glm::dot(ab, ab);
-                        if (len2 < 1e-12f) continue;
-                        float t = glm::clamp(glm::dot(pos - a->pos, ab) / len2, 0.0f, 1.0f);
-                        glm::vec2 proj = a->pos + ab * t;
-                        float d = glm::distance(proj, pos);
-                        if (d < lineTol && (outLineId < 0 || d < bestD)) {
-                            outLineId = l.id; bestD = d;
-                        }
-                    }
-                    // Circle / arc perimeters - only consulted when no line landed,
-                    // mirroring SketchTool::handleSelectTool. Clicking the blue rim
-                    // (not just the tiny centre point) counts as hitting the element.
-                    if (outLineId < 0) {
-                        float bestC = 0.0f;
-                        for (const auto& c : m_activeSketch->getCircles()) {
-                            const SketchPoint* ctr = m_activeSketch->getPoint(c.centerPointId);
-                            if (!ctr) continue;
-                            float d = std::abs(glm::distance(pos, ctr->pos) -
-                                               static_cast<float>(c.radius));
-                            if (d < lineTol && (outCurveId < 0 || d < bestC)) {
-                                outCurveId = c.id; bestC = d;
-                            }
-                        }
-                        for (const auto& a : m_activeSketch->getArcs()) {
-                            if (!m_activeSketch->getPoint(a.centerPointId)) continue;
-                            // The arc itself, not the whole circle it came from (#183).
-                            float d = m_activeSketch->distanceToArc(a, pos);
-                            if (d < lineTol && (outCurveId < 0 || d < bestC)) {
-                                outCurveId = a.id; bestC = d;
-                            }
-                        }
-                        if (outCurveId < 0)
-                            outCurveId = m_sketchTool->pickSpline(pos, lineTol);
-                    }
-                };
 
                 if (gizmoOwnsInput) {
                     // Suppress normal sketch input while the gizmo owns the drag /
