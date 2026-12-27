@@ -291,6 +291,73 @@ void ExtrudeOp::rememberElements(const materializr::Sketch& sketch,
         mine.push_back(std::move(ids));
     }
     m_outlineElements = std::move(mine);
+
+    m_knownElements.clear();
+    if (m_knownPts.empty()) return;
+    materializr::Sketch drawnOnly(sketch);
+    drawnOnly.setSourceFace(TopoDS_Face());
+    const auto regions = drawnOnly.buildRegions();
+    std::vector<glm::vec2> known;
+    for (const auto& p : m_knownPts)
+        known.emplace_back(static_cast<float>(p.first), static_cast<float>(p.second));
+    const std::vector<int> fresh = drawnOnly.regionsMissingFrom(regions, known);
+    for (int idx : drawnOnly.drawnRegions(regions)) {
+        if (std::find(fresh.begin(), fresh.end(), idx) != fresh.end()) continue;
+        std::vector<int> ids = drawnOnly.faceElements(regions[idx].face);
+        if (!ids.empty()) m_knownElements.push_back(std::move(ids));
+    }
+}
+
+bool ExtrudeOp::followMovedContours(const materializr::Sketch& sketch,
+                                    const TopoDS_Shape& drawn) {
+    if (m_regionPts.empty() || drawn.IsNull()) return false;
+    const gp_Pln pln = sketch.getPlane();
+    std::vector<TopoDS_Face> all;
+    for (TopExp_Explorer fx(drawn, TopAbs_FACE); fx.More(); fx.Next())
+        all.push_back(TopoDS::Face(fx.Current()));
+    const bool inside = std::all_of(m_regionPts.begin(), m_regionPts.end(), [&](const auto& pt) {
+        const gp_Pnt p = ElSLib::Value(pt.first, pt.second, pln);
+        return std::any_of(all.begin(), all.end(), [&](const TopoDS_Face& f) {
+            return BRepClass_FaceClassifier(f, p, 1e-4).State() == TopAbs_IN;
+        });
+    });
+    if (inside) return false;
+    const std::vector<TopoDS_Face> moved = findMovedOutline(sketch, all, recoveredOnSketch(pln));
+    std::vector<std::pair<double, double>> pts = footprintPoints(moved, pln);
+    if (moved.empty() || pts.empty()) return false;
+    m_regionPts = std::move(pts);
+
+    if (!m_knownPts.empty()) {
+        materializr::Sketch drawnOnly(sketch);
+        drawnOnly.setSourceFace(TopoDS_Face());
+        auto regions = drawnOnly.buildRegions();
+        bool allFound = true;
+        if (!m_outlineElements.empty()) {   // else just loaded: nothing was drawn since
+            std::vector<materializr::Sketch::Region> seen;
+            size_t found = 0;
+            for (auto& r : regions)
+                if (std::find(m_knownElements.begin(), m_knownElements.end(),
+                              drawnOnly.faceElements(r.face)) != m_knownElements.end()) {
+                    seen.push_back(r);
+                    ++found;
+                }
+            allFound = found >= m_knownElements.size();
+            regions = std::move(seen);
+        }
+        if (allFound) m_knownPts.clear();   // else keep those of a deleted one, for Undo
+        for (const glm::vec2& q : drawnOnly.drawnRegionSamples(regions))
+            m_knownPts.push_back({q.x, q.y});
+    }
+    if (!m_recoveredProfile.IsNull()) {
+        TopoDS_Compound outline;
+        BRep_Builder bb;
+        bb.MakeCompound(outline);
+        for (const TopoDS_Face& f : moved) bb.Add(outline, f);
+        m_recoveredProfile = moved.size() == 1 ? TopoDS_Shape(moved[0]) : TopoDS_Shape(outline);
+        m_recoveredFrame = pln.Position();
+        m_hasRecoveredFrame = true;
+    }
+    return true;
 }
 
 std::vector<TopoDS_Face> ExtrudeOp::findMovedOutline(const materializr::Sketch& sketch,
@@ -387,6 +454,9 @@ bool ExtrudeOp::rebuildProfileFromSketch(Document& doc, bool adoptNewRegions, bo
                        std::find(m_usedSigs.begin(), m_usedSigs.end(), sig) == m_usedSigs.end();
             }), fresh.end());
         }
+        // A contour that was moved looks like one drawn since, too.
+        if (!fresh.empty() && followMovedContours(*sk, profile))
+            return rebuildProfileFromSketch(doc, adoptNewRegions, isLatest);
         if (!fresh.empty()) {
             BRep_Builder bb;
             TopoDS_Compound all;
@@ -455,28 +525,8 @@ bool ExtrudeOp::rebuildProfileFromSketch(Document& doc, bool adoptNewRegions, bo
         // its points behind (and may leave them in another one), but the lines around it
         // are the same. Its old outline, the last resort below, kept a hole where it was
         // while the sketch showed it somewhere else.
-        if (matched < m_regionPts.size()) {
-            const std::vector<TopoDS_Face> moved = findMovedOutline(*sk, all, recovered);
-            std::vector<std::pair<double, double>> pts = footprintPoints(moved, pln);
-            if (!moved.empty() && !pts.empty()) {
-                TopoDS_Compound outline;
-                bb.MakeCompound(outline);
-                for (const TopoDS_Face& f : moved) bb.Add(outline, f);
-                const TopoDS_Shape now = moved.size() == 1 ? TopoDS_Shape(moved[0])
-                                                           : TopoDS_Shape(outline);
-                m_regionPts = std::move(pts);
-                m_knownPts.insert(m_knownPts.end(), m_regionPts.begin(), m_regionPts.end());
-                if (!m_recoveredProfile.IsNull()) {
-                    m_recoveredProfile = now;
-                    m_recoveredFrame = pln.Position();
-                    m_hasRecoveredFrame = true;
-                }
-                m_matchedOutline = true;
-                rememberElements(*sk, all, moved);
-                commitProfile(now);
-                return true;
-            }
-        }
+        if (matched < m_regionPts.size() && followMovedContours(*sk, profile))
+            return rebuildProfileFromSketch(doc, adoptNewRegions, isLatest);
         // Area sanity: if a region's boundary lines were later deleted, its
         // area gets absorbed into a bigger region - its recorded points still
         // match, but the selected face is far larger than what was extruded.

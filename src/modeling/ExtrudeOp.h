@@ -153,6 +153,9 @@ private:
     // Finds a contour again that was moved off its points. Empty when two contours of
     // the sketch have the same elements around them.
     std::vector<std::vector<int>> m_outlineElements;
+    // The same for every contour that held one of m_knownPts, used or not. One that was
+    // moved off its point is not one drawn since.
+    std::vector<std::vector<int>> m_knownElements;
     void rememberElements(const materializr::Sketch& sketch,
                           const std::vector<TopoDS_Face>& all,
                           const std::vector<TopoDS_Face>& used);
@@ -161,6 +164,10 @@ private:
     std::vector<TopoDS_Face> findMovedOutline(const materializr::Sketch& sketch,
                                               const std::vector<TopoDS_Face>& all,
                                               const TopoDS_Shape& saved) const;
+    // When recorded points lie outside all contours: finds the contours again and takes
+    // the points (and the saved outline) along. False when there is nothing to do or the
+    // contours are gone.
+    bool followMovedContours(const materializr::Sketch& sketch, const TopoDS_Shape& drawn);
     // Transient (rebuilt on every load): the saved body's footprint faces,
     // translated onto the sketch plane. Used as the profile when the
     // recorded regions no longer exist in the sketch's current state (the

@@ -604,11 +604,13 @@ Project plateWithHoles(bool all, int& sketch) {
 }
 
 // Moves the first circle in the sketch, as a drag in the sketch does, and lets the body follow.
-bool moveFirstHole(Project& p, int sketch, float dx, float dy) {
+bool moveFirstHole(Project& p, int sketch, float dx, float dy, bool theOthersToo = false) {
     const auto live = p.doc->getSketch(sketch);
     const auto before = std::make_shared<Sketch>(*live);
-    const auto& point = before->getPoints().front();
-    live->movePoint(point.id, {point.pos.x + dx, point.pos.y + dy});
+    for (const auto& point : before->getPoints()) {
+        live->movePoint(point.id, {point.pos.x + dx, point.pos.y + dy});
+        if (!theOthersToo) break;
+    }
     auto edit = std::make_unique<SketchEditOp>(live, before, std::make_shared<Sketch>(*live));
     edit->setSketchId(sketch);
     if (!p.push(std::move(edit))) return false;
@@ -681,4 +683,34 @@ TEST(MovedHoleReopen, AlsoFromAFileWithPointsOfAnEarlierPlace) {
     EXPECT_EQ(holes(old), "(15.00, 28.00)");
     ASSERT_TRUE(moveFirstHole(old, sketch, 9, 0));
     EXPECT_EQ(holes(old), "(24.00, 28.00)");
+}
+
+// The circles that were left out move as well, and are not taken for new ones. Files from
+// before 1.8.0 do not say whether an extrude was made from picked contours; one drawn later
+// is added to it then.
+TEST(MovedHoleReopen, TheCirclesLeftOutStayLeftOut) {
+    int sketch = -1;
+    const Project saved = plateWithHoles(false, sketch);
+    Project p = reopened(saved, false, [](std::string& params) {
+        const size_t at = params.find(";scope=1");
+        if (at == std::string::npos) return;
+        params.erase(at, params.find(";known=") - at);   // and the signatures behind it
+    });
+    float y = 20;
+    for (float step : {8.0f, -8.0f, 3.0f, 9.0f, -12.0f}) {
+        y += step;
+        ASSERT_TRUE(moveFirstHole(p, sketch, 0, step, true));
+        char want[40];
+        std::snprintf(want, sizeof(want), "(15.00, %.2f)", y);
+        EXPECT_EQ(holes(p), want) << "all circles moved by " << step;
+    }
+    // A circle that is drawn now does count as new.
+    const auto live = p.doc->getSketch(sketch);
+    const auto before = std::make_shared<Sketch>(*live);
+    live->addCircle(live->addPoint({52, 8}), 2);
+    auto edit = std::make_unique<SketchEditOp>(live, before, std::make_shared<Sketch>(*live));
+    edit->setSketchId(sketch);
+    ASSERT_TRUE(p.push(std::move(edit)));
+    ASSERT_TRUE(moveFirstHole(p, sketch, 0, 7, true));
+    EXPECT_EQ(holes(p), "(15.00, 27.00)(52.00, 15.00)");
 }
