@@ -150,9 +150,23 @@ STAGE="$WORK/dmg"
 mkdir -p "$STAGE"
 cp -R "$APP" "$STAGE/"
 ln -s /Applications "$STAGE/Applications"
-rm -f "$DMG"
-hdiutil create -volname "Materializr ${VERSION}${SUFFIX}" -srcfolder "$STAGE" \
-  -ov -format UDZO "$DMG" >/dev/null
+# On GitHub's Macs hdiutil sometimes gives up with "create failed - Resource
+# busy" although nothing is wrong with the bundle: the same commit packs fine a
+# moment later. So try a few times with a growing pause, and only then fail.
+TRIES=5
+for ((try = 1; ; try++)); do
+  rm -f "$DMG"
+  if hdiutil create -volname "Materializr ${VERSION}${SUFFIX}" -srcfolder "$STAGE" \
+      -ov -format UDZO "$DMG" >/dev/null; then
+    break
+  fi
+  if [ "$try" -ge "$TRIES" ]; then
+    echo "error: hdiutil could not create $DMG in $TRIES tries" >&2
+    exit 1
+  fi
+  echo "    hdiutil failed (try $try of $TRIES), trying again in $((try * 5)) s"
+  sleep $((try * 5))
+done
 
 echo "==> Done"
 echo "    $APP"
