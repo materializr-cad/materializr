@@ -213,8 +213,9 @@ Window::Window(int width, int height, const std::string& title,
 
     m_window = SDL_CreateWindow(title.c_str(), m_width, m_height, flags);
     if (!m_window) {
+        const std::string why = SDL_GetError();   // SDL_Quit() clears it
         SDL_Quit();
-        throw std::runtime_error(std::string("Failed to create SDL window: ") + SDL_GetError());
+        throw std::runtime_error("Failed to create SDL window: " + why);
     }
 
     // Coordinate model + display scale, fixed for the session (the font atlas
@@ -277,9 +278,25 @@ Window::Window(int width, int height, const std::string& title,
 
     m_glContext = SDL_GL_CreateContext(m_window);
     if (!m_glContext) {
+        const std::string why = SDL_GetError();   // SDL_Quit() clears it
+        std::string offered;
+#if !defined(MZ_GLES)
+        // A driver that knows no 3.3 refuses the request, as an old Intel chip
+        // does. Ask for any context at all, to tell the user what there is.
+        SDL_GL_ResetAttributes();
+        if (SDL_GLContext any = SDL_GL_CreateContext(m_window)) {
+            SDL_GL_MakeCurrent(m_window, any);
+            const char* ver = reinterpret_cast<const char*>(glGetString(GL_VERSION));
+            const char* rend = reinterpret_cast<const char*>(glGetString(GL_RENDERER));
+            if (!glVersionAtLeast(ver, 3, 3))
+                offered = std::string(ver) + " (" + (rend ? rend : "?") + ")";
+            SDL_GL_DestroyContext(any);
+        }
+#endif
         SDL_DestroyWindow(m_window);
         SDL_Quit();
-        throw std::runtime_error(std::string("Failed to create GL context: ") + SDL_GetError());
+        if (!offered.empty()) throw OpenGlTooOld(offered);
+        throw std::runtime_error("Failed to create GL context: " + why);
     }
     SDL_GL_MakeCurrent(m_window, static_cast<SDL_GLContext>(m_glContext));
 
