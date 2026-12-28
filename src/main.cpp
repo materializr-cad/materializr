@@ -19,13 +19,15 @@
 
 #if defined(_WIN32)
 #include <SDL3/SDL_messagebox.h>
+#include <io.h>
 #include <windows.h>
+#else
+#include <unistd.h>
 #endif
 
 #if defined(__linux__)
 #include <execinfo.h>
 #include <signal.h>
-#include <unistd.h>
 #endif
 
 namespace {
@@ -131,7 +133,17 @@ struct CurlGlobalGuard {
 
 // Say why the program ends. `shown` is for the user, `detail` for the log.
 void reportFatal(const std::string& shown, const std::string& detail) {
-    std::cerr << "Fatal error: " << detail << std::endl;
+    // Straight to the real stderr. std::cerr is a pipe into the log-capture tee,
+    // and the process is about to end: the reader thread got as far as "Fatal
+    // error:" and the reason itself was lost.
+    const std::string line = "Fatal error: " + detail + "\n";
+    std::fflush(stderr);
+    const int fd = materializr::logcapture::originalStderrFd();
+#if defined(_WIN32)
+    if (_write(fd, line.data(), static_cast<unsigned>(line.size())) < 0) {}
+#else
+    if (write(fd, line.data(), line.size()) < 0) {}
+#endif
 #if defined(_WIN32)
     // Started from Explorer nobody sees that line: the program just did not come
     // up, without a word.
