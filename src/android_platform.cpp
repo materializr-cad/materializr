@@ -141,10 +141,10 @@ void androidInitRuntime() {
     logi("Materializr Android runtime initialized (home=" + internal + ")");
 }
 
-int androidTopInsetPx() {
-    // The bar can appear / vanish (rotation, split-screen, freeform resize), so
-    // re-ask a few times a second rather than caching forever.
-    static int cached = 0;
+ScreenEdges androidScreenEdges() {
+    // They change (rotation, split-screen, freeform resize), so re-ask a few
+    // times a second rather than caching forever.
+    static ScreenEdges cached;
     static Uint64 lastAskMs = 0;
     const Uint64 now = SDL_GetTicks();
     if (lastAskMs != 0 && now - lastAskMs < 250) return cached;
@@ -155,9 +155,27 @@ int androidTopInsetPx() {
     if (!env || !act) return cached;
     jclass cls = env->GetObjectClass(act);
     if (cls) {
-        jmethodID mid = env->GetStaticMethodID(cls, "nativeTopInset", "()I");
-        if (mid) cached = static_cast<int>(env->CallStaticIntMethod(cls, mid));
+        // Order: see nativeScreenEdges() in MaterializrActivity.java.
+        constexpr int kCount = 11;
+        jmethodID mid = env->GetStaticMethodID(cls, "nativeScreenEdges", "()[I");
+        jintArray arr = mid ? static_cast<jintArray>(env->CallStaticObjectMethod(cls, mid)) : nullptr;
         if (env->ExceptionCheck()) env->ExceptionClear();
+        if (arr) {
+            jint v[kCount] = {};
+            if (env->GetArrayLength(arr) == kCount) {
+                env->GetIntArrayRegion(arr, 0, kCount, v);
+                ScreenEdges bars;
+                bars.left   = static_cast<float>(v[0]);
+                bars.top    = static_cast<float>(v[1]);
+                bars.right  = static_cast<float>(v[2]);
+                bars.bottom = static_cast<float>(v[3]);
+                const float radius[4] = {static_cast<float>(v[4]), static_cast<float>(v[5]),
+                                         static_cast<float>(v[6]), static_cast<float>(v[7])};
+                cached = screenEdges(bars, radius, static_cast<float>(v[8]),
+                                     static_cast<float>(v[9]), static_cast<float>(v[10]) / 160.0f);
+            }
+            env->DeleteLocalRef(arr);
+        }
         env->DeleteLocalRef(cls);
     }
     env->DeleteLocalRef(act);
@@ -190,7 +208,7 @@ void androidSetFullscreen(bool on) {
 
 namespace materializr {
 void androidInitRuntime() {}
-int androidTopInsetPx() { return 0; }
+ScreenEdges androidScreenEdges() { return {}; }
 void androidSetFullscreen(bool) {}
 }
 

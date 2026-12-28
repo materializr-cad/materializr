@@ -136,7 +136,7 @@ inline void resetFpuForOcct() {
 #include "io/Settings.h"
 #include "mobile_files.h" // mobileLastDocUri/Name + mobileOpenUri (Open Recent via persisted refs)
 #include "ios_platform.h" // iosInBackground (inline false off-iOS)
-#include "android_platform.h" // androidTopInsetPx (0 off-Android)
+#include "android_platform.h" // androidScreenEdges (0 off-Android)
 #include "core/EventBus.h"
 #include "core/Events.h"
 #include "core/Verbose.h"
@@ -1409,15 +1409,20 @@ void Application::beginFrame() {
         }
     }
 #elif defined(__ANDROID__)
-    // Keep the menu bar clear of the status bar / freeform caption bar when the
-    // surface runs edge-to-edge underneath it (always on Android 15+).
+    // Keep everything clear of the status bar / freeform caption bar when the
+    // surface runs edge-to-edge underneath it (always on Android 15+), and of a
+    // phone's camera cutout and rounded corners (#343). Same way as on iOS above.
     materializr::androidSetFullscreen(m_androidFullscreen);
     {
-        const int top = materializr::androidTopInsetPx();
-        if (top > 0) {
-            ImGuiViewportP* vp = static_cast<ImGuiViewportP*>(ImGui::GetMainViewport());
-            vp->BuildWorkInsetMin.y += static_cast<float>(top);
-        }
+        const materializr::ScreenEdges e = materializr::androidScreenEdges();
+        ImGuiViewportP* vp = static_cast<ImGuiViewportP*>(ImGui::GetMainViewport());
+        vp->BuildWorkInsetMin.x += e.left;
+        vp->BuildWorkInsetMin.y += e.top;
+        vp->BuildWorkInsetMax.x += e.right;
+        vp->BuildWorkInsetMax.y += e.bottom;
+        materializr::keptScreenEdges() = e;
+        materializr::fillScreenEdges(ImGui::GetBackgroundDrawList(),
+                                     ImGui::GetColorU32(materializr::touchui::chromeBg()));
     }
 #endif
 }
