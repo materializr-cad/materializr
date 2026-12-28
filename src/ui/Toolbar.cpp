@@ -1023,7 +1023,7 @@ ToolAction Toolbar::renderSketchTools() {
     }
 
     ImGui::Separator();
-    if (toolBtn("Finish Sketch", ToolAction::FinishSketch, ImVec2(-1, bh(30))))
+    if (touchui::confirmTap(toolBtn("Finish Sketch", ToolAction::FinishSketch, ImVec2(-1, bh(30)))))
         action = ToolAction::FinishSketch;
     tip(materializr::tr("Leave sketch mode and return to the 3D viewport. Keeps the sketch."));
     if (toolBtn("Exit Sketch", ToolAction::ExitSketchDiscard, ImVec2(-1, bh(30))))

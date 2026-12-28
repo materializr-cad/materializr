@@ -1,5 +1,6 @@
 #include "ui/LengthField.h"
 #include "ui/StepperRow.h"
+#include "ui/TouchWidgets.h"
 #include "ui/UiTheme.h"
 #include "ui_scale.h"
 #include "../touch_mode.h"
@@ -162,7 +163,7 @@ public:
         }
 
         ImGui::Spacing();
-        if (ImGui::Button(materializr::btnConfirm(), ImVec2(110, 0))) { commit(ctx); }
+        if (materializr::touchui::confirmTap(ImGui::Button(materializr::btnConfirm(), ImVec2(110, 0)))) { commit(ctx); }
         ImGui::SameLine();
         if (ImGui::Button(materializr::btnCancel(), ImVec2(110, 0))) { cancel(ctx); }
 

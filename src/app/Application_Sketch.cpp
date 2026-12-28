@@ -203,7 +203,7 @@ void Application::flushActiveSketchToDocument() {
 // the sole recovery copy before the sketch was durably on disk at all.
 void Application::acknowledgeSketchDraftCommitted() {
     if (!m_inSketchMode || !m_activeSketch || m_activeSketchId < 0) return;
-    materializr::clearSketchDraft();
+    m_sketchDraftHold.drop();
     m_lastDraftElemCount = -1;
 }
 
@@ -2456,6 +2456,7 @@ void Application::exitSketchMode() {
         m_pendingSketchCascades.insert(m_activeSketchId);
     m_sketchSyncedSigValid = false;
 
+    const bool leftEmpty = !m_activeSketch || m_activeSketch->elementCount() == 0;
     m_activeSketch.reset();
     m_sketchSolver.reset();
     m_activeSketchId = -1;
@@ -2465,11 +2466,12 @@ void Application::exitSketchMode() {
     // lives only in memory until a project snapshot captures it, and the
     // debounced snapshot waits ~5 s (and is blocked while re-entering sketch
     // mode). Force one now and only drop the draft once it has landed, so a
-    // freeze right after Finish can't lose the sketch.
-    if (writeSessionRecoveryNow()) {
-        materializr::clearSketchDraft();
-        m_lastDraftElemCount = -1;
-    }
+    // freeze right after Finish can't lose the sketch. When it can't be written
+    // now (there is something to redo), the draft waits for this tab's next
+    // save or snapshot - see SketchDraftHold. An emptied sketch needs no copy.
+    const bool onDisk = writeSessionRecoveryNow();
+    m_sketchDraftHold.sketchEnded(&currentSession(), onDisk || leftEmpty);
+    m_lastDraftElemCount = -1;
 
     flushPendingSketchCascades();
 
@@ -2548,12 +2550,19 @@ void Application::writeSketchDraftIfDue() {
     if (!m_inSketchMode || !m_activeSketch) return;
     int elems = m_activeSketch->elementCount();
     if (elems == 0) return; // nothing worth recovering yet
+    // A sketch that is only looked at, or was just saved, is in the project file
+    // as it is: a draft of it came back as an "unfinished" second copy. A shape
+    // still being placed is not in the history yet, so it doesn't count as clean.
+    if (m_activeSketchId >= 0 && !isDirty() &&
+        !(m_sketchTool && m_sketchTool->isPlacing()))
+        return;
     double now = ImGui::GetTime();
     if (elems == m_lastDraftElemCount && now - m_lastDraftWrite < 2.0) return;
     if (now - m_lastDraftWrite < 0.75) return; // hard floor against thrashing
     materializr::writeSketchDraft(*m_activeSketch,
                                   m_activeSketch->getSourceBody(),
                                   m_currentProjectPath);
+    m_sketchDraftHold.draftWritten();
     m_lastDraftWrite = now;
     m_lastDraftElemCount = elems;
 }

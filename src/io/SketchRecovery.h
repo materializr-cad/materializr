@@ -71,6 +71,40 @@ bool readSketchDraft(Sketch& sk, SketchDraftMeta& meta);
 // Delete OUR OWN draft (clean finish/discard). No-op if none exists.
 void clearSketchDraft();
 
+// Who still needs our draft after its sketch was finished.
+//
+// Finish drops the draft once a project snapshot holds the sketch. That snapshot
+// is refused while there is something to redo, so the draft has to stay: it is
+// then the only copy of the finished sketch. It used to stay for good, and the
+// next start offered a sketch as "unfinished" that had long been saved
+// (restoring it gave a second copy). It now goes as soon as the tab it came from
+// has its work on disk, or that work is given up.
+//
+// `tab` only identifies the tab; it is never looked into.
+class SketchDraftHold {
+public:
+    // Finish: `onDisk` = the project file or a snapshot holds the sketch.
+    void sketchEnded(const void* tab, bool onDisk) {
+        if (onDisk) drop();
+        else m_tab = tab;
+    }
+    // A sketch is being drawn again; the draft file is now that sketch's.
+    void draftWritten() { m_tab = nullptr; }
+    // The tab was saved, snapshotted or closed. Another tab's draft stays.
+    void tabSettled(const void* tab) {
+        if (m_tab && m_tab == tab) drop();
+    }
+    // The sketch itself is done with (thrown away, or saved): no copy needed.
+    void drop() {
+        m_tab = nullptr;
+        clearSketchDraft();
+    }
+    const void* heldFor() const { return m_tab; }
+
+private:
+    const void* m_tab = nullptr;
+};
+
 // Which open tab a restored draft belongs in.
 //
 // The draft records the project it was being drawn in, but the restore used to

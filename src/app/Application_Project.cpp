@@ -446,9 +446,10 @@ void Application::closeSession(size_t idx) {
     // (and its crash-recovery draft still on disk).
     if (wasActive && m_inSketchMode) {
         exitSketchMode();
-        materializr::clearSketchDraft();
+        m_sketchDraftHold.drop();
         m_lastDraftElemCount = -1;
     }
+    m_sketchDraftHold.tabSettled(m_sessions[idx].get());
     // The preview cancel reaches the closing session through m_document, which
     // keeps pointing into it until applySessionState repoints it below, so it
     // must happen BEFORE the erase (doing it after dereferenced freed memory).
@@ -1560,9 +1561,11 @@ void Application::clearRecoveryAfterSave(int recoveryIndex) {
     // exit - which Android rarely gives an app - so the next start offered saved
     // work as "unsaved". The next change writes a new one.
     int tabs = 0;
+    const ProjectSession* saved = nullptr;
     for (const auto& s : m_sessions)
-        if (s->recoveryIndex == recoveryIndex) ++tabs;
+        if (s->recoveryIndex == recoveryIndex) { ++tabs; saved = s.get(); }
     if (tabs > 1) return;   // past kMaxSessionsPerSlot tabs share the last index
+    m_sketchDraftHold.tabSettled(saved);
     materializr::clearProjectRecovery(recoveryIndex);
 }
 
@@ -2037,7 +2040,10 @@ void Application::writeProjectRecoveryIfDue() {
     // Snapshots immediately when a new step commits (so a hang in the NEXT op's
     // preview loses nothing), else throttled for non-structural dirtiness.
     if (m_pendingProjectRecovery) return;      // don't clobber a snapshot we may restore
-    if (!isDirty()) return;                    // nothing unsaved to protect
+    if (!isDirty()) {                          // nothing unsaved to protect
+        m_sketchDraftHold.tabSettled(&currentSession());
+        return;
+    }
     // Same guards as autosave: never snapshot a half-baked live preview / sketch,
     // and never below the history tip (the file only persists applied steps, so a
     // below-tip save would silently drop the redo tail).
@@ -2121,6 +2127,7 @@ bool Application::writeRecoveryCopy() {
         *m_document, steps ? &hist : nullptr, m_currentProjectPath,
         m_document->bodyCount(), steps ? static_cast<int>(hist.steps.size()) : 0,
         currentSession().recoveryIndex);
+    if (ok) m_sketchDraftHold.tabSettled(&currentSession());   // its sketches are in it
     if (!steps) m_recoveryMsPerFace *= 0.9;   // one slow moment must not decide for good
     else if (faces > 200) m_recoveryMsPerFace = (platformTicksNs() / 1e6 - start) / faces;
     return ok;

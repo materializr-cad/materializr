@@ -2609,7 +2609,7 @@ void MoveFaceController::renderMoveFacePanel(const IopContext& ctx,
 
     if (!ctx.cornerCommitUi) {   // im-touch: corner ✓/✗ FABs instead
         ImGui::Spacing();
-        if (ImGui::Button(materializr::btnConfirm(), ImVec2(110, 0))) commitMoveFace(ctx);
+        if (touchui::confirmTap(ImGui::Button(materializr::btnConfirm(), ImVec2(110, 0)))) commitMoveFace(ctx);
         ImGui::SameLine();
         if (ImGui::Button(materializr::btnCancel(), ImVec2(110, 0))) cancelMoveFace(ctx);
     }

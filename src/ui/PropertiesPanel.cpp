@@ -52,6 +52,7 @@
 #include <TopoDS.hxx>
 #include <TopAbs_ShapeEnum.hxx>
 #include "NumField.h"
+#include "TouchWidgets.h"
 #include "../i18n.h"
 #include "../i18n.h"
 #include "../i18n.h"
@@ -378,10 +379,10 @@ void PropertiesPanel::renderContent() {
             // lock flag too.
             const bool applyEnabled = !m_historyLocked;
             ImGui::BeginDisabled(m_historyLocked);
-            const bool applyClicked =
-                ImGui::Button(materializr::tr("Apply Changes"), ImVec2(-1, 0));
+            const bool applyClicked = touchui::confirmTap(
+                ImGui::Button(materializr::tr("Apply Changes"), ImVec2(-1, 0)) || enterCommits);
             ImGui::EndDisabled();
-            if ((applyClicked || enterCommits) && applyEnabled) {
+            if (applyClicked && applyEnabled) {
                 if (m_document) {
                     // Carry any inline circle-diameter edit into later snapshots
                     // of the same sketch before replaying (see HistoryPanel).

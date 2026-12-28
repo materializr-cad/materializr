@@ -1228,8 +1228,8 @@ void Application::renderRotatePanel() {
     }
     const bool busy = m_gizmoDragging || !m_typedRotateQueue.empty() || m_rotatePending;
     ImGui::PushItemFlag(ImGuiItemFlags_NoTabStop, true);
-    ImGui::BeginDisabled(!anyNonZero || busy);
-    if (ImGui::Button(materializr::tr("Apply"), materializr::uiSz(70, 0))) {
+    ImGui::BeginDisabled((!anyNonZero && !touchui::numberTyped()) || busy);
+    if (touchui::confirmTap(ImGui::Button(materializr::tr("Apply"), materializr::uiSz(70, 0)))) {
         const int userToWorld[3] = {0, 2, 1};
         m_rotatePendingBefore = m_history->currentStep();
         for (int i = 0; i < 3; ++i) {
@@ -1356,8 +1356,8 @@ void Application::renderMoveFields(bool embedded) {
     }
     const bool busy = m_gizmoDragging || !m_typedMoveQueue.empty() || m_movePending;
     ImGui::PushItemFlag(ImGuiItemFlags_NoTabStop, true);
-    ImGui::BeginDisabled(!anyNonZero || busy);
-    if (ImGui::Button(materializr::tr("Apply"), materializr::uiSz(70, 0))) {
+    ImGui::BeginDisabled((!anyNonZero && !touchui::numberTyped()) || busy);
+    if (touchui::confirmTap(ImGui::Button(materializr::tr("Apply"), materializr::uiSz(70, 0)))) {
         m_movePendingBefore = m_history->currentStep();
         for (int i = 0; i < 3; ++i) {
             m_movePendingDelta[i] = pending[i];
@@ -1538,7 +1538,7 @@ void Application::renderScalePanel() {
 
     ImGui::Spacing();
     ImGui::PushItemFlag(ImGuiItemFlags_NoTabStop, true);
-    if (ImGui::Button(materializr::tr("Apply"), materializr::uiSz(86, 0))) {
+    if (touchui::confirmTap(ImGui::Button(materializr::tr("Apply"), materializr::uiSz(86, 0)))) {
         if (m_selection->hasSelectedBodies()) {
             int bodyId = m_selection->getSelection()[0].bodyId;
             float sx = 1.0f, sy = 1.0f, sz = 1.0f;       // per-WORLD-axis ratios
@@ -1910,7 +1910,7 @@ void Application::renderSketchPatternPopup() {
 
     ImGui::Separator();
     ImGui::PushItemFlag(ImGuiItemFlags_NoTabStop, true);
-    bool apply  = ImGui::Button(materializr::tr("Apply"),  materializr::uiSz(120, 0));
+    bool apply  = touchui::confirmTap(ImGui::Button(materializr::tr("Apply"),  materializr::uiSz(120, 0)));
     ImGui::SameLine();
     bool cancel = ImGui::Button(materializr::tr("Cancel"), materializr::uiSz(120, 0));
     ImGui::PopItemFlag();
@@ -2098,7 +2098,7 @@ void Application::renderPatternPanel() {
     if (!imTouchActionCorner()) {
         ImGui::Separator();
         ImGui::PushItemFlag(ImGuiItemFlags_NoTabStop, true);
-        applyClicked  = ImGui::Button(materializr::tr("Apply"), materializr::uiSz(120, 0));
+        applyClicked  = touchui::confirmTap(ImGui::Button(materializr::tr("Apply"), materializr::uiSz(120, 0)));
         ImGui::SameLine();
         cancelClicked = ImGui::Button(materializr::tr("Cancel"), materializr::uiSz(120, 0));
         ImGui::PopItemFlag();
@@ -2378,7 +2378,7 @@ void Application::renderThreadPanel() {
     bool applyClicked = false, cancelClicked = false;
     if (!imTouchActionCorner()) {
         ImGui::Separator();
-        applyClicked  = ImGui::Button(materializr::tr("Apply"), materializr::uiSz(120, 0));
+        applyClicked  = touchui::confirmTap(ImGui::Button(materializr::tr("Apply"), materializr::uiSz(120, 0)));
         ImGui::SameLine();
         cancelClicked = ImGui::Button(materializr::tr("Cancel"), materializr::uiSz(120, 0));
     }
@@ -3306,9 +3306,9 @@ void Application::renderRefImageCalibrationPopup(int planeId) {
     // Typed in the display unit (or with its own suffix); the model wants mm.
     float distMM = 0.0f;
     (void)materializr::parseLength(m_refImgDistBuf, distMM);
-    bool canApply = m_refImgPickCount == 2 && distMM > 0.0f;
+    bool canApply = m_refImgPickCount == 2 && (distMM > 0.0f || touchui::numberTyped());
     ImGui::BeginDisabled(!canApply);
-    if (ImGui::Button(materializr::tr("Apply"), materializr::uiSz(120, 0))) {
+    if (touchui::confirmTap(ImGui::Button(materializr::tr("Apply"), materializr::uiSz(120, 0)))) {
         float ddx = m_refImgPickPx[1][0] - m_refImgPickPx[0][0];
         float ddy = m_refImgPickPx[1][1] - m_refImgPickPx[0][1];
         float pxDist = std::sqrt(ddx * ddx + ddy * ddy);
@@ -3543,7 +3543,7 @@ void Application::renderPatchPanel() {
     // only way out of the gesture on a tablet. Full-height so a finger can hit
     // them, matching the other op popups.
     const ImVec2 btn = materializr::uiSz(130, materializr::touchMode() ? 44 : 0);
-    bool applyClicked  = ImGui::Button(materializr::tr("Apply"), btn);
+    bool applyClicked  = touchui::confirmTap(ImGui::Button(materializr::tr("Apply"), btn));
     ImGui::SameLine();
     bool cancelClicked = ImGui::Button(materializr::tr("Cancel"), btn);
     bool escPressed = ImGui::IsKeyPressed(ImGuiKey_Escape, false);
@@ -3644,8 +3644,8 @@ void Application::renderSketchMovePanel() {
     bool anyNonZero = std::abs(m_sketchMove[0]) > 1e-4f ||
                       std::abs(m_sketchMove[1]) > 1e-4f ||
                       std::abs(m_sketchMove[2]) > 1e-4f;
-    ImGui::BeginDisabled(!anyNonZero);
-    if (ImGui::Button(materializr::tr("Apply"), materializr::uiSz(100, 0))) applySketchMove();
+    ImGui::BeginDisabled(!anyNonZero && !touchui::numberTyped());
+    if (touchui::confirmTap(ImGui::Button(materializr::tr("Apply"), materializr::uiSz(100, 0)))) applySketchMove();
     ImGui::EndDisabled();
     ImGui::SameLine();
     if (ImGui::Button(materializr::tr("Reset"), materializr::uiSz(100, 0))) {
@@ -4130,7 +4130,7 @@ void Application::renderConstructionPlanePanel() {
     if (rotRow) ImGui::SameLine();
     rotEnter |= rotField("##planeRotZ", "Z", m_planeOpRotBufZ, sizeof(m_planeOpRotBufZ));
     if (rotRow) ImGui::SameLine();
-    const bool rotApply = ImGui::SmallButton(materializr::tr("Apply##planeRotApply"));
+    const bool rotApply = touchui::confirmTap(ImGui::SmallButton(materializr::tr("Apply##planeRotApply")));
     ImGui::SameLine();
     const bool rotReset = ImGui::SmallButton(materializr::tr("Reset##planeRotReset"));
     if (ImGui::IsItemHovered())
@@ -4204,7 +4204,7 @@ void Application::renderConstructionPlanePanel() {
         }
     }
     ImGui::Separator();
-    bool applyClicked  = ImGui::Button(materializr::tr("Apply"), materializr::uiSz(120, 0));
+    bool applyClicked  = touchui::confirmTap(ImGui::Button(materializr::tr("Apply"), materializr::uiSz(120, 0)));
     ImGui::SameLine();
     bool cancelClicked = ImGui::Button(materializr::tr("Cancel"), materializr::uiSz(120, 0));
     bool escPressed = ImGui::IsKeyPressed(ImGuiKey_Escape, false);
@@ -4464,7 +4464,7 @@ void Application::renderRevolvePopup() {
     if (blocker)
         ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.35f, 1.0f), "%s", blocker);
     ImGui::BeginDisabled(!canApply);
-    bool applyClicked  = ImGui::Button(materializr::tr("Apply"), materializr::uiSz(130, 0));
+    bool applyClicked  = touchui::confirmTap(ImGui::Button(materializr::tr("Apply"), materializr::uiSz(130, 0)));
     ImGui::EndDisabled();
     ImGui::SameLine();
     bool cancelClicked = ImGui::Button(materializr::tr("Cancel"), materializr::uiSz(130, 0));
@@ -4774,7 +4774,7 @@ void Application::renderAlignFacePopup() {
     if (changed) applyAlignPreview();
 
     ImGui::Separator();
-    const bool applyClicked  = ImGui::Button(materializr::btnConfirm(), materializr::uiSz(150, 0));
+    const bool applyClicked  = touchui::confirmTap(ImGui::Button(materializr::btnConfirm(), materializr::uiSz(150, 0)));
     ImGui::SameLine();
     bool cancelClicked = ImGui::Button(materializr::btnCancel(), materializr::uiSz(150, 0));
     if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) cancelClicked = true;
@@ -4898,7 +4898,7 @@ void Application::renderRotatePlaneAboutAxisPopup() {
     if (angleChanged) applyRotatePlanePreview();
 
     ImGui::Separator();
-    bool applyClicked  = ImGui::Button(materializr::tr("Apply"), materializr::uiSz(150, 0));
+    bool applyClicked  = touchui::confirmTap(ImGui::Button(materializr::tr("Apply"), materializr::uiSz(150, 0)));
     ImGui::SameLine();
     bool cancelClicked = ImGui::Button(materializr::tr("Cancel"), materializr::uiSz(150, 0));
     if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) cancelClicked = true;
@@ -5243,7 +5243,7 @@ void Application::renderConstructionAxisPanel() {
                            static_cast<int>(m_axisOpExtraEdges.size()) + 1);
 
     ImGui::Separator();
-    bool applyClicked  = ImGui::Button(materializr::tr("Apply"), materializr::uiSz(120, 0));
+    bool applyClicked  = touchui::confirmTap(ImGui::Button(materializr::tr("Apply"), materializr::uiSz(120, 0)));
     ImGui::SameLine();
     bool cancelClicked = ImGui::Button(materializr::tr("Cancel"), materializr::uiSz(120, 0));
     bool escPressed    = ImGui::IsKeyPressed(ImGuiKey_Escape, false);
@@ -5763,7 +5763,7 @@ void Application::renderSvgToolPanel() {
             // Touch has no hover: drag in the sketch to slide the preview anchor
             // (the Move toggle frees the camera; two-finger still pans/zooms).
             ImGui::TextDisabled("%s", materializr::tr("Drag in the sketch to position, then Place Here."));
-            if (ImGui::Button(materializr::tr("Place Here")))
+            if (touchui::confirmTap(ImGui::Button(materializr::tr("Place Here"))))
                 recordSketchMutation([&]{ m_sketchTool->commitStamp(); });
         } else {
             ImGui::TextDisabled("%s", materializr::tr("Click in the sketch to place (Backspace undoes the last)."));
@@ -5780,7 +5780,7 @@ void Application::renderSvgToolPanel() {
             ImGui::SetItemTooltip("%s", materializr::tr("Remove the outlines from the most recent placement (also Backspace). Press again to walk back further."));
             ImGui::SameLine();
         }
-        if (ImGui::Button(materializr::tr("Finish")))
+        if (touchui::confirmTap(ImGui::Button(materializr::tr("Finish"))))
             m_sketchTool->setMode(SketchToolMode::Select);
         ImGui::SetItemTooltip("%s", materializr::tr("Done placing - return to the Select tool (same as the window's X)."));
         ImGui::PopItemFlag();
@@ -5987,7 +5987,7 @@ void Application::renderPolygonToolPanel() {
 
         ImGui::Separator();
         ImGui::BeginDisabled(!placing);
-        if (ImGui::Button(materializr::tr("Place"))) {
+        if (touchui::confirmTap(ImGui::Button(materializr::tr("Place")))) {
             auto trackBodies = trackBodyChanges(); // re-tessellate only what changes
             recordSketchMutation([&]{ m_sketchTool->commitPolygonNow(); });
             markDirty();
@@ -6129,7 +6129,7 @@ void Application::renderShapeToolPanel() {
         auto placeRow = [&](bool placeEnabled) {
             ImGui::Separator();
             ImGui::BeginDisabled(!placeEnabled);
-            if (ImGui::Button(tr("Place"))) {
+            if (touchui::confirmTap(ImGui::Button(tr("Place")))) {
                 auto trackBodies = trackBodyChanges(); // re-tessellate only what changes
                 recordSketchMutation([&]{ m_sketchTool->commitShapeNow(); });
                 markDirty();
@@ -6358,8 +6358,8 @@ void Application::renderOffsetToolPanel() {
 
         ImGui::PopTextWrapPos();
         ImGui::Separator();
-        ImGui::BeginDisabled(!m_sketchTool->offsetReady());
-        if (ImGui::Button(materializr::tr("Offset"))) commitOffsetNow();
+        ImGui::BeginDisabled(!m_sketchTool->offsetReady() && !touchui::numberTyped());
+        if (touchui::confirmTap(ImGui::Button(materializr::tr("Offset")))) commitOffsetNow();
         ImGui::EndDisabled();
         if (picked) {
             ImGui::SameLine();
@@ -6533,12 +6533,12 @@ void Application::renderPrimitivePopup() {
     }
 
     ImGui::Spacing();
-    if (!ok) ImGui::BeginDisabled();
-    if (ImGui::Button(materializr::btnCreate(), materializr::uiSz(110, 0)) ||
+    ImGui::BeginDisabled(!ok && !touchui::numberTyped());
+    if (touchui::confirmTap(ImGui::Button(materializr::btnCreate(), materializr::uiSz(110, 0))) ||
         (ok && ImGui::IsKeyPressed(ImGuiKey_Enter, false))) {
         commitPrimitivePopup();
     }
-    if (!ok) ImGui::EndDisabled();
+    ImGui::EndDisabled();
     ImGui::SameLine();
     if (ImGui::Button(materializr::btnCancel(), materializr::uiSz(110, 0)) ||
         ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
@@ -7387,7 +7387,7 @@ void Application::renderUnfoldDialog() {
         ImGui::Combo(materializr::tr("Marks"), &m_unfoldRegDensity, "None\0Sparse\0Normal\0Dense\0");
         ImGui::SetItemTooltip("%s", materializr::tr("Alignment crosses in the page overlaps for precise assembly."));
     }
-    if (ImGui::Button(materializr::tr("Export…"), materializr::uiSz(110, 0))) {
+    if (touchui::confirmTap(ImGui::Button(materializr::tr("Export…"), materializr::uiSz(110, 0)))) {
         const double th = m_unfoldThicknessMm;
         const materializr::FlatPattern pat = rfp;  // rotated copy; dialog may recompute later
         if (m_unfoldExportFmt == 0) {

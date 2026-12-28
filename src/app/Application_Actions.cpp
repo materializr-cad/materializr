@@ -225,7 +225,10 @@ void Application::handleToolAction(int action) {
             }
             // Use the same exit path the close-without-saving flow uses -
             // leaves the camera where it is and clears sketch state.
-            if (m_inSketchMode) exitSketchMode();
+            if (m_inSketchMode) {
+                exitSketchMode();
+                m_sketchDraftHold.drop();   // thrown away on purpose: don't offer it back
+            }
             break;
         }
         case ToolAction::FinishSketch: {
