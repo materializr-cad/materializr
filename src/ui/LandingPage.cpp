@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <string>
+#include <utility>
 #include "../i18n.h"
 #include "../i18n.h"
 
@@ -200,6 +201,30 @@ LandingPage::Action LandingPage::render() {
     // reaches for is where their hand already expects it.
     {
         const ImGuiStyle& style = ImGui::GetStyle();
+        const char* backLbl = ICON_IC_XMARK;
+        const float backW = m_canDismiss ? style.ItemSpacing.x + ImGui::CalcTextSize(backLbl).x +
+                                               style.FramePadding.x * 2.0f
+                                         : 0.0f;
+        // Icons alone when the words don't fit beside each other: on an upright
+        // phone the last button was cut off at the edge.
+        const std::pair<const char*, const char*> buttons[] = {
+            {ICON_IC_FOLDER, "Open File..."}, {ICON_IC_SETTINGS, "Settings"},
+            {ICON_IC_HELP_CIRCLE, "Help"},
+#if !defined(MZ_IOS)
+            {ICON_IC_LOG_OUT, "Exit"},
+#endif
+        };
+        auto worded = [](const char* icon, const char* text) {
+            return std::string(icon) + "  " + materializr::tr(text);
+        };
+        float need = ImGui::GetTextLineHeight() * 1.5f + backW;
+        for (const auto& [icon, text] : buttons)
+            need += style.ItemSpacing.x + style.FramePadding.x * 2.0f +
+                    ImGui::CalcTextSize(worded(icon, text).c_str()).x;
+        const bool iconsOnly = need > ImGui::GetContentRegionAvail().x;
+        auto label = [&](const char* icon, const char* text) {
+            return iconsOnly ? std::string(icon) + "##" + text : worded(icon, text);
+        };
         if (m_logoMenu) {
             m_logoMenu(ImGui::GetFrameHeight());
             ImGui::SameLine();
@@ -209,44 +234,58 @@ LandingPage::Action LandingPage::render() {
                          ImVec2(logoSz, logoSz));
             ImGui::SameLine();
         }
-        if (ImGui::Button((std::string(ICON_IC_FOLDER "  ") + materializr::tr("Open File...")).c_str()))
+        if (ImGui::Button(label(ICON_IC_FOLDER, "Open File...").c_str()))
             action.type = ActionType::OpenFileDialog;
+        if (iconsOnly && ImGui::IsItemHovered())
+            ImGui::SetTooltip("%s", materializr::tr("Open File..."));
         ImGui::SameLine();
-        if (ImGui::Button((std::string(ICON_IC_SETTINGS "  ") + materializr::tr("Settings")).c_str()))
+        if (ImGui::Button(label(ICON_IC_SETTINGS, "Settings").c_str()))
             action.type = ActionType::OpenSettings;
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", materializr::tr("Settings"));
         ImGui::SameLine();
-        if (ImGui::Button((std::string(ICON_IC_HELP_CIRCLE "  ") + materializr::tr("Help")).c_str()))
+        if (ImGui::Button(label(ICON_IC_HELP_CIRCLE, "Help").c_str()))
             action.type = ActionType::OpenHelp;
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", materializr::tr("User guide"));
 #if !defined(MZ_IOS)
         // Quit from the home screen. Before this the only way out was to open
         // a project and exit from there (iOS apps don't quit themselves).
         ImGui::SameLine();
-        if (ImGui::Button((std::string(ICON_IC_LOG_OUT "  ") + materializr::tr("Exit")).c_str()))
+        if (ImGui::Button(label(ICON_IC_LOG_OUT, "Exit").c_str()))
             action.type = ActionType::Exit;
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", materializr::tr("Exit"));
 #endif
 
-        // Right-aligned block: name, version, and the dismiss button.
+        // Right-aligned block: name, version, and the dismiss button. The name goes
+        // first when there is no room for all, then the version: printed anyway,
+        // it ran across the buttons.
         const char* name = materializr::tr("Materializr");
         const char* ver = "v" MATERIALIZR_VERSION;
-        const char* backLbl = ICON_IC_XMARK;
         ImGui::SetWindowFontScale(1.5f);
-        const float nameW = ImGui::CalcTextSize(name).x;
+        const float nameW = ImGui::CalcTextSize(name).x + style.ItemSpacing.x;
         ImGui::SetWindowFontScale(1.0f);
-        float rightW = nameW + style.ItemSpacing.x + ImGui::CalcTextSize(ver).x;
-        if (m_canDismiss)
-            rightW += style.ItemSpacing.x + ImGui::CalcTextSize(backLbl).x +
-                      style.FramePadding.x * 2.0f;
-        ImGui::SameLine(ImGui::GetWindowContentRegionMax().x - rightW);
-        ImGui::SetWindowFontScale(1.5f);
-        ImGui::TextColored(accentText(), "%s", name);
-        ImGui::SetWindowFontScale(1.0f);
-        ImGui::SameLine();
-        ImGui::TextColored(dimText(), "%s", ver);
+        const float verW = ImGui::CalcTextSize(ver).x;
+        const float right = ImGui::GetWindowContentRegionMax().x;
+        const float room = right - (ImGui::GetItemRectMax().x - ImGui::GetWindowPos().x) -
+                           style.ItemSpacing.x * 2.0f;
+        const bool showVer = verW + backW <= room;
+        const bool showName = nameW + verW + backW <= room;
+        float startX = right - (showName ? nameW : 0.0f) - (showVer ? verW : 0.0f) - backW;
+        auto nextToIt = [&] {   // the first one shown starts the block, the rest follow
+            ImGui::SameLine(startX);
+            startX = 0.0f;
+        };
+        if (showName) {
+            nextToIt();
+            ImGui::SetWindowFontScale(1.5f);
+            ImGui::TextColored(accentText(), "%s", name);
+            ImGui::SetWindowFontScale(1.0f);
+        }
+        if (showVer) {
+            nextToIt();
+            ImGui::TextColored(dimText(), "%s", ver);
+        }
         if (m_canDismiss) {
-            ImGui::SameLine();
+            nextToIt();
             if (ImGui::Button(backLbl)) action.type = ActionType::Dismiss;
             if (ImGui::IsItemHovered())
                 ImGui::SetTooltip("%s", materializr::tr("Back to the open project"));
