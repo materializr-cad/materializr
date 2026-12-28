@@ -39,6 +39,13 @@ inline bool handleUsable(DWORD which) {
 }
 } // namespace detail
 
+// True when nothing printed can be seen: started from Explorer, with no terminal
+// and no redirection. A message for the user then needs a window of its own.
+inline bool& nobodyReadsOutput() {
+    static bool v = false;
+    return v;
+}
+
 inline void init() {
     _set_invalid_parameter_handler(detail::ignoreInvalidParameter);
 
@@ -52,6 +59,7 @@ inline void init() {
     // tee in LogCapture needs a real descriptor to swap for its pipe).
     const bool terminal = AttachConsole(ATTACH_PARENT_PROCESS) != 0;
     const char* target = terminal ? "CONOUT$" : "NUL";
+    nobodyReadsOutput() = needErr && !terminal;
     std::FILE* f = nullptr;
     if (needOut && freopen_s(&f, target, "w", stdout) == 0) std::setvbuf(stdout, nullptr, _IONBF, 0);
     if (needErr && freopen_s(&f, target, "w", stderr) == 0) std::setvbuf(stderr, nullptr, _IONBF, 0);

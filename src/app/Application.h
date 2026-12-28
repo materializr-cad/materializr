@@ -121,6 +121,10 @@ public:
     // autosave off, auto-open-last-project off) and writing them out, so the
     // *next* normal launch is recovered without further action.
     explicit Application(bool safeMode = false, float uiScaleOverride = 0.0f);
+
+    // Switch to the language saved in the settings, or the system's on a first
+    // start. For a message shown when the program itself could not come up.
+    static void useSavedLanguage();
     ~Application();
 
     void run();

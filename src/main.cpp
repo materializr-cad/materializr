@@ -1,8 +1,10 @@
 #include "app/Application.h"
 #include "app/CliOptions.h"
+#include "core/GlVersion.h"
 #include "core/LogCapture.h"
 #include "core/Verbose.h"
 #include "core/WinStdio.h"
+#include "i18n.h"
 
 #include <OSD.hxx>
 #include <Standard_Failure.hxx>
@@ -13,15 +15,19 @@
 #include <cstdlib>
 #include <cstring>
 #include <iostream>
+#include <string>
 
 #if defined(_WIN32)
+#include <SDL3/SDL_messagebox.h>
+#include <io.h>
 #include <windows.h>
+#else
+#include <unistd.h>
 #endif
 
 #if defined(__linux__)
 #include <execinfo.h>
 #include <signal.h>
-#include <unistd.h>
 #endif
 
 namespace {
@@ -125,6 +131,29 @@ struct CurlGlobalGuard {
     ~CurlGlobalGuard() { curl_global_cleanup(); }
 } g_curlGlobalGuard;
 
+// Say why the program ends. `shown` is for the user, `detail` for the log.
+void reportFatal(const std::string& shown, const std::string& detail) {
+    // Straight to the real stderr. std::cerr is a pipe into the log-capture tee,
+    // and the process is about to end: the reader thread got as far as "Fatal
+    // error:" and the reason itself was lost.
+    const std::string line = "Fatal error: " + detail + "\n";
+    std::fflush(stderr);
+    const int fd = materializr::logcapture::originalStderrFd();
+#if defined(_WIN32)
+    if (_write(fd, line.data(), static_cast<unsigned>(line.size())) < 0) {}
+#else
+    if (write(fd, line.data(), line.size()) < 0) {}
+#endif
+#if defined(_WIN32)
+    // Started from Explorer nobody sees that line: the program just did not come
+    // up, without a word.
+    if (materializr::winstdio::nobodyReadsOutput())
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Materializr", shown.c_str(), nullptr);
+#else
+    (void)shown;
+#endif
+}
+
 } // namespace
 
 int main(int argc, char* argv[]) {
@@ -179,10 +208,31 @@ int main(int argc, char* argv[]) {
     installCrashBacktrace(); // print a stack trace before OCCT's handler runs
 #endif
 
+    // Only what goes wrong before this is a failed start.
+    bool started = false;
+    using materializr::tr;
+    auto driverHint = [&] {
+        return started ? std::string()
+                       : "\n\n" + std::string(tr("Installing the newest driver for your graphics "
+                             "card usually helps. A virtual machine or a remote desktop may not "
+                             "have OpenGL 3.3 at all."));
+    };
+    auto because = [&](const std::string& what) {
+        materializr::Application::useSavedLanguage();
+        return std::string(tr("Materializr has to close because of an error:")) + "\n" + what +
+               driverHint();
+    };
     try {
         materializr::Application app(opts.safeMode, opts.uiScale);
+        started = true;
         app.openAtStart(opts.files);
         app.run();
+    } catch (const materializr::OpenGlTooOld& e) {
+        materializr::Application::useSavedLanguage();
+        reportFatal(tr("Materializr needs OpenGL 3.3 to start. The graphics of this computer "
+                       "only offer:") + ("\n" + e.offered) + driverHint(),
+                    e.what());
+        return 1;
     } catch (const Standard_Failure& e) {
         // OCCT's exceptions do NOT derive from std::exception, so the catch
         // below never saw them: startup on a machine with no usable OpenGL
@@ -191,18 +241,19 @@ int main(int argc, char* argv[]) {
         // That is what winget's headless validation sandbox reports every
         // release, and what a user with a broken driver sees.
         const char* msg = e.GetMessageString();
-        std::cerr << "Fatal error: " << (msg && *msg ? msg : e.DynamicType()->Name())
-                  << "\n\nThis is usually a graphics-driver problem: Materializr "
-                     "needs OpenGL 3.3.\nTry --safe-mode, or update your graphics "
-                     "drivers." << std::endl;
+        const std::string what = msg && *msg ? msg : e.DynamicType()->Name();
+        reportFatal(because(what),
+                    what + "\n\nThis is usually a graphics-driver problem: Materializr "
+                           "needs OpenGL 3.3.\nTry --safe-mode, or update your graphics "
+                           "drivers.");
         return 1;
     } catch (const std::exception& e) {
-        std::cerr << "Fatal error: " << e.what() << std::endl;
+        reportFatal(because(e.what()), e.what());
         return 1;
     } catch (...) {
         // Last resort: something threw that is neither kind. Still better than
         // an exit code nobody can read.
-        std::cerr << "Fatal error: unknown exception during startup." << std::endl;
+        reportFatal(because("?"), "unknown exception during startup.");
         return 1;
     }
     return 0;
