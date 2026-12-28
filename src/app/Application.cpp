@@ -2135,6 +2135,13 @@ static int detectSystemLanguage() {
     return -1;
 }
 
+void Application::useSavedLanguage() {
+    int lang = -1;
+    try { lang = SettingsIO::load(SettingsIO::defaultPath()).language; } catch (...) {}
+    if (lang < 0) lang = detectSystemLanguage();
+    setLanguage((lang > 0 && lang < languageCount()) ? static_cast<Lang>(lang) : Lang::English);
+}
+
 void Application::applyAppSettings(const AppSettings& s) {
     m_themeManager->setTheme(s.theme == 1 ? Theme::Light : Theme::Dark);
     // Touch mode drives the UI scale and input/UX model. The scale + fonts are

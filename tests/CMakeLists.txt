@@ -1581,6 +1581,12 @@ target_include_directories(test_tool_dialog_width PRIVATE ${CMAKE_SOURCE_DIR}/sr
 target_link_libraries(test_tool_dialog_width PRIVATE materializr_core imgui_lib gtest gtest_main)
 add_test(NAME test_tool_dialog_width COMMAND test_tool_dialog_width)
 
+# test_gl_version - a computer without OpenGL 3.3 gets a reason, not an access violation
+add_executable(test_gl_version test_gl_version.cpp)
+target_include_directories(test_gl_version PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_gl_version PRIVATE gtest gtest_main)
+add_test(NAME test_gl_version COMMAND test_gl_version)
+
 # test_screen_edges - the interface keeps clear of a phone's cutout and rounded corners (#343)
 add_executable(test_screen_edges test_screen_edges.cpp)
 target_include_directories(test_screen_edges PRIVATE ${CMAKE_SOURCE_DIR}/src)

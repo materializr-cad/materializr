@@ -4,6 +4,7 @@
 #include "touch_mode.h"
 #include "platform_sdl.h"
 #include "mobile_files.h" // mobileShow/HideTextInput (no-ops on desktop and iOS)
+#include "core/GlVersion.h"
 #include <SDL3/SDL.h>
 #include <imgui_impl_sdl3.h>
 #include <imgui_internal.h> // g.MovingWindow - let tab-drag (re-dock) beat drag-to-scroll
@@ -325,6 +326,15 @@ Window::Window(int width, int height, const std::string& title,
         const char* rend = reinterpret_cast<const char*>(glGetString(GL_RENDERER));
         std::cout << "GL " << (ver ? ver : "?") << " | GLSL " << (glsl ? glsl : "?")
                   << " | " << (rend ? rend : "?") << std::endl;
+#if !defined(MZ_GLES)
+        if (!glVersionAtLeast(ver, 3, 3)) {
+            const std::string offered = std::string(ver) + " (" + (rend ? rend : "?") + ")";
+            SDL_GL_DestroyContext(static_cast<SDL_GLContext>(m_glContext));
+            SDL_DestroyWindow(m_window);
+            SDL_Quit();
+            throw OpenGlTooOld(offered);
+        }
+#endif
     }
 
     SDL_GL_SetSwapInterval(1); // vsync
