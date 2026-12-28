@@ -507,38 +507,68 @@ public class MaterializrActivity extends SDLActivity {
         return hwKeyboard || multiWindow;
     }
 
-    // Pixels at the top of our surface that system UI draws over: the status
-    // bar, or the caption bar of a freeform window, plus any display cutout.
-    // Native pushes the menu bar down by this much (Application::beginFrame).
-    // Measured as "bar height minus how far down the surface already sits", so
-    // it is 0 where Android has already laid the window out below the bar and
-    // the full bar height where the surface runs edge-to-edge under it.
-    public static int nativeTopInset() {
+    // What our surface has to keep clear of, for Application::beginFrame():
+    //   [0..3]  pixels covered at the left, top, right and bottom edge by the
+    //           status bar, the caption bar of a freeform window, or a cutout
+    //   [4..7]  radius of the rounded corners: top left, top right, bottom right,
+    //           bottom left (0 = square, or not known before Android 12)
+    //   [8..10] width and height of the surface, and the density in dpi
+    // Edges are measured as "bar height minus how far in the surface already
+    // sits", so they are 0 where Android has already laid the window out clear of
+    // the bar and the full height where the surface runs edge-to-edge under it.
+    // The array's length and order are read in android_platform.cpp.
+    public static int[] nativeScreenEdges() {
+        final int[] out = new int[11];
         final MaterializrActivity a = sInstance;
-        if (a == null || mSurface == null) return 0;
+        if (a == null || mSurface == null) return out;
         try {
+            out[8] = mSurface.getWidth();
+            out[9] = mSurface.getHeight();
+            out[10] = a.getResources().getDisplayMetrics().densityDpi;
+            final View dv = a.getWindow().getDecorView();
+            final WindowInsets wi = dv.getRootWindowInsets();
+            if (wi == null) return out;
             // Full screen means the app owns the whole display. The status bar
             // is hidden, but the system's caption bar / app handle still reports
             // an inset of the same height, which left a blank strip where the bar
             // had been. In a freeform window the caption bar is real, so only
-            // the bare-tablet case is exempt.
-            if (sFullscreen && !a.isDesktopMode()) return 0;
-            WindowInsets wi = a.getWindow().getDecorView().getRootWindowInsets();
-            if (wi == null) return 0;
-            int bar;
+            // the bare-tablet case is exempt. A cutout is there either way.
+            final boolean bars = !sFullscreen || a.isDesktopMode();
+            int l = 0, t = 0, r = 0, b = 0;
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                bar = wi.getInsets(WindowInsets.Type.statusBars()
-                                 | WindowInsets.Type.captionBar()
-                                 | WindowInsets.Type.displayCutout()).top;
+                android.graphics.Insets in = wi.getInsets(WindowInsets.Type.displayCutout());
+                l = in.left; t = in.top; r = in.right; b = in.bottom;
+                if (bars) t = Math.max(t, wi.getInsets(WindowInsets.Type.statusBars()
+                                                     | WindowInsets.Type.captionBar()).top);
             } else {
-                bar = wi.getSystemWindowInsetTop();
+                if (bars) t = wi.getSystemWindowInsetTop();
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && wi.getDisplayCutout() != null) {
+                    final android.view.DisplayCutout c = wi.getDisplayCutout();
+                    l = c.getSafeInsetLeft(); r = c.getSafeInsetRight(); b = c.getSafeInsetBottom();
+                    t = Math.max(t, c.getSafeInsetTop());
+                }
             }
-            int[] loc = new int[2];
+            final int[] loc = new int[2];
             mSurface.getLocationInWindow(loc);
-            return Math.max(0, bar - loc[1]);
+            out[0] = Math.max(0, l - loc[0]);
+            out[1] = Math.max(0, t - loc[1]);
+            out[2] = Math.max(0, r - (dv.getWidth()  - loc[0] - out[8]));
+            out[3] = Math.max(0, b - (dv.getHeight() - loc[1] - out[9]));
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                final int[] at = {
+                    android.view.RoundedCorner.POSITION_TOP_LEFT,
+                    android.view.RoundedCorner.POSITION_TOP_RIGHT,
+                    android.view.RoundedCorner.POSITION_BOTTOM_RIGHT,
+                    android.view.RoundedCorner.POSITION_BOTTOM_LEFT };
+                for (int i = 0; i < 4; ++i) {
+                    final android.view.RoundedCorner c = wi.getRoundedCorner(at[i]);
+                    if (c != null) out[4 + i] = c.getRadius();
+                }
+            }
         } catch (Exception e) {
-            return 0;
+            // Keep what is known so far.
         }
+        return out;
     }
 
     // Settings > Appearance > "Full screen": also hide the status bar. Off by
@@ -562,7 +592,7 @@ public class MaterializrActivity extends SDLActivity {
             // notifications) stays unless the user chose full screen:
             // FULLSCREEN / LAYOUT_FULLSCREEN would hide it, and on Android 15+
             // edge-to-edge is enforced anyway, so with the bar showing the UI is
-            // pushed below it by nativeTopInset() instead.
+            // pushed below it by nativeScreenEdges() instead.
             int flags = View.SYSTEM_UI_FLAG_LAYOUT_STABLE
                 | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
                 | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION

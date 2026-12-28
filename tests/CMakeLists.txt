@@ -1581,6 +1581,12 @@ target_include_directories(test_tool_dialog_width PRIVATE ${CMAKE_SOURCE_DIR}/sr
 target_link_libraries(test_tool_dialog_width PRIVATE materializr_core imgui_lib gtest gtest_main)
 add_test(NAME test_tool_dialog_width COMMAND test_tool_dialog_width)
 
+# test_screen_edges - the interface keeps clear of a phone's cutout and rounded corners (#343)
+add_executable(test_screen_edges test_screen_edges.cpp)
+target_include_directories(test_screen_edges PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_screen_edges PRIVATE gtest gtest_main)
+add_test(NAME test_screen_edges COMMAND test_screen_edges)
+
 # test_pad_confirm - a number typed on the touch pad counts when Apply is tapped without Enter
 add_executable(test_pad_confirm test_pad_confirm.cpp)
 target_include_directories(test_pad_confirm PRIVATE ${CMAKE_SOURCE_DIR}/src)

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "ui/ScreenEdges.h"
+
 namespace materializr {
 
 // Android-only startup hook (no-op on desktop). Run ONCE before constructing
@@ -12,11 +14,11 @@ namespace materializr {
 //     OCCT consults for unit/message/STEP/IGES data.
 void androidInitRuntime();
 
-// Pixels at the top of the window covered by system UI (status bar / freeform
-// caption bar / cutout), in the same units as ImGui coordinates. 0 off Android
-// and wherever the window is already laid out below the bar. Cheap to call every
-// frame: the JNI query is throttled and the last value reused.
-int androidTopInsetPx();
+// How far to stay away from each edge of the window: status bar, freeform caption
+// bar, camera cutout and rounded corners, in the same units as ImGui coordinates.
+// 0 off Android and wherever the window is already laid out clear of them. Cheap
+// to call every frame: the JNI query is throttled and the last value reused.
+ScreenEdges androidScreenEdges();
 
 // True in the Android build. Lets settings UI for Android-only options be
 // compiled (and type-checked) on every platform instead of hiding behind #ifdef.

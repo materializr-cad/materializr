@@ -1,4 +1,5 @@
 #pragma once
+#include "ScreenEdges.h"
 #include <imgui.h>
 #include <algorithm>
 #include <cstdarg>
@@ -18,6 +19,28 @@ namespace materializr {
 inline float& viewportTopChromeBottom() {
     static float v = 0.0f;
     return v;
+}
+
+// What the interface keeps free at the edges of the screen this frame: a camera
+// cutout, rounded corners, the status bar. Set by Application::beginFrame on
+// Android, all 0 elsewhere.
+inline ScreenEdges& keptScreenEdges() {
+    static ScreenEdges e;
+    return e;
+}
+
+// Paint those strips, so they look like part of the program and nothing drawn
+// earlier shows through in them.
+inline void fillScreenEdges(ImDrawList* dl, ImU32 col) {
+    const ScreenEdges& e = keptScreenEdges();
+    const ImGuiViewport* vp = ImGui::GetMainViewport();
+    const ImVec2 a = vp->Pos, b(a.x + vp->Size.x, a.y + vp->Size.y);
+    dl->PushClipRect(a, b, false);
+    if (e.left > 0)   dl->AddRectFilled(a, ImVec2(a.x + e.left, b.y), col);
+    if (e.right > 0)  dl->AddRectFilled(ImVec2(b.x - e.right, a.y), b, col);
+    if (e.top > 0)    dl->AddRectFilled(a, ImVec2(b.x, a.y + e.top), col);
+    if (e.bottom > 0) dl->AddRectFilled(ImVec2(a.x, b.y - e.bottom), b, col);
+    dl->PopClipRect();
 }
 
 // A blue accent for headings / section titles that stays READABLE on the active

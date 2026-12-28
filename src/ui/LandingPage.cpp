@@ -192,6 +192,8 @@ LandingPage::Action LandingPage::render() {
         return action;
     }
     ImGui::PopStyleVar();
+    // The page covers the panels behind it; do the same in the strips beside it.
+    fillScreenEdges(ImGui::GetWindowDrawList(), ImGui::GetColorU32(ImGuiCol_WindowBg));
 
     // ── Header: logo + actions left, app identity right ──────────────────
     // Same side as the menu in an open project, so the first thing a user
