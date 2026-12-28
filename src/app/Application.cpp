@@ -4419,6 +4419,15 @@ void Application::run() {
         }
         materializr::clearProjectRecovery(s->recoveryIndex);
     }
+    // The sketch draft goes the same way. It stays only for work nobody was asked
+    // about: a finished sketch in a background tab that is still unsaved, or a
+    // first shape that was still being placed.
+    bool keepDraft = m_inSketchMode && !isDirty();
+    for (size_t i = 0; i < m_sessions.size(); ++i)
+        if (i != m_activeSession && m_sessions[i]->dirty() &&
+            m_sessions[i].get() == m_sketchDraftHold.heldFor())
+            keepDraft = true;
+    if (!keepDraft) m_sketchDraftHold.drop();
 }
 
 } // namespace materializr

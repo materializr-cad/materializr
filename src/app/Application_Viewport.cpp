@@ -2397,8 +2397,9 @@ void Application::renderViewport() {
                             m_sketchShapeConfirmPending = false;
                         }
                         ImGui::SameLine(0.0f, 12.0f * sc);
-                        if (touchui::pillButton("bubbleOk", MZ_ICON_FINISH,
-                                                nullptr, /*accent=*/true))
+                        if (touchui::confirmTap(
+                                touchui::pillButton("bubbleOk", MZ_ICON_FINISH,
+                                                    nullptr, /*accent=*/true)))
                             commit = true;
                         if (commit && m_sketchShapeConfirmPending) {
                             if (holdMode == SketchToolMode::Circle) {
@@ -3918,7 +3919,7 @@ void Application::renderViewport() {
                         if (!dimCommitted) {
                             const float bh = materializr::touchMode()
                                 ? std::max(ImGui::GetFrameHeight(), 44.0f * uiScale()) : 0.0f;
-                            if (ImGui::Button(materializr::tr("Confirm (Enter)"), ImVec2(-1.0f, bh)))
+                            if (touchui::confirmTap(ImGui::Button(materializr::tr("Confirm (Enter)"), ImVec2(-1.0f, bh))))
                                 dimCommitted = true;
                         }
                         // Esc closes the window straight away (the field's own first
@@ -7161,7 +7162,7 @@ void Application::renderViewport() {
                             refitGizmoArcs();
                         }
                         ImGui::Separator();
-                        bool apply  = ImGui::Button(materializr::tr("Apply"), materializr::uiSz(70, 0)) || typedEnter;
+                        bool apply  = touchui::confirmTap(ImGui::Button(materializr::tr("Apply"), materializr::uiSz(70, 0))) || typedEnter;
                         ImGui::SameLine();
                         bool cancel = ImGui::Button(materializr::tr("Cancel"), materializr::uiSz(70, 0));
 
@@ -8483,7 +8484,7 @@ void Application::renderViewport() {
                     if (m_sketchShapeDimW < 0.01f) m_sketchShapeDimW = 0.01f;
                     if (m_sketchShapeDimH < 0.01f) m_sketchShapeDimH = 0.01f;
                     ImGui::Spacing();
-                    if (ImGui::Button(materializr::tr("Apply"), ImVec2(-1.0f, uiW(44.0f)))) {
+                    if (touchui::confirmTap(ImGui::Button(materializr::tr("Apply"), ImVec2(-1.0f, uiW(44.0f))))) {
                         const glm::vec2 ps = m_sketchTool->getPreviewStart();
                         const glm::vec2 pe = m_sketchTool->getPreviewEnd();
                         glm::vec2 dir(pe.x >= ps.x ? 1.0f : -1.0f,
@@ -8534,10 +8535,11 @@ void Application::renderViewport() {
                     auto dimToModel = [&](double shown) {
                         return dimIsLen ? materializr::lengthFieldCommit(shown) : shown;
                     };
-                    ImGui::BeginDisabled(m_sketchDimValue <= 0.0f ||
-                                         dimToModel(m_sketchDimValue) < dimFloor);
+                    ImGui::BeginDisabled((m_sketchDimValue <= 0.0f ||
+                                          dimToModel(m_sketchDimValue) < dimFloor) &&
+                                         !touchui::numberTyped());
                     const bool applied =
-                        ImGui::Button(materializr::tr("Apply"), ImVec2(-1.0f, uiW(44.0f)));
+                        touchui::confirmTap(ImGui::Button(materializr::tr("Apply"), ImVec2(-1.0f, uiW(44.0f))));
                     ImGui::EndDisabled();
                     if ((entered || applied) && m_sketchDimValue > 0.0f) {
                         const float v = static_cast<float>(dimToModel(m_sketchDimValue));

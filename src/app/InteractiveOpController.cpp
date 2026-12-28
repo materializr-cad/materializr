@@ -1,5 +1,6 @@
 #include "ui/OpDialogGrip.h"
 #include "ui/ToolDialog.h"
+#include "ui/TouchWidgets.h"
 #include "ui/UiTheme.h"
 #include "InteractiveOpController.h"
 #include "core/BodyChanges.h"
@@ -427,7 +428,7 @@ void InteractiveOpController::renderPanel(const IopContext& ctx) {
     bool doCancel = esc;
     if (!ctx.cornerCommitUi) {
         doCommit = doCommit ||
-                   ImGui::Button(materializr::btnConfirm(), ImVec2(120, 0));
+                   touchui::confirmTap(ImGui::Button(materializr::btnConfirm(), ImVec2(120, 0)));
         if (!doCommit) {
             ImGui::SameLine();
             doCancel = doCancel ||

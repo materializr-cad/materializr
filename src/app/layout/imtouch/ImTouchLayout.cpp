@@ -1198,7 +1198,7 @@ void Application::renderImTouchLayout() {
                     : "Throw the sketch away and leave (asks to confirm)"));
             ImGui::SameLine(0.0f, 18.0f * s); // deliberate gap: no stray discards
             ImGui::SetCursorPosY(topY);
-            if (touchui::fab("finishSk", MZ_ICON_FINISH, fabD)) {
+            if (touchui::confirmTap(touchui::fab("finishSk", MZ_ICON_FINISH, fabD))) {
                 if (m_sketchShapeConfirmPending && toolRunning) {
                     // A circle held for its ✗/✓ bubble: commit it as-released.
                     // (onConfirm would RESET the in-flight placement instead.)
@@ -1244,7 +1244,7 @@ void Application::renderImTouchLayout() {
             tip(materializr::tr("Cancel the action and discard its preview"));
             ImGui::SameLine(0.0f, 18.0f * s); // deliberate gap: no stray cancels
             ImGui::SetCursorPosY(topY);
-            if (touchui::fab("applyAct", MZ_ICON_FINISH, fabD))
+            if (touchui::confirmTap(touchui::fab("applyAct", MZ_ICON_FINISH, fabD)))
                 confirmActiveAction();
             tip(materializr::tr("Apply the action"));
         }
@@ -1518,8 +1518,9 @@ void Application::renderImTouchLayout() {
                         ImGui::PopItemWidth();
                         ImGui::EndChild();
                         ImGui::BeginDisabled(histLocked);
-                        if (ImGui::Button(materializr::tr("Apply Changes"),
-                                          ImVec2(-1.0f, 44.0f * s))) {
+                        if (touchui::confirmTap(
+                                ImGui::Button(materializr::tr("Apply Changes"),
+                                              ImVec2(-1.0f, 44.0f * s)))) {
                             // Same sequence as HistoryPanel: carry inline
                             // sketch-dimension edits into later snapshots
                             // FIRST, then a transactional replay, then cascade

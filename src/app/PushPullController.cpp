@@ -863,7 +863,7 @@ void PushPullController::renderPushPullPanel(const IopContext& ctx) {
 
     if (!ctx.cornerCommitUi) {   // im-touch: corner ✓/✗ FABs instead
         ImGui::Spacing();
-        if (ImGui::Button(materializr::btnConfirm(), ImVec2(110, 0)))
+        if (touchui::confirmTap(ImGui::Button(materializr::btnConfirm(), ImVec2(110, 0))))
             doCommit = true;
         ImGui::SameLine();
         if (ImGui::Button(materializr::btnCancel(), ImVec2(110, 0)))

@@ -647,34 +647,97 @@ bool amountField(const char* id, const char* label, double* v,
     return changed;
 }
 
+namespace {
+
+// Per-field entry buffer, keyed by ImGui id so a field scrolled away and
+// back doesn't inherit another field's half-typed digits. s_open is the
+// ONE unfolded field: opening a second collapses the first, which keeps
+// the panel from growing by a pad per field. s_justOpened defers the
+// scroll-into-view by a frame, so it runs once the pad has a real height.
+// fresh: buf still holds the value the pad opened with, so the FIRST key
+// replaces it (calculator-style) instead of appending to "10.00".
+// typed: a key was tapped since; buf is the user's, not the value's.
+// lastV: the value the pad last agreed with. When the caller changes *v
+// behind the pad's back (a -10..+10 stepper beside it) the open entry is
+// rebuilt from it, so the readout never shows a stale number.
+struct NumEntry { char buf[32]; bool fresh; bool typed; double lastV; };
+std::map<ImGuiID, NumEntry> s_entries;
+ImGuiID s_open = 0;
+ImGuiID s_justOpened = 0;
+
+// A field told to take its typed number as if Enter had been tapped, and the
+// confirm button waiting for that. Both belong to ONE tap: s_tapTime is when it
+// landed, and any later tap makes them void, so neither can go off in a dialog
+// that was closed and opened again.
+ImGuiID s_take = 0;
+ImGuiID s_confirm = 0;
+int     s_confirmSeen = 0;
+double  s_tapTime = -1.0;
+
+bool sameTap() { return ImGui::GetIO().MouseClickedTime[0] == s_tapTime; }
+
+} // namespace
+
+bool numberTyped() { return s_open && s_entries[s_open].typed; }
+
+namespace {
+
+// Close the open pad and have its field take what was typed the next time it is
+// drawn. False when there is nothing typed to take.
+bool takeTypedNumber() {
+    if (!numberTyped()) return false;
+    s_take = s_open;
+    s_open = 0;
+    s_tapTime = ImGui::GetIO().MouseClickedTime[0];
+    return true;
+}
+
+} // namespace
+
+bool confirmTap(bool pressed) {
+    const ImGuiID id = ImGui::GetItemID();
+    if (s_confirm && !sameTap()) s_confirm = 0;
+    if (s_confirm && s_confirm == id) {
+        // Not on the first frame: that is the one the field takes its number in,
+        // and the panel around it still has to act on the change.
+        if (++s_confirmSeen < 2) return false;
+        s_confirm = 0;
+        // The new number may have switched the button off.
+        return !(ImGui::GetCurrentContext()->LastItemData.ItemFlags & ImGuiItemFlags_Disabled);
+    }
+    if (pressed && takeTypedNumber()) {
+        s_confirm = id;
+        s_confirmSeen = 0;
+        return false;
+    }
+    return pressed;
+}
+
 bool numberField(const char* id, const char* label, double* v, const char* fmt,
                  bool* opened, const char* hint, float wellW) {
     const float s = uiScale();
     bool committed = false;
 
-    // Per-field entry buffer, keyed by ImGui id so a field scrolled away and
-    // back doesn't inherit another field's half-typed digits. s_open is the
-    // ONE unfolded field: opening a second collapses the first, which keeps
-    // the panel from growing by a pad per field. s_justOpened defers the
-    // scroll-into-view by a frame, so it runs once the pad has a real height.
-    // fresh: buf still holds the value the pad opened with, so the FIRST key
-    // replaces it (calculator-style) instead of appending to "10.00".
-    // lastV: the value the pad last agreed with. When the caller changes *v
-    // behind the pad's back (a -10..+10 stepper beside it) the open entry is
-    // rebuilt from it, so the readout never shows a stale number.
-    struct Entry { char buf[32]; bool fresh; double lastV; };
-    static std::map<ImGuiID, Entry> s_entries;
-    static ImGuiID s_open = 0;
-    static ImGuiID s_justOpened = 0;
-
     ImGui::PushID(id);
     const ImGuiID key = ImGui::GetID("##numfield");
+    // What Enter does, asked for by a confirm button or by another field.
+    auto takeEntry = [&](NumEntry& e) {
+        char* end = nullptr;
+        const double parsed = std::strtod(e.buf, &end);
+        if (end != e.buf) { *v = parsed; committed = true; }
+        e.typed = false;
+    };
+    if (s_take == key) {
+        s_take = 0;
+        if (sameTap()) takeEntry(s_entries[key]);
+    }
     const bool openHere = (s_open == key);
     if (openHere && !(hint && *v <= 0.0)) {
-        Entry& oe = s_entries[key];
+        NumEntry& oe = s_entries[key];
         if (*v != oe.lastV) {
             std::snprintf(oe.buf, sizeof(oe.buf), fmt ? fmt : "%g", *v);
             oe.fresh = true;     // the next digit replaces it, as when opened
+            oe.typed = false;
             oe.lastV = *v;
         }
     }
@@ -696,7 +759,7 @@ bool numberField(const char* id, const char* label, double* v, const char* fmt,
     const bool hintState = hint && *v <= 0.0;   // empty-is-meaningful fields
     char shown[64];
     if (openHere) {
-        const Entry& e = s_entries[key];
+        const NumEntry& e = s_entries[key];
         std::snprintf(shown, sizeof(shown), "%s",
                       e.buf[0] ? e.buf : (hintState ? hint : "0"));
     } else if (hintState) {
@@ -738,7 +801,9 @@ bool numberField(const char* id, const char* label, double* v, const char* fmt,
         if (openHere) {
             s_open = 0;               // tapping the open field folds it again
         } else {
-            Entry e{};
+            // On to the next field: the number typed in the last one counts.
+            takeTypedNumber();
+            NumEntry e{};
             if (!hintState) {  // hint fields start EMPTY: nothing typed = keep
                 std::snprintf(e.buf, sizeof(e.buf), fmt ? fmt : "%g", *v);
                 e.fresh = true;
@@ -763,15 +828,17 @@ bool numberField(const char* id, const char* label, double* v, const char* fmt,
     }
 
     if (openHere) {
-        Entry& e = s_entries[key];
+        NumEntry& e = s_entries[key];
 
         // allowSign=false: the pad's own sign key is a full-width row, and a
         // separate Enter row under it made the block taller than the panel had
         // room for. The three share one row instead.
         char before[sizeof(e.buf)];
         std::snprintf(before, sizeof(before), "%s", e.buf);
-        if (numberPad("##pad", e.buf, sizeof(e.buf), keyW, keyH, /*allowSign=*/false) &&
-            e.fresh) {
+        const bool keyed =
+            numberPad("##pad", e.buf, sizeof(e.buf), keyW, keyH, /*allowSign=*/false);
+        if (keyed) e.typed = true;
+        if (keyed && e.fresh) {
             e.fresh = false;
             if (std::strlen(e.buf) > std::strlen(before)) {
                 // A digit / dot: it replaces the opening value.
@@ -793,11 +860,13 @@ bool numberField(const char* id, const char* label, double* v, const char* fmt,
                 std::memmove(e.buf + 1, e.buf, len + 1);
                 e.buf[0] = '-';
             }
+            e.typed = true;
         }
         ImGui::SameLine(0.0f, gap);
         if (ImGui::Button("AC", ImVec2(thirdW, keyH))) {
             e.buf[0] = '\0';           // clear everything typed so far
             e.fresh = false;
+            e.typed = true;
         }
         ImGui::SameLine(0.0f, gap);
         if (ImGui::Button(MZ_ICON_CLOSE, ImVec2(thirdW, keyH))) {
@@ -808,9 +877,7 @@ bool numberField(const char* id, const char* label, double* v, const char* fmt,
         // the caller see one change instead of one per digit - a history-step
         // editor rebuilds once on commit, not on every tap.
         if (ImGui::Button(materializr::tr("Enter"), ImVec2(thirdW, keyH))) {
-            char* end = nullptr;
-            const double parsed = std::strtod(e.buf, &end);
-            if (end != e.buf) { *v = parsed; committed = true; }
+            takeEntry(e);
             s_open = 0;
         }
         ImGui::PopStyleVar();   // ButtonTextAlign

@@ -340,7 +340,7 @@ void Application::renderModernLayout() {
             tip(materializr::tr("Sketch inference level (snapping / guides)\nClick to cycle: Full \xE2\x86\x92 Reduced \xE2\x86\x92 Off \xE2\x86\x92 Max"));
             ImGui::SameLine(0.0f, sp);
             ImGui::SetCursorPosY(cy);
-            if (touchui::pillButton("finish", MZ_ICON_FINISH, finishLbl, true)) {
+            if (touchui::confirmTap(touchui::pillButton("finish", MZ_ICON_FINISH, finishLbl, true))) {
                 if (toolRunning)
                     recordSketchMutation([&]{ m_sketchTool->onConfirm(); });
                 else

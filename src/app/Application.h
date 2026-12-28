@@ -55,6 +55,7 @@
 #include "viewport/SectionView.h" // SectionView::Result (async section compute)
 #include "core/SheetSpec.h" // for SheetMaterial (m_unfoldMaterial)
 #include "io/Settings.h" // for AppSettings::RecentProject (m_recentProjects)
+#include "io/SketchRecovery.h" // SketchDraftHold
 #include "io/SketchExportOptions.h"
 #include <cstddef>   // size_t
 
@@ -1191,6 +1192,7 @@ private:
     // the restore prompt.
     double m_lastDraftWrite = 0.0;       // ImGui time of last draft write
     int    m_lastDraftElemCount = -1;    // element count at last write (skip no-ops)
+    SketchDraftHold m_sketchDraftHold;   // a finished sketch whose draft is still its only copy
     bool   m_pendingSketchRecovery = false;
     void writeSketchDraftIfDue();        // throttled per-frame draft write
     void renderSketchRecoveryPrompt();   // startup "restore unfinished sketch?" modal

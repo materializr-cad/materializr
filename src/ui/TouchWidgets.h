@@ -152,12 +152,27 @@ bool amountField(const char* id, const char* label, double* v,
 // *v <= 0 the collapsed well shows the hint dimmed instead of "0", and the
 // pad unfolds with an EMPTY entry - Enter with nothing typed commits nothing
 // and just folds, preserving the "keep the drag" contract.
+// A number typed but not entered counts too when the user goes on: a tap on
+// another field, or on a confirm button wrapped in confirmTap() below. The well
+// shows it all along, so using the old value there was silent and wrong.
 // `wellW`, when > 0, sizes the collapsed well instead of the full row - for a
 // field that shares its line with a unit suffix (the pad still unfolds at the
 // panel's width beneath it).
 bool numberField(const char* id, const char* label, double* v,
                  const char* fmt = "%g", bool* opened = nullptr,
                  const char* hint = nullptr, float wellW = 0.0f);
+// For a button that USES the numbers beside it (Apply, Confirm, Create, Finish):
+//     if (touchui::confirmTap(ImGui::Button(tr("Apply")))) ...
+// Pass it the button's result right after the button. With a number typed but
+// not entered in the open pad, the field takes it first and the tap comes
+// through two frames later, when the panel has acted on the new value.
+// Otherwise the result is passed on as it is. Not for Cancel or Close.
+bool confirmTap(bool pressed);
+// True while the open pad holds a number that was typed but not entered. For a
+// confirm button that is greyed out until there is a value: it has to be
+// tappable then, or the typed number has no way in but Enter. confirmTap()
+// drops the tap if the button is still greyed out with the new value.
+bool numberTyped();
 bool amountField(const char* id, const char* label, float* v,
                  const char* suffix = "mm", int decimals = 1,
                  bool allowSign = false, float minV = 0.0f, float maxV = 0.0f,

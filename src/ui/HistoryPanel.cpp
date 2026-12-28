@@ -1,5 +1,6 @@
 #include "UiTheme.h"
 #include "HistoryPanel.h"
+#include "TouchWidgets.h"
 #include "../core/HistoryPanelActions.h"
 #include <cctype>
 #include "../core/History.h"
@@ -507,10 +508,10 @@ void HistoryPanel::renderContent() {
             // is read straight from ImGui's input state, so test the lock flag too.
             const bool applyEnabled = !m_historyLocked;
             ImGui::BeginDisabled(m_historyLocked);
-            const bool applyClicked =
-                ImGui::Button(materializr::tr("Apply Changes"), ImVec2(-1, 0));
+            const bool applyClicked = touchui::confirmTap(
+                ImGui::Button(materializr::tr("Apply Changes"), ImVec2(-1, 0)) || enterInProps);
             ImGui::EndDisabled();
-            if ((applyClicked || enterInProps) && applyEnabled) {
+            if (applyClicked && applyEnabled) {
                 // Carry any inline circle-diameter edit forward into the later
                 // full-snapshot sketchedit steps FIRST - otherwise the next
                 // snapshot overwrites it before the extrude/pushpull reads it.
