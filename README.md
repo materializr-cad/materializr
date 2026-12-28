@@ -128,8 +128,9 @@ the near-zero-chrome im-touch for tablets), chosen on first launch with a
 live preview and a tour that teaches the app in the layout you picked.
 Select any face, edge or vertex for instant measurement readouts (area,
 radius, length, centre - with totals across a multi-selection). The interface
-is available in seven languages (English, Spanish, Portuguese, French, German,
-Italian and Simplified Chinese), and the tool rails can be rearranged to taste.
+is available in nine languages (English, Spanish, Portuguese, French, German,
+Italian, Russian, Simplified and Traditional Chinese), and the tool rails can be
+rearranged to taste.
 
 **Exchange** - STEP, IGES and **BREP** import/export, **STL import** (with
 accuracy control - sketch directly on a scanned part's flat faces),

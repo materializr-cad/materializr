@@ -3,71 +3,180 @@
 All notable changes to Materializr are documented here. Format loosely follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow SemVer.
 
-## [Unreleased]
+## [1.8.1] - 2026-12-28
 
-- **Windows, folders with letters such as ü, Я or 李:** projects and exports can be saved there and opened from there. Before, that failed without a message, so with such a user name nothing could be saved in Documents or on the Desktop. A project that was saved under such a name in another folder has a garbled name on the disk; it opens, and can be renamed. Needs Windows 10 version 1903 or later.
-- **AI Assistant can be switched off:** Settings > AI Assistant has a switch for it. Then there is no AI button in any layout, and nothing is sent. The key and the model stay saved (#331).
-- **Speed log:** Settings > Rendering has a switch that records how fast the 3D view is drawn, how long opening, importing and editing take, and memory use, with a button to export the file. Off by default; the log stays on the device until you export it.
-- **Speed test:** three sample projects and a fixed script (`docs/speed-test.md`), so that speed reports from different devices can be compared.
-- **Android, small screens:** a tool window is never taller than the view. What does not fit scrolls, also by swiping its empty space, so Create and Cancel of the new-shape windows can always be reached. On an upright phone, tool windows, Settings, the user guide and the shortcuts list stay on the screen instead of running off the right edge.
-- **Android phones:** the buttons stay clear of the camera cutout and of the screen's rounded corners, also on its side and in full screen. Before, only the top edge was kept free, and in full screen none (#343). On an upright screen, the name of the program no longer covers the Exit button of the home screen.
-- **Recovery:** saving a project clears its recovery copy. After Android closed the app in the background, the next start offered work as unsaved that was already in the file.
-- **Opening a project is faster:** saving now stores the outline of every extrude that joins, cuts or intersects. Before, a project worked these out again when it was opened, which was most of the wait in a large one. Save an older project once to get the same.
-- **Lathe bodies with a spline profile show much faster at High and Ultra mesh quality:** one that took about 40 seconds at Ultra now takes about one, just as close to the real surface (#315).
-- **Sketch edits after reopening a project:** a region stretched to more than 1.5 times its area, or joined with its neighbour, no longer goes back to its old size on the body. Bodies extruded to both sides no longer get their outline twice.
-- **im-touch, Modern:** the floating buttons stay under an open tool window. A tap on one used to lift it over the window, where it covered the window's buttons and took their taps (#228).
-- **Touch number pad:** a number you typed counts when you go on without Enter, by a tap on Apply, Confirm, Create, Finish or the next field. Before, the old value was used without a message, with the new one still on the screen. The cross still throws the number away.
-- **"Recover Sketch?" after the sketch was finished and saved:** the question came up at the next start when a step was undone in the sketch before Finish, and "Restore it" added the sketch a second time. It also came for a sketch that you had discarded, had only looked at, or had saved while it was open. Now it comes only when there is a sketch that was not saved.
-- **im-touch:** a tool's hint line starts below the top buttons instead of partly behind them.
-- **Fillet, chamfer:** after a project was reopened, applying a change to an earlier step could move a fillet or chamfer to another edge. It now stays where it was. That also holds when the change gives the part another size (#310).
-- **Steps switched off or undone after reopening a project:** a new body could get the internal number of a body that an earlier step still used, such as the tool of a boolean. Switching that boolean off, or a copy back on, then lost one of the two bodies. Both now stay.
-- **Body names:** a name you typed stays when the step that made the body is edited, undone or redone. It used to go back to a default such as "Extrude". When the count of a pattern over several bodies changes, each copy also keeps its own colour.
-- **Push/Pull:** a push that cuts one body and makes another no longer loses its cut when it is edited.
-- **Push/Pull:** when Apply Changes refuses a value in the History panel, the step can still be edited. Later values were often refused too.
-- **Boxes, cylinders and other basic shapes** keep their name, colour and folder when they are edited, and a later step that uses one follows the edit.
-- **Split Body:** changing an earlier step, such as dragging a fillet, no longer deletes one of the two halves. Both halves keep their name, colour and folder, and a later step that uses one follows the edit.
-- **Extrude, join and cut over regions that touch:** the step no longer switches itself off when the sketch is edited, and joining or cutting with a whole sketch that has such regions works. A fillet on the result stays on its edge. A draft angle now also works on such regions; before, the walls stayed straight without a message, so an older step with a draft angle gets its slope the next time it is rebuilt.
-- **Changing the mode or the body of a step in the History panel** (Extrude, Lathe, Mirror, Boolean, Transform, Align): the step first takes back what it really did. Before, Subtract changed to New Body left the pocket in the block, New Body changed to Subtract left the old body, and a new Target Body ID could replace that body with a copy of the first one. A change that would remove a body a later step needs is now refused, and the model stays as it was.
-- **Breakpoint in the History panel:** changing a step while a breakpoint is set now rebuilds the steps above it too. Before, a step above the breakpoint ran a second time on its own result, and a change below it lost the steps above. The message about a step that could not rebuild now names the right step after another step is added or deleted, and a change that did not rebuild that step no longer removes it.
-- **Fillet, chamfer:** dragging one no longer deletes a body when a later step has a change you did not apply yet, such as Extrude set to New Body, Mirror with Keep Original, or another tool in a Boolean. The drag uses that change and the body stays. After a size that a later step refuses, a Push/Pull with such a change no longer leaves its old cut in the body.
-- **Fillet, chamfer:** Cancel of a drag puts the model back exactly as it was. Before, a change in the History panel that you did not apply yet, such as Extrude set to New Body, went into the model. That change now keeps waiting in the panel. While a drag or another live operation is open, you cannot change steps, delete or duplicate items, or import, as Undo and Redo were locked before.
-- **A change that is refused** in the History panel or after a sketch edit now puts back every step, not only some types. Before, a Shell, a Move Face or a thread kept the body of the refused change, and a later Undo or edit put it into the model. A thread is also no longer cut a second time after the refusal.
-- **Unsaved changes:** changing a step, switching it off, or doing something else after an undo now counts as a change. Before, closing the project lost it without asking, and no recovery copy was written.
-- **Changing the size of an earlier step:** later steps find their face or edge again. Before, a feature on the end of an extrude could jump to the other end, Scale Face and Push/Pull could keep the old shape, and a fillet, chamfer or draft on a mirrored, copied or patterned body refused every change.
-- **Steps that are switched off, or have a change you did not apply yet,** no longer come back frozen when a project is reopened. A step stays frozen when its body got other faces or edges while the step was off.
-- **Mirror:** the plane is saved with the project. Before, every mirror came back as YZ, and the next change of an earlier step put the copy in the wrong place. Older projects are repaired when they are opened, and a message says so when the plane cannot be found.
-- **Arc:** when an end is dragged, moved or turned, the arc goes along and keeps its angle, or its radius when a dimension holds it. The same when the line next to it is dragged. Before, only the point moved, and a closed outline was open (#309).
-- **Arc:** a third click nearly in line with the two ends, or far away from a short arc, no longer makes an arc with a radius of kilometres.
-- **Open File** says so when a project cannot be opened, because it is damaged or not a project.
-- **Double-click on a project, "Open with", and a file name on the command line** open the file on Linux and Windows. Before, the file was ignored and an empty "Untitled" came up. The Windows installer now registers project files, so a double-click opens them in Materializr, unless you chose another program for them. On macOS, `.mzr` files now belong to Materializr too, not only `.materializr`.
-- **Windows:** when the graphics do not offer OpenGL 3.3, as without a graphics driver or in some virtual machines, a message says so. Before, the program ended without a word. Two projects dropped on the window together open in two tabs; the second one used to replace the first.
-- **IGES import:** faces that belong together come in as a solid, not as loose surfaces. **BREP export** leaves out hidden bodies. **glTF export** uses the colours of the bodies, and a file named `.gltf` is written as text.
-- **Touch:** holding a step in the History list opens its menu. Before, that worked only after the Items list had been open.
-- **Saving never loses the saved project:** the new file is written next to the old one and then takes its place. Before, the old file was emptied first, so a full disk or a crash while saving left a broken file. When a save fails, the app says so, and a project that could not be saved is not closed.
-- **Opening a damaged file** no longer puts the open project at risk. Before, the tab kept the name of that project while it was already empty, so the next Save wrote an empty project over it.
-- **Recovery after a crash** keeps the history steps, except in very large projects. Those come back as a new project with a name of its own. Before, Restore and then Save replaced the steps of the saved project by plain shapes.
-- **Android:** Save in the "Unsaved Changes" question now closes the project afterwards. When the chosen place does not take the file, the app says so, and the project stays marked as not saved.
-- **Export:** a message says so when nothing could be exported or written.
-- **Move Face after reopening a project:** a tilted or scaled face kept its shape but not its angle or size in the file, nor which holes move along. Undo and Redo, or switching the step off and on, then lost it, and changes to earlier steps were refused. All of it is stored now. In a project saved by an older version such a step cannot be edited, but Undo and Redo bring it back.
-- **Remove Feature:** closing the gap can take the kernel seconds, on a small part too, and the app stood still for it, twice. The preview now runs in the background, and confirming takes it over; if it is not ready yet, a progress window with Cancel shows. A face that cannot be removed is now refused with a message; before, it added a step that did nothing.
-- **Remove Feature, Move Hole:** both find their face again when the body is built again. Before, undoing and redoing past them, or changing an earlier step, was refused.
-- **Edit Diameter:** the change stays on its cylinder when an earlier step changes. A shaft made shorter kept its old length as a thin tube, one made longer (or a hole in a thicker plate) had the new diameter only part of the way, and a moved one got a ring beside it.
-- **Moving a lathe part moves it.** The part is built again from its sketch, but the axis stayed behind, so a move to the side made the part larger and a turn gave it another shape. The axis now goes with the sketch.
-- **Shell on a pipe with a sharp corner no longer ends the program.** One click was enough, at any thickness. It is refused now. The cause was not in Shell: on Linux, any check of ours that failed inside the geometry kernel could end the program, and that is gone with it.
-- **A hole moved in its sketch after the project was reopened** goes along. From its own radius on it stayed at the old place in the body, while the sketch showed it at the new one. The same for every contour that Extrude uses.
-- **Undo and later changes start from an undamaged part.** Joining and cutting could write into the part they started from, and so did Tweak Face, even when it was refused or only previewed. A Push/Pull changed to add and back to cut then added both times.
-- **Turning a part with an engraving on it** (Projection) takes the engraving along at any angle. From 45 degrees on it was switched off, or went into another side.
-- **Extrude with a draft angle** starts from the sketch. Before, it was measured from the height 0 of the world: a sketch 50 mm up gave a part that was 4 mm too small on every side at 5 degrees, and a part that was turned changed its shape.
-- **Push/Pull on the end of a lathe part** finds its face again when the profile is moved off the axis. Before, the outline of the old end was pushed into the new part, and the next change of any value gave another shape.
-- **Move Face keeps the rest of the body.** Sliding, tilting, scaling or twisting a face filled holes and pockets in the sides without a word, and took bosses away. A block with one fillet could shrink to a sliver, or not: the same step gave another result each time. A pocket in the moved face now stays, and a move that would lose something else is refused with a message. So is a move of a wall inside a hollow box, which swept material into the hollow. For a tilt, Local (rebuild neighbours) often works there. Twisting a face with an uneven outline no longer makes the body lean over.
-- **Move Face refused now and then for no reason**, on a body where a cut had only touched a round wall. The same click worked the next time.
-- **Another tab while an arrow of the gizmo is held** (Ctrl+T, say): the drag ends, and what was dragged goes back to where it was. Before, a sketch stayed at the new place without a step in the history, and the view in the other tab could not be turned until Escape was pressed.
-- **Draft** finds its face again on a loft or another body without named faces. Undo and Redo past it, and changes of earlier steps, were refused.
-- **A moved body after reopening a project:** moving a body takes the sketches drawn on it along. After the project was opened again, the steps built from such a sketch looked for it at the new place. A change of any earlier value then lost the pocket, or put it somewhere else, without a message, and Undo left the sketch behind. The same went for a body whose sketch had been moved without it: the body jumped to the sketch. Both now stay where they were.
-- **Changing the sketch of a pocket after its body was moved:** the pocket was looked for at the new place of the body and was gone, or the change was refused. It now follows.
-- **Projection:** changing the engraved sketch and then any earlier value brought the old outline back. An engraving also keeps the drawing it was made from when its sketch is cleared and used for something else.
-- **Tweak Face:** the other pieces of a body that is several separate pieces stay, and so does a closed cavity. Before, only one piece was left.
-- **Move Face:** when an earlier step gives the body other sides (a lathe turned less far, say), the step looks for its face in the same plane. It used to go on with the face of the old body, which gave a mix of both. Without such a face the change is refused.
+Everything in the two 1.8.1 beta entries below is in it; this entry adds what changed
+since beta.2. Most of it is about projects staying right: after an earlier step is changed,
+after a project is reopened, and when saving or the program itself fails. This version
+was checked with 225 real projects, saved by versions 1.2 to 1.8.1-beta.2.
+
+**Coming from 1.8.0: the Y axis points the other way** (since beta.2, #242). Existing
+projects keep their shapes, but their Y values show with the opposite sign.
+
+**Save an older project once** to make it open faster from then on (see below).
+
+**Known issue, as in 1.8.0.** A chamfer built on another chamfer can lose its edges when
+the sketch under it is moved by some distances (mostly 3 to 6.5 mm along Y on one test part).
+It is switched off with a message rather than drawn wrongly; deleting and re-applying it helps.
+
+### Added
+
+- **Russian** is the ninth interface language (Settings > Appearance, #247).
+- **SVG import** has a Height, a Lock aspect ratio switch, and Mirror X and Mirror Y (#250).
+- **The AI Assistant can be switched off** in Settings > AI Assistant. Then no layout shows
+  a button for it, and nothing is sent. The key and the model stay saved (#331).
+- **Speed log:** a switch in Settings > Rendering records how fast the 3D view is drawn and
+  how long opening, importing and editing take, with a button to export the file. Off by
+  default; the log stays on the device until you export it. `docs/speed-test.md` has three
+  sample projects to compare devices with.
+
+### Changed
+
+- **A thread is no longer cut again when you edit something else on the body.** Changing a
+  fillet away from it took as long as cutting the thread: 26 to 42 seconds on a ten-turn
+  test part, now about 0.2. An edit on or right beside the thread still cuts it again (#230).
+- **Opening a project is faster:** saving now stores the outline of every extrude that joins,
+  cuts or intersects. Working these out again was most of the wait in a large project.
+- **Lathe parts with a spline profile show much faster** at High and Ultra mesh quality. One
+  that took about 40 seconds at Ultra takes about one, just as close to the real surface
+  (#315).
+- **Remove Feature** works out its preview in the background, and shows a progress window with
+  Cancel when you confirm before it is ready. The program used to stand still for it.
+- **Tab goes from one number field to the next** in the tool dialogs, past the step buttons
+  and the other choices (#237).
+- **Arc:** when an end is dragged, moved or turned, or the line beside it is dragged, the arc
+  goes along and keeps its angle, or its radius when a dimension holds it. Before, only the
+  point moved, and a closed outline was open (#309).
+- **im-touch on a narrow screen:** when the top buttons do not fit on one row they use two, so
+  they no longer cover the menu, the project name and the fps counter (#267). A tool's hint
+  line starts below them.
+- **Intel Arc:** anti-aliasing stops at 2x, because the grid showed static at 4x and 8x. Not
+  confirmed on an Arc card yet (#123).
+- **While a fillet drag or another live operation is open,** steps cannot be changed, items
+  cannot be deleted or duplicated, and nothing can be imported. Undo and Redo were already
+  locked then.
+- **Reference:** the tooltips say that Multi-Select picks a whole contour (#236).
+
+### Fixed: saving, opening, recovery
+
+- **Saving never loses the saved project.** The new file is written beside the old one and
+  then takes its place. Before, the old file was emptied first, so a full disk or a crash
+  while saving left a broken one. When a save fails, the app says so and does not close the
+  project.
+- **Windows, folders with letters such as ü, Я or 李:** projects and exports can be saved
+  there and opened from there. That failed without a message, so with such a user name
+  nothing could be saved in Documents or on the Desktop. Needs Windows 10 version 1903 or
+  later.
+- **Double-click on a project, "Open with", and a file name on the command line** open the
+  file on Linux and Windows; it used to be ignored. The Windows installer now registers
+  project files, unless you chose another program for them. On macOS, `.mzr` files belong to
+  Materializr too, not only `.materializr`.
+- **Two projects dropped on the window together** open in two tabs. The second one used to
+  replace the first.
+- **Opening a damaged file** no longer puts the open project at risk, and the app says that it
+  could not be opened. Before, the tab kept the name of the open project while it was already
+  empty, so the next Save wrote an empty project over it.
+- **Unsaved changes:** changing a step, switching it off, or doing something else after an
+  undo now counts as a change. Before, closing the project lost it without asking.
+- **Recovery after a crash** keeps the history steps, except in very large projects. Those
+  come back as a new project with a name of its own. Before, Restore and then Save replaced
+  the steps of the saved project by plain shapes.
+- **Work that was already saved** is no longer offered as unsaved at the next start, after
+  Android closed the app in the background.
+- **"Recover Sketch?"** no longer comes up for a sketch that was finished and saved, thrown
+  away, or only looked at. "Restore it" then added the sketch a second time.
+- **Windows without OpenGL 3.3** (no graphics driver, some virtual machines and remote
+  desktops): a message says so. The program used to end without a word.
+- **Android:** Save in the "Unsaved Changes" question now closes the project afterwards, and
+  the app says when the chosen place does not take the file.
+
+### Fixed: changing earlier steps, and reopened projects
+
+- **Later steps find their face or edge again** after an earlier step changes the size or is
+  undone and redone. Fillets, chamfers and drafts, Push/Pull, Scale Face, Move Face, Remove
+  Feature, Move Hole and Edit Diameter could jump to another place, keep the old shape, or
+  refuse every change, above all on mirrored, copied, patterned and lofted bodies.
+- **Fillets and chamfers in a reopened project** stay on their edge when an earlier step
+  changes, also when the part gets another size (#310).
+- **Edit Diameter:** the change stays on its cylinder. A shaft made shorter kept its old length
+  as a thin tube, and one made longer had the new diameter only part of the way.
+- **A body or sketch that was moved** keeps its pockets and engravings when an earlier value
+  changes after reopening. They could be lost or land somewhere else without a message.
+- **A hole moved in its sketch after reopening** goes along in the body.
+- **Sketch edits after reopening:** a region that is stretched a lot, or joined with its
+  neighbour, no longer goes back to its old size on the body.
+- **Mirror:** the plane is saved with the project. Before, every mirror came back as YZ. Older
+  projects are repaired when they are opened, and a message says so when the plane cannot be
+  found.
+- **Move Face after reopening:** a tilted or scaled face keeps its angle and size. In a project
+  saved by an older version such a step cannot be edited, but Undo and Redo bring it back.
+- **Steps that are switched off, or have a change you did not apply yet,** no longer come back
+  frozen, unless their body got other faces or edges while they were off. A thread with such a
+  change is cut anew when you apply it (#289).
+- **A change that is refused** puts back every step. Before, a Shell, a Move Face or a thread
+  could keep the refused shape. A Push/Pull can still be edited after a value was refused.
+- **Changing the mode or the body of a step** in the History panel first takes back what the
+  step did. Before, Subtract changed to New Body left the pocket in the block. A change that
+  would remove a body a later step needs is refused.
+- **Editing a sketch could leave extra copies of its bodies** when part of the rebuild failed
+  (#257), and a new body could take the place of one that an earlier step still used.
+- **Dragging a fillet or chamfer** no longer deletes a body when a later step has a change you
+  did not apply yet, and Cancel puts the model back exactly as it was.
+- **Breakpoint in the History panel:** changing a step while one is set rebuilds the steps
+  above it too, and none runs twice.
+- **Names, colours and folders stay** when a step is edited, undone or redone, also for basic
+  shapes, patterns and both halves of a Split Body. Dragging a fillet no longer deletes one of
+  the halves.
+- **Undo and later changes start from an undamaged part.** Joining, cutting and Tweak Face
+  could write into the part they started from.
+
+### Fixed: modelling
+
+- **Move Face keeps the rest of the body.** Sliding, tilting, scaling or twisting a face filled
+  holes and pockets in the sides without a word, and took bosses away. A pocket in the moved
+  face now stays, and a move that would lose something else is refused with a message. For a
+  tilt, Local (rebuild neighbours) often works there. The step is also no longer refused now
+  and then for no reason.
+- **Push/Pull with several contours of one sketch:** they all go the same way, and one picked
+  first is no longer left out (#253). A push that cuts one body and makes another keeps its
+  cut when it is edited.
+- **Extrude, join and cut over regions that touch** follow a sketch edit instead of switching
+  off, and take a draft angle. An older step with a draft angle gets its slope the next time it
+  is rebuilt; before, the walls stayed straight without a message.
+- **Extrude with a draft angle** starts from the sketch. It was measured from the height 0 of
+  the world, so a sketch 50 mm up gave a part 4 mm too small on every side at 5 degrees.
+- **Offset with splines** (#222): extruding one no longer closes the program, joined splines
+  keep all their sides, the offset of a closed spline is closed, and the highlight follows the
+  curve. Large inward offsets can still come out open.
+- **Shell on a pipe with a sharp corner no longer ends the program;** it is refused. On Linux,
+  other checks that failed inside the geometry kernel could end it too, and that is gone.
+- **Moving or turning a lathe part** moves it. The axis stayed behind, so the part got larger or
+  changed its shape. A Push/Pull on its end finds its face again.
+- **Projection:** an engraving turns with its part at any angle, keeps the drawing it was made
+  from, and no shape is left out when two overlap by a hair.
+- **Tweak Face:** the other pieces of a body made of several pieces stay, and so does a closed
+  cavity.
+- **Arc:** a third click nearly in line with the two ends no longer makes an arc with a radius
+  of kilometres.
+- **IGES import** brings faces that belong together in as a solid. **BREP export** leaves out
+  hidden bodies. **glTF export** uses the colours of the bodies. A message says so when nothing
+  could be exported.
+
+### Fixed: touch and small screens
+
+- **Number pad:** a number you typed counts when you go on without Enter, by a tap on Apply,
+  Confirm, Create, Finish or the next field. Before, the old value was used without a message,
+  with the new one still on the screen.
+- **Android phones:** the buttons stay clear of the camera and the rounded corners, also with
+  the phone on its side and in full screen (#343).
+- **Tool windows and Settings** stay on a small screen. What does not fit scrolls, so Create
+  and Cancel can always be reached. The floating buttons stay under an open tool window
+  (#228).
+- **Multi-Select in a sketch:** a long press on a selected element keeps it selected (#303),
+  and a tap under a handle of the gizmo selects the element there.
+- **Holding a step in the History list** opens its menu.
+- **Text no longer follows the cursor** into an SVG or airfoil import (#268).
+- **Changing the tab while an arrow of the gizmo is held** ends the drag cleanly.
 
 ## [1.8.1-beta.2] - 2026-12-19
 

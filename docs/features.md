@@ -226,8 +226,8 @@ as you drag or type:
   request or question sent to GitHub, with an optional screenshot, log and
   project copy - nothing is sent until you press Send), About dialog with
   credits.
-- **Languages** - English, Spanish, Portuguese, French, German, Italian and
-  Simplified Chinese (Settings → General).
+- **Languages** - English, Spanish, Portuguese, French, German, Italian, Russian,
+  Simplified and Traditional Chinese (Settings → Appearance).
 - **Rearrangeable tool rails** - long-press a tool and drag it to a new place.
 - **Progress and Cancel** - big body patterns, Booleans, switching to a heavy
   tab and Undo/Redo of a Boolean run behind a card with a Cancel button
