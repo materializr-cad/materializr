@@ -367,6 +367,10 @@ add_executable(materializr
     src/modeling/DefeatureOp.cpp
     src/modeling/OffsetFace.cpp
     src/modeling/OffsetFaceOp.cpp
+    src/modeling/SurfaceOps.cpp
+    src/modeling/SurfaceEditOps.cpp
+    src/modeling/SurfaceExtrudeOp.cpp
+    src/modeling/TrimSurfaceOp.cpp
     src/modeling/MergeFacesOp.cpp
     src/modeling/ProjectSketchOp.cpp
     src/modeling/SplitBodyOp.cpp

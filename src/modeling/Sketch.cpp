@@ -32,6 +32,8 @@
 #include <Geom_BSplineCurve.hxx>
 #include <ElCLib.hxx>
 #include <gp_Pnt.hxx>
+#include <TopTools_HSequenceOfShape.hxx>
+#include <ShapeAnalysis_FreeBounds.hxx>
 #include <gp_Ax2.hxx>
 #include <gp_Ax3.hxx>
 #include <gp_Circ.hxx>
@@ -2155,6 +2157,75 @@ Sketch Sketch::withoutConstruction() const {
                 return usedByConstruction.count(p.id) && !usedByReal.count(p.id);
             }),
         out.m_points.end());
+    return out;
+}
+
+std::vector<TopoDS_Wire> Sketch::buildCurveWires() const {
+    if (hasConstructionGeometry()) return withoutConstruction().buildCurveWires();
+    Handle(TopTools_HSequenceOfShape) edges = new TopTools_HSequenceOfShape();
+    auto addEdge = [&](const TopoDS_Edge& e) {
+        if (!e.IsNull()) edges->Append(e);
+    };
+    try {
+        for (const auto& l : m_lines) {
+            if (l.isConstruction) continue;
+            const SketchPoint* a = getPoint(l.startPointId);
+            const SketchPoint* b = getPoint(l.endPointId);
+            if (!a || !b) continue;
+            const gp_Pnt p1 = sketchToWorld(a->pos), p2 = sketchToWorld(b->pos);
+            if (p1.Distance(p2) < 1e-6) continue;
+            BRepBuilderAPI_MakeEdge mk(p1, p2);
+            if (mk.IsDone()) addEdge(mk.Edge());
+        }
+        const gp_Dir normal = m_plane.Position().Direction();
+        for (const auto& c : m_circles) {
+            if (c.isConstruction || c.radius < 1e-6) continue;
+            const SketchPoint* ctr = getPoint(c.centerPointId);
+            if (!ctr) continue;
+            BRepBuilderAPI_MakeEdge mk(gp_Circ(gp_Ax2(sketchToWorld(ctr->pos), normal), c.radius));
+            if (mk.IsDone()) addEdge(mk.Edge());
+        }
+        for (const auto& a : m_arcs) {
+            if (a.isConstruction || a.radius < 1e-6) continue;
+            const SketchPoint* ctr = getPoint(a.centerPointId);
+            const SketchPoint* s = getPoint(a.startPointId);
+            const SketchPoint* e = getPoint(a.endPointId);
+            if (!ctr || !s || !e) continue;
+            double a0 = std::atan2(s->pos.y - ctr->pos.y, s->pos.x - ctr->pos.x);
+            double a1 = std::atan2(e->pos.y - ctr->pos.y, e->pos.x - ctr->pos.x);
+            if (a1 <= a0) a1 += 2.0 * M_PI;
+            const gp_Ax3& ax = m_plane.Position();
+            gp_Ax2 ax2(sketchToWorld(ctr->pos), normal, ax.XDirection());
+            BRepBuilderAPI_MakeEdge mk(gp_Circ(ax2, a.radius), a0, a1);
+            if (mk.IsDone()) addEdge(mk.Edge());
+        }
+        for (const auto& sp : m_splines) {
+            if (sp.isConstruction) continue;
+            const auto& ids = sp.controlPointIds;
+            const bool closedSp = ids.size() > 2 && ids.front() == ids.back();
+            std::vector<glm::vec2> ctrl;
+            const size_t nCtrl = ids.size() - (closedSp ? 1 : 0);
+            for (size_t k = 0; k < nCtrl; ++k) {
+                const SketchPoint* cp = getPoint(ids[k]);
+                if (cp) ctrl.push_back(cp->pos);
+            }
+            if (ctrl.size() < 2) continue;
+            std::vector<glm::vec2> pts = interpolate2D(ctrl, 16, closedSp);
+            Handle(Geom_BSplineCurve) curve = splineCurve(pts);
+            if (curve.IsNull()) continue;
+            BRepBuilderAPI_MakeEdge mk(curve);
+            if (mk.IsDone()) addEdge(mk.Edge());
+        }
+    } catch (...) {}
+    std::vector<TopoDS_Wire> out;
+    if (edges->IsEmpty()) return out;
+    try {
+        Handle(TopTools_HSequenceOfShape) wires;
+        ShapeAnalysis_FreeBounds::ConnectEdgesToWires(edges, 1e-4, Standard_False, wires);
+        if (!wires.IsNull())
+            for (int i = 1; i <= wires->Length(); ++i)
+                out.push_back(TopoDS::Wire(wires->Value(i)));
+    } catch (...) {}
     return out;
 }
 

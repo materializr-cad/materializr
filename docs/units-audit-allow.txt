@@ -429,6 +429,8 @@ src/modeling/SketchTool.h: float m_svgHeight = 50.0f; // target artwork height, 
 src/modeling/SketchTool.h: float m_gridStep = 1.0f; // default 1 mm grid (zoom-scaled; snapping)
 src/modeling/SubShapeIndex.cpp: constexpr double kDistTol = 1e-3;   // mm
 src/modeling/SubShapeIndex.cpp: // same-curve-type candidate within 2 mm ONLY when it wins unambiguously
+src/modeling/SurfaceEditOps.h: void setLength(double mm) { m_length = mm; }
+src/modeling/SurfaceEditOps.h: void setDistance(double mm) { m_distance = mm; }
 src/modeling/SvgImport.cpp: NSVGimage* img = nsvgParse(text.data(), "mm", 96.0f);
 src/modeling/SvgImport.cpp: std::fprintf(stderr, "[SVG] placed %d loops at %.1f x %.1f mm\n", placed,
 src/modeling/TextSketchOp.cpp: // units to mm for the requested capital height.

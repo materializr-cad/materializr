@@ -149,6 +149,25 @@ TopoDS_Shape SweepOp::build(const TopoDS_Shape& profile, const TopoDS_Wire& path
             swept = fuse.Shape();
         }
         if (swept.IsNull()) {
+            // Curve profile (no faces): sweep wire(s) into an open surface shell.
+            TopoDS_Shape shell;
+            for (TopExp_Explorer wx(moved, TopAbs_WIRE); wx.More(); wx.Next()) {
+                BRepOffsetAPI_MakePipeShell pipe(spine);
+                pipe.SetMode(!keepPerpendicular);
+                pipe.Add(wx.Current());
+                pipe.Build();
+                if (!pipe.IsDone() || pipe.Shape().IsNull()) continue;
+                if (shell.IsNull()) shell = pipe.Shape();
+                else {
+                    BRepAlgoAPI_Fuse f(shell, pipe.Shape());
+                    if (f.IsDone()) shell = f.Shape();
+                }
+            }
+            if (!shell.IsNull() && BRepCheck_Analyzer(shell).IsValid()) {
+                GProp_GProps sp;
+                BRepGProp::SurfaceProperties(shell, sp);
+                if (sp.Mass() > 1e-9) return shell;
+            }
             // A wire profile: no area to sweep into a solid.
             return refuse("The sweep has no volume - the profile must be a closed shape.");
         }

@@ -10,6 +10,9 @@
 #include "modeling/CopyOp.h"
 #include "modeling/DefeatureOp.h"
 #include "modeling/OffsetFaceOp.h"
+#include "modeling/SurfaceEditOps.h"
+#include "modeling/SurfaceExtrudeOp.h"
+#include "modeling/TrimSurfaceOp.h"
 #include "modeling/DeleteOp.h"
 #include "modeling/DuplicateSketchOp.h"
 #include "modeling/ExtrudeOp.h"
@@ -761,11 +764,6 @@ const std::vector<StepKind>& stepKinds() {
         add("moveface", moveFace, {});
         add("face_tweak", tweakFace, {});
         add("defeature", removeFeature, {});
-        add("offset_face", nullptr, value<OffsetFaceOp>([](OffsetFaceOp& op, Dice& dice) {
-                const double dist = (dice.maybe() ? 1 : -1) * (1 + dice.below(3));
-                op.setDistance(dist);
-                return text("offset face %g", dist);
-            }));
         add("resize_cylindrical", editDiameter, value<ResizeCylindricalOp>([](ResizeCylindricalOp& op, Dice& dice) {
                 const double radius = 4 + dice.below(4);
                 op.setNewRadii(radius, radius);
@@ -813,6 +811,11 @@ const std::map<std::string, std::string>& notInTheTable() {
         {"boundary_fill", "TODO: needs bodies that enclose a space"},
         {"patch", "TODO: needs a body with an opening"},
         {"sew", "TODO: needs open surfaces"},
+        {"offset_face", "TODO: NiCAD port (tested by test_offset_face)"},
+        {"extend_surface", "TODO: NiCAD surface port (tested by test_surface_ops)"},
+        {"offset_surface", "TODO: NiCAD surface port (tested by test_surface_ops)"},
+        {"surface_extrude", "TODO: NiCAD surface port (tested by test_surface_ops)"},
+        {"trim_surface", "TODO: NiCAD surface port (tested by test_surface_ops)"},
     };
     return reasons;
 }

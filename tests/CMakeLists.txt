@@ -93,6 +93,10 @@ add_library(materializr_core STATIC
     ${CMAKE_SOURCE_DIR}/src/modeling/DefeatureOp.cpp
     ${CMAKE_SOURCE_DIR}/src/modeling/OffsetFace.cpp
     ${CMAKE_SOURCE_DIR}/src/modeling/OffsetFaceOp.cpp
+    ${CMAKE_SOURCE_DIR}/src/modeling/SurfaceOps.cpp
+    ${CMAKE_SOURCE_DIR}/src/modeling/SurfaceEditOps.cpp
+    ${CMAKE_SOURCE_DIR}/src/modeling/SurfaceExtrudeOp.cpp
+    ${CMAKE_SOURCE_DIR}/src/modeling/TrimSurfaceOp.cpp
     ${CMAKE_SOURCE_DIR}/src/modeling/MergeFacesOp.cpp
     ${CMAKE_SOURCE_DIR}/src/modeling/ResizeCylindricalOp.cpp
     ${CMAKE_SOURCE_DIR}/src/modeling/CombineSketchesOp.cpp
@@ -960,6 +964,11 @@ add_test(NAME test_topo_fillet_gen COMMAND test_topo_fillet_gen)
 add_executable(test_topo_chamfer_gen test_topo_chamfer_gen.cpp)
 target_link_libraries(test_topo_chamfer_gen PRIVATE materializr_core gtest gtest_main)
 add_test(NAME test_topo_chamfer_gen COMMAND test_topo_chamfer_gen)
+
+# test_surface_ops - surface geometry + Document-level ops (no StudioSpline)
+add_executable(test_surface_ops test_surface_ops.cpp)
+target_link_libraries(test_surface_ops PRIVATE materializr_core gtest gtest_main)
+add_test(NAME test_surface_ops COMMAND test_surface_ops)
 
 # test_offset_face - Offset Face core: face normal offset with neighbour
 # extension, adjacent blend removal on outward moves (Fusion-style)

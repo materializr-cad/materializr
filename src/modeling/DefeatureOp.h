@@ -22,6 +22,10 @@ public:
     void clearFaces();
 
     int getBodyId() const { return m_bodyId; }
+    // Heal (default true): extend neighbours to close the gap. Off: leave an
+    // open surface shell (surf::removeFacesOpen). Ported from NiCAD (2228d78).
+    void setHeal(bool heal) { m_heal = heal; }
+    bool heal() const { return m_heal; }
 
     bool execute(Document& doc) override;
     bool undo(Document& doc) override;
@@ -50,4 +54,5 @@ private:
     // Removed faces persist as ordinal indices into the INPUT shape's canonical
     // face map (see SubShapeIndex.h) so the step reloads as a real editable op.
     std::vector<int> m_faceIndices;
+    bool m_heal = true;
 };

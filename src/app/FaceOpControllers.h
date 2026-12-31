@@ -105,6 +105,7 @@ protected:
 
 private:
     std::vector<TopoDS_Face> m_faces;
+    bool m_heal = true;
 };
 
 // ─── Offset Face (ported from NiCAD 2947801) ─────────────────────────────────

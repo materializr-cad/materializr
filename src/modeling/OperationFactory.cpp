@@ -35,6 +35,9 @@
 #include "ScaleFaceOp.h"
 #include "DefeatureOp.h"
 #include "OffsetFaceOp.h"
+#include "SurfaceEditOps.h"
+#include "SurfaceExtrudeOp.h"
+#include "TrimSurfaceOp.h"
 #include "MergeFacesOp.h"
 #include "MoveHoleOp.h"
 #include "ProjectSketchOp.h"
@@ -110,6 +113,10 @@ const std::map<std::string, Maker>& makers() {
         {"scale_face", make<ScaleFaceOp>},
         {"defeature", make<DefeatureOp>},
         {"offset_face", make<OffsetFaceOp>},
+        {"extend_surface", make<ExtendSurfaceOp>},
+        {"offset_surface", make<OffsetSurfaceOp>},
+        {"surface_extrude", make<SurfaceExtrudeOp>},
+        {"trim_surface", make<TrimSurfaceOp>},
         {"mergefaces", make<MergeFacesOp>},
         {"move_hole", make<MoveHoleOp>},
         {"project_sketch", make<ProjectSketchOp>},

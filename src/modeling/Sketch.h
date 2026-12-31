@@ -342,6 +342,11 @@ public:
     // should come out smooth.
     TopoDS_Wire buildOpenWire(bool exact = false) const;
 
+    // Every non-construction curve of the sketch as an exact world-space edge
+    // (lines, circles, arcs, splines) chained into open or closed wires.
+    // Ported from NiCAD (2228d78).
+    std::vector<TopoDS_Wire> buildCurveWires() const;
+
     // Whole-profile shape for "extrude everything this sketch encloses":
     // closed wires grouped even-odd by containment depth - every
     // even-depth wire is an island outer, its directly-contained
