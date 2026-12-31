@@ -337,6 +337,24 @@ float constructionDash(const Sketch* sketch);
 void appendDashed(std::vector<float>& out, const std::vector<glm::vec3>& poly, float dash);
 } // namespace
 
+// Pull vertices slightly toward the camera in clip space so a depth-tested
+// sketch lying ON a body face wins the tie against that face while anything
+// genuinely behind a body stays hidden. Ported from NiCAD (3e08870).
+static glm::mat4 cameraBiasedVP(const glm::mat4& view, const glm::mat4& proj) {
+    constexpr float kFrac = 0.0005f;
+    glm::mat4 vp = proj * view;
+    if (proj[2][3] != 0.0f) {
+        glm::mat4 eye(0.0f);
+        eye[3] = proj[3];
+        return vp * (1.0f - kFrac) + eye * kFrac;
+    }
+    if (std::abs(proj[2][2]) > 1e-12f) {
+        const float range = 2.0f / std::abs(proj[2][2]);
+        vp[3] += proj[2] * (range * kFrac * 0.02f);
+    }
+    return vp;
+}
+
 void SketchRenderer::render(const Sketch* sketch, const SketchTool* tool,
                              const glm::mat4& view, const glm::mat4& projection,
                              const SketchSolver* solver) {
@@ -358,7 +376,14 @@ void SketchRenderer::render(const Sketch* sketch, const SketchTool* tool,
     // present) keeps the live path below - it changes every frame anyway,
     // and its overlays depend on transient tool state.
     if (!tool && !solver) {
-        renderCachedStatic(sketch, vp);
+        // Inactive sketches are depth-tested against bodies (without writing
+        // depth) so they no longer show through solid geometry.
+        glEnable(GL_DEPTH_TEST);
+        glDepthFunc(GL_LEQUAL);
+        glDepthMask(GL_FALSE);
+        renderCachedStatic(sketch, cameraBiasedVP(view, projection));
+        glDepthMask(GL_TRUE);
+        glDepthFunc(GL_LESS);
         m_pointLut.clear();
         m_lutSketch = nullptr;
         glEnable(GL_DEPTH_TEST);
@@ -1455,7 +1480,8 @@ void SketchRenderer::renderRegionFill(const Sketch* sketch, int regionIndex,
 void SketchRenderer::renderFacesFill(const std::vector<TopoDS_Face>& faces,
                                      const glm::vec3& color, float alpha,
                                      const glm::mat4& view,
-                                     const glm::mat4& projection) {
+                                     const glm::mat4& projection,
+                                     bool occlude) {
     if (!m_program) return;
     std::vector<float> verts;
     for (const TopoDS_Face& face : faces) {
@@ -1489,8 +1515,15 @@ void SketchRenderer::renderFacesFill(const std::vector<TopoDS_Face>& faces,
     }
     if (verts.empty()) return;
 
-    glm::mat4 vp = projection * view;
-    glDisable(GL_DEPTH_TEST);
+    glm::mat4 vp = occlude ? cameraBiasedVP(view, projection)
+                           : projection * view;
+    if (occlude) {
+        glEnable(GL_DEPTH_TEST);
+        glDepthFunc(GL_LEQUAL);
+        glDepthMask(GL_FALSE);
+    } else {
+        glDisable(GL_DEPTH_TEST);
+    }
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 
@@ -1505,6 +1538,10 @@ void SketchRenderer::renderFacesFill(const std::vector<TopoDS_Face>& faces,
     glDrawArrays(GL_TRIANGLES, 0, static_cast<int>(verts.size() / 3));
     glBindVertexArray(0);
     glUseProgram(0);
+    if (occlude) {
+        glDepthMask(GL_TRUE);
+        glDepthFunc(GL_LESS);
+    }
     glEnable(GL_DEPTH_TEST);
 }
 

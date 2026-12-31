@@ -1185,6 +1185,47 @@ void Application::renderViewport() {
                 for (int idx : filled) faces.push_back(regions[idx].face);
                 m_sketchRenderer->renderFacesFill(faces, fillColor, 0.45f, view, proj);
             };
+            // Shade closed profiles on inactive visible sketches (Settings > Sketch,
+            // default off; active sketch already uses m_autoFillFaces below).
+            // Depth-tested against bodies so hidden sketches stay hidden.
+            if (m_shadeProfiles) {
+                if (m_profileShadeCache.size() > 64) m_profileShadeCache.clear();
+                const glm::vec3 shadeColor(0.95f, 0.60f, 0.20f);
+                auto drawShade = [&](const Sketch& sk) {
+                    if (sk.elementCount() > 600) return;
+                    if (!sk.regionsCached() && !(m_regionWorker && m_regionWorker->ensure(sk)))
+                        return;
+                    uint64_t key = sk.regionKey();
+                    if (sk.hasFills()) {
+                        for (int idx : sk.filledRegionsCached())
+                            key ^= std::hash<int>{}(idx) + 0x9e3779b97f4a7c15ULL +
+                                   (key << 6) + (key >> 2);
+                    }
+                    auto& entry = m_profileShadeCache[&sk];
+                    if (entry.key != key) {
+                        const auto regions = sk.buildRegions();
+                        std::vector<int> filled;
+                        if (sk.hasFills()) filled = sk.filledRegionsCached();
+                        std::vector<TopoDS_Face> faces;
+                        for (int idx : sk.drawnRegions(regions)) {
+                            if (regions[idx].face.IsNull()) continue;
+                            if (std::find(filled.begin(), filled.end(), idx) != filled.end())
+                                continue;
+                            faces.push_back(regions[idx].face);
+                        }
+                        entry.key = key;
+                        entry.faces = std::move(faces);
+                    }
+                    if (!entry.faces.empty())
+                        m_sketchRenderer->renderFacesFill(entry.faces, shadeColor, 0.12f, view, proj, true);
+                };
+                for (int sid : m_document->getAllSketchIds()) {
+                    if (!m_document->isSketchVisible(sid)) continue;
+                    if (m_inSketchMode && sid == m_activeSketchId) continue;
+                    if (auto sk = m_document->getSketch(sid)) drawShade(*sk);
+                }
+            }
+
             for (int sid : m_document->getAllSketchIds()) {
                 if (!m_document->isSketchVisible(sid)) continue;
                 if (m_inSketchMode && sid == m_activeSketchId) continue;
@@ -3120,6 +3161,71 @@ void Application::renderViewport() {
                 glm::vec3 dX(dax.XDirection().X(), dax.XDirection().Y(), dax.XDirection().Z());
                 glm::vec3 dY(dax.YDirection().X(), dax.YDirection().Y(), dax.YDirection().Z());
                 auto dim2world = [&](glm::vec2 p) { return dO + p.x * dX + p.y * dY; };
+                // Spline curvature comb (Settings > Sketch or touch "Comb" toggle).
+                // Teeth point toward the centre of curvature; longest tooth scales
+                // to 60 dp on screen times m_combScale.
+                if (m_showCurvatureComb && !m_activeSketch->getSplines().empty()) {
+                    const float dp = uiScale();
+                    constexpr int kCombSamplesPerSpan = 16;
+                    constexpr int kToothEvery = 2;
+                    struct CombScreen {
+                        std::vector<ImVec2> base;
+                        std::vector<ImVec2> unit;
+                    };
+                    std::vector<CombScreen> combs;
+                    float maxTooth = 0.0f;
+                    for (const auto& sp : m_activeSketch->getSplines()) {
+                        const std::vector<CurvatureCombSample> comb =
+                            m_activeSketch->curvatureComb(sp, kCombSamplesPerSpan);
+                        if (comb.size() < 2) continue;
+                        glm::dvec2 lo = comb.front().point, hi = lo;
+                        for (const auto& c : comb) {
+                            lo = glm::min(lo, c.point);
+                            hi = glm::max(hi, c.point);
+                        }
+                        const double eps = std::max(glm::length(hi - lo) * 1e-3, 1e-6);
+                        CombScreen cs;
+                        cs.base.reserve(comb.size());
+                        cs.unit.reserve(comb.size());
+                        bool ok = true;
+                        for (const auto& c : comb) {
+                            ImVec2 a, b;
+                            const glm::dvec2 q = c.point + c.normal * eps;
+                            if (!toImg(dim2world(glm::vec2(c.point)), a) ||
+                                !toImg(dim2world(glm::vec2(q)), b)) {
+                                ok = false;
+                                break;
+                            }
+                            const float f = static_cast<float>(c.curvature / eps);
+                            const ImVec2 u((b.x - a.x) * f, (b.y - a.y) * f);
+                            maxTooth = std::max(maxTooth, std::sqrt(u.x * u.x + u.y * u.y));
+                            cs.base.push_back(a);
+                            cs.unit.push_back(u);
+                        }
+                        if (ok) combs.push_back(std::move(cs));
+                    }
+                    if (maxTooth > 1e-6f) {
+                        const float scale = 60.0f * dp * m_combScale / maxTooth;
+                        const ImU32 toothCol = IM_COL32(200, 90, 220, 170);
+                        const ImU32 envCol = IM_COL32(225, 110, 245, 235);
+                        const float toothThk = std::max(1.0f, 1.0f * dp);
+                        const float envThk = std::max(1.0f, 1.5f * dp);
+                        std::vector<ImVec2> tips;
+                        for (const CombScreen& cs : combs) {
+                            tips.resize(cs.base.size());
+                            for (size_t i = 0; i < cs.base.size(); ++i)
+                                tips[i] = ImVec2(cs.base[i].x + cs.unit[i].x * scale,
+                                                 cs.base[i].y + cs.unit[i].y * scale);
+                            for (size_t i = 0; i < cs.base.size(); ++i) {
+                                if (i % kToothEvery != 0 && i + 1 != cs.base.size())
+                                    continue;
+                                dl->AddLine(cs.base[i], tips[i], toothCol, toothThk);
+                            }
+                            dl->AddPolyline(tips.data(), static_cast<int>(tips.size()),
+                                            envCol, 0, envThk);
+                        }
+                    }
+                }
                 // Reset the per-frame "click swallowed by a label" flag -
                 // re-evaluated below as labels are drawn and hit-tested.
                 m_dimEditingClickedThisFrame = false;
@@ -7898,6 +8004,27 @@ void Application::renderViewport() {
                     ImGui::PopStyleColor(2);
                     if (del) deleteSelectedSketchElements();
                     if (dhov) ImGui::SetTooltip("%s", materializr::tr("Delete the selected sketch elements (undoable)"));
+                }
+                // Curvature comb toggle (+ scale -/+ while active) when the
+                // active sketch contains at least one spline.
+                if (m_inSketchMode && m_activeSketch && !m_activeSketch->getSplines().empty()) {
+                    if (anyBtn) ImGui::SameLine();
+                    anyBtn = true;
+                    const bool combOn = m_showCurvatureComb;
+                    if (combOn) {
+                        ImGui::PushStyleColor(ImGuiCol_Button,        ImVec4(0.62f, 0.30f, 0.72f, 0.97f));
+                        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.72f, 0.40f, 0.82f, 1.0f));
+                    }
+                    if (wideButton(materializr::tr("Comb"))) m_showCurvatureComb = !m_showCurvatureComb;
+                    if (combOn) ImGui::PopStyleColor(2);
+                    if (combOn) {
+                        ImGui::SameLine();
+                        if (ImGui::Button("-##combScale", ImVec2(btnH, btnH)))
+                            m_combScale = std::max(0.1f, m_combScale / 1.5f);
+                        ImGui::SameLine();
+                        if (ImGui::Button("+##combScale", ImVec2(btnH, btnH)))
+                            m_combScale = std::min(10.0f, m_combScale * 1.5f);
+                    }
                 }
             }
             if (placing && classicLayout()) {

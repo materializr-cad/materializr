@@ -71,6 +71,12 @@ struct SketchSpline {
     bool isConstruction = false;
 };
 
+struct CurvatureCombSample {
+    glm::dvec2 point{0.0};
+    glm::dvec2 normal{0.0};
+    double curvature = 0.0;
+};
+
 struct SketchPolygon {
     int id;
     int centerPointId;
@@ -187,6 +193,13 @@ public:
     static std::vector<glm::vec2> interpolate2D(
         const std::vector<glm::vec2>& ctrl, int segsPerSpan = 12,
         bool closed = false, std::vector<int>* spanStartIdx = nullptr);
+    // Curvature comb samples along Materializr's centripetal Catmull-Rom
+    // spline (finite-difference d1/d2 inside each span).
+    static std::vector<CurvatureCombSample> curvatureComb2D(
+        const std::vector<glm::vec2>& ctrl, int samplesPerSpan = 16,
+        bool closed = false);
+    std::vector<CurvatureCombSample> curvatureComb(
+        const SketchSpline& sp, int samplesPerSpan = 16) const;
 
     // The point of `plane` NEAREST `near` whose sketch coordinates are both
     // multiples of `step` - i.e. a point of the snap lattice.

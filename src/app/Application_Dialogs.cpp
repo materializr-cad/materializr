@@ -503,6 +503,20 @@ void Application::renderSettings() {
                     }
                     ImGui::TextWrapped("%s", materializr::tr("With the Select tool, selected lines show their length, circles show diameter and radius, and arcs show radius, sweep angle and arc length. Selecting several lines also shows a total. Splines are not measured."));
 
+                    ImGui::Spacing();
+                    if (ImGui::Checkbox(materializr::tr("Shade closed profiles on inactive sketches"),
+                                        &m_shadeProfiles)) {
+                        changed = true;
+                    }
+                    ImGui::TextWrapped("%s", materializr::tr("Shows a pale warm fill inside closed loops on visible sketches that are not being edited (depth-tested against bodies)."));
+
+                    ImGui::Spacing();
+                    if (ImGui::Checkbox(materializr::tr("Show spline curvature comb"),
+                                        &m_showCurvatureComb)) {
+                        changed = true;
+                    }
+                    ImGui::TextWrapped("%s", materializr::tr("Draws curvature teeth and an envelope along splines in the active sketch to help spot bumps or sharp bends."));
+
                     ImGui::EndTabItem();
                 }
 

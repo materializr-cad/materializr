@@ -242,6 +242,8 @@ void applyKv(const std::map<std::string, std::string>& kv, AppSettings& s) {
     readBool(kv, "showInferenceToolbarToggle", s.showInferenceToolbarToggle);
     readBool(kv, "exportGreyFills", s.exportGreyFills);
     readBool(kv, "showSelectionMeasurements", s.showSelectionMeasurements);
+    readBool(kv, "shadeProfiles", s.shadeProfiles);
+    readBool(kv, "showCurvatureComb", s.showCurvatureComb);
     readBool(kv, "zoomScaledGrid",   s.zoomScaledGrid);
     readFloat(kv, "gridMinCellPx",   s.gridMinCellPx);
     // Written so a nan falls to the floor rather than slipping through min/max.
@@ -546,6 +548,10 @@ bool SettingsIO::save(const std::string& path, const AppSettings& s) {
         << (s.exportGreyFills ? "true" : "false") << "\n";
     ofs << "showSelectionMeasurements = "
         << (s.showSelectionMeasurements ? "true" : "false") << "\n";
+    ofs << "shadeProfiles = "
+        << (s.shadeProfiles ? "true" : "false") << "\n";
+    ofs << "showCurvatureComb = "
+        << (s.showCurvatureComb ? "true" : "false") << "\n";
     ofs << "zoomScaledGrid = "
         << (s.zoomScaledGrid ? "true" : "false") << "\n";
     ofs << "gridMinCellPx = " << s.gridMinCellPx << "\n";
@@ -670,6 +676,10 @@ bool SettingsIO::exportJson(const std::string& path, const AppSettings& s) {
         << b(s.showInferenceToolbarToggle) << ",\n";
     ofs << "  \"showSelectionMeasurements\": "
         << b(s.showSelectionMeasurements) << ",\n";
+    ofs << "  \"shadeProfiles\": "
+        << b(s.shadeProfiles) << ",\n";
+    ofs << "  \"showCurvatureComb\": "
+        << b(s.showCurvatureComb) << ",\n";
     ofs << "  \"zoomScaledGrid\": " << b(s.zoomScaledGrid) << ",\n";
     ofs << "  \"gridMinCellPx\": " << s.gridMinCellPx << ",\n";
     ofs << "  \"androidFullscreen\": " << b(s.androidFullscreen) << ",\n";

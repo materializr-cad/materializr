@@ -142,11 +142,16 @@ ParallelMeshBatch parallelMesh(const std::vector<ParallelMeshJob>& jobs,
                                                       angularDeflection);
                                     BRepMesh_IncrementalMesh mesher(jobs[i].shape,
                                         meshParams(deflection, angularDeflection, false));
+                                    sealRuledWallCracks(jobs[i].shape, deflection,
+                                                        angularDeflection, false);
                                     repairInaccurateFaces(jobs[i].shape, deflection,
                                                           angularDeflection);
                                     if (elapsed(start) >= meshcache::kStoreMinMs)
                                         meshcache::store(jobs[i].shape, deflection,
                                                          angularDeflection);
+                                } else {
+                                    sealRuledWallCracks(jobs[i].shape, deflection,
+                                                        angularDeflection, false);
                                 }
                             }
                             result.ok = true;

@@ -54,10 +54,12 @@ public:
                           const glm::mat4& view, const glm::mat4& projection);
     // The same translucent fill for several planar faces in ONE draw - the
     // Fill tool's persistent fills, drawn every frame for every visible
-    // sketch.
+    // sketch. `occlude` depth-tests against bodies (with a small pull toward
+    // the camera so a fill lying on a body face stays visible).
     void renderFacesFill(const std::vector<TopoDS_Face>& faces,
                          const glm::vec3& color, float alpha,
-                         const glm::mat4& view, const glm::mat4& projection);
+                         const glm::mat4& view, const glm::mat4& projection,
+                         bool occlude = false);
 
     // Highlight every primitive in a sketch (lines, circles, arcs, splines,
     // polygon edges) in a single colour at the given line width - used when

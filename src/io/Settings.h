@@ -243,6 +243,10 @@ struct AppSettings {
     bool exportGreyFills = true;
     // Sketch Select tool: show lengths / radii / arc sweep on selected geometry.
     bool showSelectionMeasurements = false;
+    // Shade closed profiles of inactive visible sketches (Fusion-style, off by default).
+    bool shadeProfiles = false;
+    // Show curvature comb overlay on splines in the active sketch (off by default).
+    bool showCurvatureComb = false;
     // Sketch grid: scale the snap step by powers of 10 / 5 to suit the zoom
     // (GridScale.h). Off = the grid and the snap lattice are always exactly the
     // chosen step, however far in or out the view is.

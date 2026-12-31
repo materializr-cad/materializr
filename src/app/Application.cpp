@@ -2045,6 +2045,8 @@ AppSettings Application::currentSettings() const {
     s.showInferenceToolbarToggle = m_showInferenceToolbarToggle;
     s.exportGreyFills = m_exportGreyFills;
     s.showSelectionMeasurements = m_showSelectionMeasurements;
+    s.shadeProfiles = m_shadeProfiles;
+    s.showCurvatureComb = m_showCurvatureComb;
     s.zoomScaledGrid = m_zoomScaledGrid;
     s.gridMinCellPx = m_gridMinCellPx;
     s.androidFullscreen = m_androidFullscreen;
@@ -2249,6 +2251,8 @@ void Application::applyAppSettings(const AppSettings& s) {
     m_showInferenceToolbarToggle = s.showInferenceToolbarToggle;
     m_exportGreyFills = s.exportGreyFills;
     m_showSelectionMeasurements = s.showSelectionMeasurements;
+    m_shadeProfiles = s.shadeProfiles;
+    m_showCurvatureComb = s.showCurvatureComb;
     m_zoomScaledGrid = s.zoomScaledGrid;
     m_gridMinCellPx = s.gridMinCellPx;
     m_androidFullscreen = s.androidFullscreen;

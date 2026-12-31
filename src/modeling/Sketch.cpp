@@ -952,6 +952,81 @@ std::vector<glm::vec2> Sketch::interpolate2D(const std::vector<glm::vec2>& ctrl,
     return out;
 }
 
+std::vector<CurvatureCombSample> Sketch::curvatureComb2D(
+    const std::vector<glm::vec2>& ctrl, int samplesPerSpan, bool closed) {
+    std::vector<CurvatureCombSample> out;
+    const int n = static_cast<int>(ctrl.size());
+    if (n < 2 || samplesPerSpan < 1) return out;
+    auto at = [&](int i) -> glm::dvec2 {
+        if (closed) return glm::dvec2(ctrl[((i % n) + n) % n]);
+        if (i < 0) return glm::dvec2(ctrl[0]) * 2.0 - glm::dvec2(ctrl[1]);
+        if (i >= n) return glm::dvec2(ctrl[n - 1]) * 2.0 - glm::dvec2(ctrl[n - 2]);
+        return glm::dvec2(ctrl[i]);
+    };
+    auto evalCR = [](glm::dvec2 p0, glm::dvec2 p1, glm::dvec2 p2,
+                     glm::dvec2 p3, double t) -> glm::dvec2 {
+        auto tj = [](double ti, glm::dvec2 a, glm::dvec2 b) {
+            return ti + std::sqrt(std::max(glm::length(b - a), 1e-12));
+        };
+        const double t0 = 0.0;
+        const double t1 = tj(t0, p0, p1);
+        const double t2 = tj(t1, p1, p2);
+        const double t3 = tj(t2, p2, p3);
+        const double tt = t1 + (t2 - t1) * t;
+        auto lp = [](glm::dvec2 a, glm::dvec2 b, double u) {
+            return a * (1.0 - u) + b * u;
+        };
+        const glm::dvec2 A1 = lp(p0, p1, (tt - t0) / std::max(t1 - t0, 1e-12));
+        const glm::dvec2 A2 = lp(p1, p2, (tt - t1) / std::max(t2 - t1, 1e-12));
+        const glm::dvec2 A3 = lp(p2, p3, (tt - t2) / std::max(t3 - t2, 1e-12));
+        const glm::dvec2 B1 = lp(A1, A2, (tt - t0) / std::max(t2 - t0, 1e-12));
+        const glm::dvec2 B2 = lp(A2, A3, (tt - t1) / std::max(t3 - t1, 1e-12));
+        return lp(B1, B2, (tt - t1) / std::max(t2 - t1, 1e-12));
+    };
+    const int spans = closed ? n : n - 1;
+    out.reserve(static_cast<size_t>(spans) * samplesPerSpan + 1);
+    auto sampleSpan = [&](int s, double t) {
+        const glm::dvec2 p0 = at(s - 1), p1 = at(s), p2 = at(s + 1), p3 = at(s + 2);
+        constexpr double h = 1e-3;
+        // One-sided or centered finite difference inside [0, 1] avoids
+        // crossing a C1-only Catmull-Rom knot where d2 may jump.
+        const double tc = std::clamp(t, h, 1.0 - h);
+        const glm::dvec2 pm = evalCR(p0, p1, p2, p3, tc - h);
+        const glm::dvec2 p  = evalCR(p0, p1, p2, p3, tc);
+        const glm::dvec2 pp = evalCR(p0, p1, p2, p3, tc + h);
+        const glm::dvec2 d1 = (pp - pm) / (2.0 * h);
+        const glm::dvec2 d2 = (pp - 2.0 * p + pm) / (h * h);
+        const double speed = std::hypot(d1.x, d1.y);
+        if (speed < 1e-12) return;
+        CurvatureCombSample cs;
+        cs.point = evalCR(p0, p1, p2, p3, t);
+        cs.normal = glm::dvec2(-d1.y, d1.x) / speed;
+        cs.curvature = (d1.x * d2.y - d1.y * d2.x) / (speed * speed * speed);
+        out.push_back(cs);
+    };
+    for (int s = 0; s < spans; ++s) {
+        for (int i = 0; i < samplesPerSpan; ++i)
+            sampleSpan(s, static_cast<double>(i) / samplesPerSpan);
+    }
+    sampleSpan(spans - 1, 1.0);
+    return out;
+}
+
+std::vector<CurvatureCombSample> Sketch::curvatureComb(
+    const SketchSpline& sp, int samplesPerSpan) const {
+    const auto& ids = sp.controlPointIds;
+    const bool closedSp = ids.size() > 2 && ids.front() == ids.back();
+    std::vector<glm::vec2> ctrl;
+    const size_t n = ids.size() - (closedSp ? 1 : 0);
+    ctrl.reserve(n);
+    for (size_t k = 0; k < n; ++k) {
+        const SketchPoint* p = getPoint(ids[k]);
+        if (p) ctrl.push_back(p->pos);
+    }
+    if (ctrl.size() < 2) return {};
+    return curvatureComb2D(ctrl, samplesPerSpan, closedSp);
+}
+
 // GeomAPI_PointsToBSpline is a least-squares fit whose cost climbs steeply with
 // point count. A long traced spline (hundreds of control points, 24+ samples a
 // span) hands it >10k points and the UI thread sat in it for minutes (Steve's

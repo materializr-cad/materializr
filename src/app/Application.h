@@ -1604,6 +1604,16 @@ private:
     bool  m_showInferenceToolbarToggle = true;
     // Select tool: overlay lengths / radii / arc info on selected sketch geometry.
     bool  m_showSelectionMeasurements = false;
+    // Shade closed profiles on inactive visible sketches (Fusion-style, off by default).
+    bool  m_shadeProfiles = false;
+    struct ProfileShadeCache {
+        uint64_t key = 0;
+        std::vector<TopoDS_Face> faces;
+    };
+    std::unordered_map<const Sketch*, ProfileShadeCache> m_profileShadeCache;
+    // Curvature comb overlay on splines in the active sketch (off by default).
+    bool  m_showCurvatureComb = false;
+    float m_combScale = 1.0f;
     // Sketch snap grid follows the zoom (GridScale.h). Off: always the base step.
     bool  m_zoomScaledGrid = true;
     float m_gridMinCellPx = 8.0f; // see Settings::gridMinCellPx
