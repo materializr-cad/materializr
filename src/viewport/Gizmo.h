@@ -7,7 +7,9 @@ namespace materializr {
 class Camera;
 
 enum class GizmoMode { Translate, Rotate, Scale };
-enum class GizmoAxis { None, X, Y, Z };
+// XY / YZ / XZ: the plane handles of the combined Move gizmo (translate
+// within that world plane).
+enum class GizmoAxis { None, X, Y, Z, XY, YZ, XZ };
 
 struct GizmoResult {
     bool changed = false;
@@ -23,28 +25,38 @@ public:
 
     bool initialize();
 
+    // setMode leaves the combined Move gizmo (unless defaultCombined is used).
     void setMode(GizmoMode mode);
     GizmoMode getMode() const;
+    // Fusion-style Move: arrows, rotation quarter-arcs and plane squares all
+    // at once. Grabbing a handle switches effective mode (getMode) to
+    // Translate or Rotate until the next grab.
+    void setCombinedMove();
+    void setCombinedEnabled(bool on) {
+        if (on) m_combined = true;
+        else m_combined = false;
+    }
+    bool isCombined() const { return m_combined; }
+    void setEffectiveMode(GizmoMode mode) { m_mode = mode; }
 
     void setPosition(glm::vec3 pos);
+    // Set Pivot orientation (columns = world X, Y, Z directions of the gizmo).
+    void setOrientation(const glm::mat3& m) { m_orient = m; }
+    const glm::mat3& orientation() const { return m_orient; }
+    bool isOriented() const { return m_orient != glm::mat3(1.0f); }
+    glm::vec3 axisDir(GizmoAxis a) const {
+        const int i = a == GizmoAxis::X ? 0 : a == GizmoAxis::Y ? 1 : 2;
+        return m_orient[i];
+    }
     void setVisible(bool vis);
     bool isVisible() const;
 
     void render(const glm::mat4& view, const glm::mat4& projection);
 
-    // Draw ONE translate-arrow (the same cone-headed mesh the move gizmo uses)
-    // pointing along an arbitrary world direction, in a custom colour, at a
-    // given position. Used by Move Face to show two yellow in-plane arrows that
-    // look like the familiar gizmo (minus the out-of-plane axis). Independent of
-    // m_position / m_visible / m_mode.
     void renderArrowAlong(const glm::mat4& view, const glm::mat4& projection,
                           glm::vec3 position, glm::vec3 dir, glm::vec3 color);
-    // A rotation ring at `position` whose axis is `axisDir` (the ring lies in
-    // the plane perpendicular to it). Used for the face-tilt gizmo.
     void renderRingAbout(const glm::mat4& view, const glm::mat4& projection,
                          glm::vec3 position, glm::vec3 axisDir, glm::vec3 color);
-    // A scale handle (shaft + cube) at `position` pointing along `dir` - the
-    // regular scale-gizmo look, for the face scale gizmo.
     void renderCubeAlong(const glm::mat4& view, const glm::mat4& projection,
                          glm::vec3 position, glm::vec3 dir, glm::vec3 color);
 
@@ -53,29 +65,28 @@ public:
                             bool mouseDown, bool mouseJustPressed,
                             const Camera& camera);
 
-    // Forcibly drop any in-flight drag (called when Escape cancels a move so the
-    // gizmo doesn't continue dragging once the mouse keeps moving).
     void cancelDrag();
 
 private:
     GizmoMode m_mode = GizmoMode::Translate;
+    // Off by default; enabled via Settings > Navigation (combinedMoveGizmo).
+    bool m_combined = false;
     glm::vec3 m_position{0};
+    glm::mat3 m_orient{1.0f};
     bool m_visible = false;
 
-    // What the user is currently dragging
     GizmoMode m_draggingMode = GizmoMode::Translate;
     GizmoAxis m_draggingAxis = GizmoAxis::None;
     GizmoAxis m_hoveredAxis = GizmoAxis::None;
     GizmoMode m_hoveredMode = GizmoMode::Translate;
     glm::vec3 m_lastDragPos{0};
-    float m_lastDragAngle = 0.0f; // last ring angle (deg), for rotate drags
+    float m_lastDragAngle = 0.0f;
 
-    // GL resources
     unsigned int m_program = 0;
     int m_locMVP = -1;
     int m_locColor = -1;
+    int m_locAlpha = -1;
 
-    // Meshes: arrows (translate), rings (rotate), cubes (scale)
     unsigned int m_arrowVao = 0, m_arrowVbo = 0;
     int m_arrowVertCount = 0;
 
@@ -85,18 +96,27 @@ private:
     unsigned int m_cubeVao = 0, m_cubeVbo = 0;
     int m_cubeVertCount = 0;
 
+    unsigned int m_planeVao = 0, m_planeVbo = 0;
+    int m_planeVertCount = 0;
+
+    unsigned int m_arcVao = 0, m_arcVbo = 0;
+    int m_arcVertCount = 0;
+
+    float m_viewH = 0.0f;
+    float handleScale(const glm::mat4& view, const glm::mat4& proj, float vpH) const;
+    void buildArcMesh();
     void buildArrowMesh();
     void buildRingMesh();
     void buildCubeMesh();
+    void buildPlaneMesh();
+    bool projectOnPlane(float mx, float my, float vpW, float vpH,
+                        const Camera& camera, GizmoAxis plane, glm::vec3& out);
     bool compileShader(unsigned int& shader, unsigned int type, const char* source);
 
     struct PickResult { GizmoAxis axis; GizmoMode mode; float dist; };
     PickResult pickNearest(float mx, float my, float vpW, float vpH, const Camera& camera);
     glm::vec3 projectOnAxis(float mx, float my, float vpW, float vpH,
                             const Camera& camera, GizmoAxis axis);
-    // Angle (degrees) of the mouse around the rotation ring for `axis`, measured
-    // in the plane through the gizmo perpendicular to that axis. Returns false if
-    // the view ray is parallel to the plane.
     bool ringAngle(float mx, float my, float vpW, float vpH,
                    const Camera& camera, GizmoAxis axis, float& outDeg);
     float screenDistToSegment(glm::vec2 mouse, glm::vec2 a, glm::vec2 b);

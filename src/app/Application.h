@@ -1614,6 +1614,13 @@ private:
     // Curvature comb overlay on splines in the active sketch (off by default).
     bool  m_showCurvatureComb = false;
     float m_combScale = 1.0f;
+    // Selectable translucent Origin planes (XY/XZ/YZ) in 3D view (off by default).
+    bool  m_showOrigin = false;
+    bool  originVisible() const { return !m_inSketchMode && m_showOrigin; }
+    float originHalfSize() const;
+    bool  pickOriginPlane(float x, float y, float vpW, float vpH, int& which, double& tOut) const;
+    // Combined Move gizmo (arrows + plane squares + rotation quarter-arcs; off by default).
+    bool  m_combinedMoveGizmo = false;
     // Sketch snap grid follows the zoom (GridScale.h). Off: always the base step.
     bool  m_zoomScaledGrid = true;
     float m_gridMinCellPx = 8.0f; // see Settings::gridMinCellPx

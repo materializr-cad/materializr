@@ -214,14 +214,14 @@ void main() {
     }
 
     if (u_previewCut) {
-        result = mix(result, vec3(0.9, 0.1, 0.1), 0.55);
+        result = mix(result, vec3(0.92, 0.18, 0.16), 0.7);
     }
 
     if (u_selected) {
         result = mix(result, vec3(0.3, 0.5, 1.0), 0.3);
     }
 
-    fragColor = vec4(result, 1.0);
+    fragColor = vec4(result, u_previewCut ? 0.38 : 1.0);
 }
 )";
 
@@ -971,44 +971,57 @@ void ShapeRenderer::render(const glm::mat4& view, const glm::mat4& projection,
     // structural and scene-wide.
     glDepthFunc(GL_LEQUAL);
     const int slotCount = static_cast<int>(m_meshes.size());
-    for (int slot = 0; slot < slotCount; ++slot) {
-        const auto& mesh = m_meshes[slot];
-        if (mesh.vertexCount == 0) continue; // vacant slot
-        glUniformMatrix4fv(m_meshLoc_model, 1, GL_FALSE, glm::value_ptr(mesh.modelMatrix));
-        glUniform3fv(m_meshLoc_objectColor, 1, glm::value_ptr(mesh.color));
-        const SurfaceFinish& fin = mesh.finish;
-        glUniform1f(m_meshLoc_specStrength, fin.specStrength);
-        glUniform1f(m_meshLoc_shininess, fin.shininess);
-        glUniform1f(m_meshLoc_metallic, fin.metallic);
-        glUniform1f(m_meshLoc_roughness, fin.roughness);
-        glUniform1f(m_meshLoc_clearcoat, fin.clearcoat);
-        glUniform1f(m_meshLoc_grain, fin.grain);
-        if (fin.grain > 0.0f) {
-            // The grain runs along the longest side; the pith sits off the
-            // shortest, the way a board is sawn. Ring spacing follows the
-            // part's size within real-timber bounds, so a small part still
-            // shows a few rings and a long one doesn't turn into pinstripes.
-            const glm::vec3 ext = mesh.bbMax - mesh.bbMin;
-            int lo = 0, hi = 0;
-            for (int k = 1; k < 3; ++k) {
-                if (ext[k] > ext[hi]) hi = k;
-                if (ext[k] < ext[lo]) lo = k;
-            }
-            if (lo == hi) lo = (hi + 1) % 3;
-            glm::vec3 axis(0.0f), side(0.0f);
-            axis[hi] = 1.0f;
-            side[lo] = 1.0f;
-            const glm::vec3 center = 0.5f * (mesh.bbMin + mesh.bbMax);
-            glUniform3fv(m_meshLoc_grainCenter, 1, glm::value_ptr(center));
-            glUniform3fv(m_meshLoc_grainAxis, 1, glm::value_ptr(axis));
-            glUniform3fv(m_meshLoc_grainSide, 1, glm::value_ptr(side));
-            glUniform1f(m_meshLoc_grainScale, glm::clamp(ext[hi] / 30.0f, 0.6f, 3.5f));
+    // Opaque pass first, then translucent red cut-preview volumes over the
+    // bodies without depth test so they don't z-fight inside the target.
+    for (int cutPass = 0; cutPass < 2; ++cutPass) {
+        const GLboolean blendWas = cutPass ? glIsEnabled(GL_BLEND) : GL_FALSE;
+        if (cutPass) {
+            glEnable(GL_BLEND);
+            glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+            glDisable(GL_DEPTH_TEST);
+            glDepthMask(GL_FALSE);
         }
-        glUniform1i(m_meshLoc_selected, mesh.selected ? 1 : 0);
-        glUniform1i(m_meshLoc_previewCut, mesh.subtractPreview ? 1 : 0);
+        for (int slot = 0; slot < slotCount; ++slot) {
+            const auto& mesh = m_meshes[slot];
+            if (mesh.vertexCount == 0) continue; // vacant slot
+            if (mesh.subtractPreview != (cutPass != 0)) continue;
+            glUniformMatrix4fv(m_meshLoc_model, 1, GL_FALSE, glm::value_ptr(mesh.modelMatrix));
+            glUniform3fv(m_meshLoc_objectColor, 1, glm::value_ptr(mesh.color));
+            const SurfaceFinish& fin = mesh.finish;
+            glUniform1f(m_meshLoc_specStrength, fin.specStrength);
+            glUniform1f(m_meshLoc_shininess, fin.shininess);
+            glUniform1f(m_meshLoc_metallic, fin.metallic);
+            glUniform1f(m_meshLoc_roughness, fin.roughness);
+            glUniform1f(m_meshLoc_clearcoat, fin.clearcoat);
+            glUniform1f(m_meshLoc_grain, fin.grain);
+            if (fin.grain > 0.0f) {
+                const glm::vec3 ext = mesh.bbMax - mesh.bbMin;
+                int lo = 0, hi = 0;
+                for (int k = 1; k < 3; ++k) {
+                    if (ext[k] > ext[hi]) hi = k;
+                    if (ext[k] < ext[lo]) lo = k;
+                }
+                if (lo == hi) lo = (hi + 1) % 3;
+                glm::vec3 axis(0.0f), side(0.0f);
+                axis[hi] = 1.0f;
+                side[lo] = 1.0f;
+                const glm::vec3 center = 0.5f * (mesh.bbMin + mesh.bbMax);
+                glUniform3fv(m_meshLoc_grainCenter, 1, glm::value_ptr(center));
+                glUniform3fv(m_meshLoc_grainAxis, 1, glm::value_ptr(axis));
+                glUniform3fv(m_meshLoc_grainSide, 1, glm::value_ptr(side));
+                glUniform1f(m_meshLoc_grainScale, glm::clamp(ext[hi] / 30.0f, 0.6f, 3.5f));
+            }
+            glUniform1i(m_meshLoc_selected, mesh.selected ? 1 : 0);
+            glUniform1i(m_meshLoc_previewCut, mesh.subtractPreview ? 1 : 0);
 
-        glBindVertexArray(mesh.vao);
-        glDrawArrays(GL_TRIANGLES, 0, mesh.vertexCount);
+            glBindVertexArray(mesh.vao);
+            glDrawArrays(GL_TRIANGLES, 0, mesh.vertexCount);
+        }
+        if (cutPass) {
+            glEnable(GL_DEPTH_TEST);
+            glDepthMask(GL_TRUE);
+            if (!blendWas) glDisable(GL_BLEND);
+        }
     }
     glDepthFunc(GL_LESS);   // restore the default for every later pass
 

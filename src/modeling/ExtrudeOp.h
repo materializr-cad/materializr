@@ -34,6 +34,13 @@ public:
     void setSketchScope(SketchScope s) { m_scope = s; }
     SketchScope getSketchScope() const { return m_scope; }
 
+    // Extrude-mode switch applied on the next execute() so History::editStep
+    // undoes the previous run in its old mode first (NiCAD e5d952d).
+    void requestModeChange(ExtrudeMode mode, int targetBody) {
+        m_pendingMode = static_cast<int>(mode);
+        m_pendingTarget = targetBody;
+    }
+
     // Getters
     double getDistance() const { return m_distance; }
     ExtrudeDirection getDirection() const { return m_direction; }
@@ -112,6 +119,9 @@ private:
     ExtrudeMode m_mode = ExtrudeMode::NewBody;
     int m_targetBodyId = -1;
     double m_draftAngle = 0.0;
+    int m_pendingMode = -1;
+    int m_pendingTarget = -1;
+    int m_savedCreatedId = -1;
 
     // For undo: what the LAST run did, so undo()/captureDiff() never read
     // the settings the History panel has rewritten (see BodyRecord.h). The
@@ -212,6 +222,9 @@ private:
         ExecutedOutline executed;
         BodyRecord record;
         int createdBodyId = -1;
+        int savedCreatedId = -1;
+        ExtrudeMode mode = ExtrudeMode::NewBody;
+        int targetBodyId = -1;
         std::vector<int> mintedIds;
         bool valid = false;
     };

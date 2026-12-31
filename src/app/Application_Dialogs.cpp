@@ -204,6 +204,18 @@ void Application::renderSettings() {
                         changed = true;
                     }
                     ImGui::TextWrapped("%s", materializr::tr("Join the beta channel: update checks also consider pre-release builds (e.g. 1.3.0-beta.1) - early access to the next version's features, which may be rougher. Off keeps you on stable releases only."));
+
+                    ImGui::Spacing();
+                    ImGui::SeparatorText(materializr::tr("Experimental (NiCAD ports)"));
+                    if (ImGui::Checkbox(materializr::tr("Show Origin planes in 3D view"), &m_showOrigin)) {
+                        changed = true;
+                    }
+                    ImGui::TextWrapped("%s", materializr::tr("Displays selectable translucent XY, XZ and YZ base planes and axes at the world origin."));
+                    if (ImGui::Checkbox(materializr::tr("Combined Move gizmo (arrows + arcs + planes)"), &m_combinedMoveGizmo)) {
+                        if (m_gizmo) m_gizmo->setCombinedEnabled(m_combinedMoveGizmo);
+                        changed = true;
+                    }
+                    ImGui::TextWrapped("%s", materializr::tr("Shows translate arrows, plane squares and rotation quarter-arcs together at a constant screen size (Fusion-style)."));
                     ImGui::EndTabItem();
                 }
 

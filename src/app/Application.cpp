@@ -2047,6 +2047,8 @@ AppSettings Application::currentSettings() const {
     s.showSelectionMeasurements = m_showSelectionMeasurements;
     s.shadeProfiles = m_shadeProfiles;
     s.showCurvatureComb = m_showCurvatureComb;
+    s.showOrigin = m_showOrigin;
+    s.combinedMoveGizmo = m_combinedMoveGizmo;
     s.zoomScaledGrid = m_zoomScaledGrid;
     s.gridMinCellPx = m_gridMinCellPx;
     s.androidFullscreen = m_androidFullscreen;
@@ -2253,6 +2255,9 @@ void Application::applyAppSettings(const AppSettings& s) {
     m_showSelectionMeasurements = s.showSelectionMeasurements;
     m_shadeProfiles = s.shadeProfiles;
     m_showCurvatureComb = s.showCurvatureComb;
+    m_showOrigin = s.showOrigin;
+    m_combinedMoveGizmo = s.combinedMoveGizmo;
+    if (m_gizmo) m_gizmo->setCombinedEnabled(m_combinedMoveGizmo);
     m_zoomScaledGrid = s.zoomScaledGrid;
     m_gridMinCellPx = s.gridMinCellPx;
     m_androidFullscreen = s.androidFullscreen;

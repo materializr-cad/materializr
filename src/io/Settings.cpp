@@ -244,6 +244,8 @@ void applyKv(const std::map<std::string, std::string>& kv, AppSettings& s) {
     readBool(kv, "showSelectionMeasurements", s.showSelectionMeasurements);
     readBool(kv, "shadeProfiles", s.shadeProfiles);
     readBool(kv, "showCurvatureComb", s.showCurvatureComb);
+    readBool(kv, "showOrigin", s.showOrigin);
+    readBool(kv, "combinedMoveGizmo", s.combinedMoveGizmo);
     readBool(kv, "zoomScaledGrid",   s.zoomScaledGrid);
     readFloat(kv, "gridMinCellPx",   s.gridMinCellPx);
     // Written so a nan falls to the floor rather than slipping through min/max.
@@ -552,6 +554,10 @@ bool SettingsIO::save(const std::string& path, const AppSettings& s) {
         << (s.shadeProfiles ? "true" : "false") << "\n";
     ofs << "showCurvatureComb = "
         << (s.showCurvatureComb ? "true" : "false") << "\n";
+    ofs << "showOrigin = "
+        << (s.showOrigin ? "true" : "false") << "\n";
+    ofs << "combinedMoveGizmo = "
+        << (s.combinedMoveGizmo ? "true" : "false") << "\n";
     ofs << "zoomScaledGrid = "
         << (s.zoomScaledGrid ? "true" : "false") << "\n";
     ofs << "gridMinCellPx = " << s.gridMinCellPx << "\n";
@@ -680,6 +686,10 @@ bool SettingsIO::exportJson(const std::string& path, const AppSettings& s) {
         << b(s.shadeProfiles) << ",\n";
     ofs << "  \"showCurvatureComb\": "
         << b(s.showCurvatureComb) << ",\n";
+    ofs << "  \"showOrigin\": "
+        << b(s.showOrigin) << ",\n";
+    ofs << "  \"combinedMoveGizmo\": "
+        << b(s.combinedMoveGizmo) << ",\n";
     ofs << "  \"zoomScaledGrid\": " << b(s.zoomScaledGrid) << ",\n";
     ofs << "  \"gridMinCellPx\": " << s.gridMinCellPx << ",\n";
     ofs << "  \"androidFullscreen\": " << b(s.androidFullscreen) << ",\n";

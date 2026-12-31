@@ -13,7 +13,8 @@ enum class SelectionType {
     Sketch,
     SketchRegion,
     Plane,
-    Axis
+    Axis,
+    OriginPlane // subShapeIndex: 0 = XY (top), 1 = XZ (front), 2 = YZ (right)
 };
 
 struct SelectionEntry {

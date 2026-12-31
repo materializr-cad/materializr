@@ -247,6 +247,10 @@ struct AppSettings {
     bool shadeProfiles = false;
     // Show curvature comb overlay on splines in the active sketch (off by default).
     bool showCurvatureComb = false;
+    // Show selectable translucent Origin planes (XY/XZ/YZ) in 3D view (off by default).
+    bool showOrigin = false;
+    // Use the Fusion-style combined Move gizmo (arrows + plane squares + rotation arcs).
+    bool combinedMoveGizmo = false;
     // Sketch grid: scale the snap step by powers of 10 / 5 to suit the zoom
     // (GridScale.h). Off = the grid and the snap lattice are always exactly the
     // chosen step, however far in or out the view is.

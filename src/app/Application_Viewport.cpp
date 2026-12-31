@@ -132,6 +132,41 @@ namespace materializr { namespace force_link { void linkAll(); } }
 // renderer plus its drag-projection helper.
 namespace materializr {
 
+float Application::originHalfSize() const {
+    if (!m_viewport) return 20.0f;
+    const glm::vec3 eye = m_viewport->getCamera().getPosition();
+    return std::max(1.0f, glm::length(eye) * 0.05f);
+}
+
+bool Application::pickOriginPlane(float x, float y, float vpW, float vpH,
+                                  int& which, double& tOut) const {
+    if (!m_viewport || vpW <= 0.0f || vpH <= 0.0f) return false;
+    const Camera& cam = m_viewport->getCamera();
+    const glm::mat4 inv = glm::inverse(cam.getProjectionMatrix() * cam.getViewMatrix());
+    const float nx = x / vpW * 2.0f - 1.0f, ny = 1.0f - y / vpH * 2.0f;
+    glm::vec4 a = inv * glm::vec4(nx, ny, -1.0f, 1.0f);
+    glm::vec4 b = inv * glm::vec4(nx, ny,  1.0f, 1.0f);
+    a /= a.w; b /= b.w;
+    const glm::vec3 o(a), d = glm::normalize(glm::vec3(b) - glm::vec3(a));
+    const float h = originHalfSize();
+    const int normalAxis[3] = {1, 2, 0}; // XY (world Y), XZ (Z), YZ (X)
+    bool hit = false;
+    double best = 1e300;
+    for (int k = 0; k < 3; ++k) {
+        const int n = normalAxis[k];
+        if (std::abs(d[n]) < 1e-6f) continue;
+        const float t = -o[n] / d[n];
+        if (t <= 0.0f) continue;
+        const glm::vec3 p = o + d * t;
+        bool inside = true;
+        for (int c = 0; c < 3; ++c)
+            if (c != n && std::abs(p[c]) > h) inside = false;
+        if (inside && t < best) { best = t; which = k; hit = true; }
+    }
+    if (hit) tOut = best;
+    return hit;
+}
+
 // opDialogDragGrip moved to ui/OpDialogGrip.h - Move Face's panel (in
 // FaceOpControllers.cpp) uses it too.
 
@@ -1137,9 +1172,19 @@ void Application::renderViewport() {
 
         if (!gizmoShown) m_gizmo->setVisible(false);
 
-        if (m_gizmo->isVisible()) {
-            m_gizmo->render(view, proj);
-        }
+            // Keep the gizmo combined mode synced with Settings (off by default);
+            // Construction Axes/Planes stay Translate/Rotate only.
+            const bool isConstructionOnly = !m_selection->hasSelectedBodies() &&
+                !m_selection->hasSelectedSketches() &&
+                (m_axisGizmoArmed || m_axisOpActive || m_planeGizmoArmed || m_planeOpActive);
+            if (m_combinedMoveGizmo && !isConstructionOnly && !m_gizmo->isCombined()) {
+                m_gizmo->setCombinedMove();
+            } else if (!m_combinedMoveGizmo && m_gizmo->isCombined()) {
+                m_gizmo->setMode(m_gizmo->getMode());
+            }
+            if (m_gizmo->isVisible()) {
+                m_gizmo->render(view, proj);
+            }
 
         // Controller 3D gizmo meshes (the Move Face arrows/rings/cubes). This
         // MUST stay inside the FBO-bound 3D pass: the controller-overlay loop
@@ -1475,6 +1520,54 @@ void Application::renderViewport() {
                              imgMin.y + (1.0f - (c.y / c.w * 0.5f + 0.5f)) * imgSize.y);
                 return true;
             };
+            // Selectable translucent Origin base planes + axes (Settings > General,
+            // default off). Ported from NiCAD (6dcda5a).
+            if (originVisible()) {
+                const float h = originHalfSize();
+                const float dp = uiScale();
+                int selPlane = -1;
+                for (const auto& e : m_selection->getSelection())
+                    if (e.type == SelectionType::OriginPlane) selPlane = e.subShapeIndex;
+                const int normalAxis[3] = {1, 2, 0};
+                const ImU32 fill[3] = {IM_COL32(70, 120, 235, 46), IM_COL32(70, 200, 110, 46),
+                                       IM_COL32(230, 80, 80, 46)};
+                const ImU32 edge[3] = {IM_COL32(90, 140, 255, 190), IM_COL32(90, 220, 130, 190),
+                                       IM_COL32(245, 100, 100, 190)};
+                static const char* kNames[3] = {"XY", "XZ", "YZ"};
+                for (int k = 0; k < 3; ++k) {
+                    const int n = normalAxis[k], u = (n + 1) % 3, v = (n + 2) % 3;
+                    ImVec2 q[4];
+                    bool ok = true;
+                    const float su[4] = {-1, 1, 1, -1}, sv[4] = {-1, -1, 1, 1};
+                    for (int c = 0; c < 4; ++c) {
+                        glm::vec3 p(0.0f);
+                        p[u] = su[c] * h;
+                        p[v] = sv[c] * h;
+                        ok &= toImg(p, q[c]);
+                    }
+                    if (!ok) continue;
+                    const bool sel = (k == selPlane);
+                    dl->AddQuadFilled(q[0], q[1], q[2], q[3],
+                                      sel ? IM_COL32(255, 216, 26, 70) : fill[k]);
+                    dl->AddQuad(q[0], q[1], q[2], q[3],
+                                sel ? IM_COL32(255, 216, 26, 255) : edge[k],
+                                (sel ? 2.5f : 1.5f) * dp);
+                    dl->AddText(ImVec2(q[2].x + 4.0f * dp, q[2].y), edge[k], kNames[k]);
+                }
+                ImVec2 o;
+                if (toImg(glm::vec3(0.0f), o)) {
+                    const ImU32 axisCol[3] = {IM_COL32(230, 80, 80, 220), IM_COL32(70, 200, 110, 220),
+                                              IM_COL32(70, 120, 235, 220)};
+                    for (int a = 0; a < 3; ++a) {
+                        glm::vec3 tip(0.0f);
+                        tip[a] = h * 1.3f;
+                        ImVec2 t;
+                        if (toImg(tip, t)) dl->AddLine(o, t, axisCol[a], 2.0f * dp);
+                    }
+                    dl->AddCircleFilled(o, 4.0f * dp, IM_COL32(235, 240, 250, 255));
+                }
+            }
+
             // Free ends of a sketch an operation was just refused for: blink
             // red squares over them (flagOpenEnds).
             if (!m_openEndMarks.empty()) {
@@ -4941,9 +5034,9 @@ void Application::renderViewport() {
                         mouseDown, mouseJustPressed, cam);
 
                     // Helpers shared by drag-apply and commit.
-                    auto axisDirOf = [](GizmoAxis a) -> glm::vec3 {
-                        if (a == GizmoAxis::X) return glm::vec3(1, 0, 0);
-                        if (a == GizmoAxis::Y) return glm::vec3(0, 1, 0);
+                    auto axisDirOf = [this](GizmoAxis a) -> glm::vec3 {
+                        if (a == GizmoAxis::X || a == GizmoAxis::Y || a == GizmoAxis::Z)
+                            return m_gizmo->axisDir(a);
                         return glm::vec3(0, 0, 1);
                     };
                     // Angle snap policy:
@@ -6267,6 +6360,22 @@ void Application::renderViewport() {
                             entry.axisId = result.axisId;
                             if (io.KeyCtrl) m_selection->toggleSelection(entry);
                             else            m_selection->select(entry);
+                        } else if (originVisible() &&
+                                   [&]() {
+                                       int which = -1; double ot = 0.0;
+                                       if (!pickOriginPlane(localX, localY, contentSize.x, contentSize.y, which, ot))
+                                           return false;
+                                       if (result.hit &&
+                                           glm::length(result.hitPoint - cam.getPosition()) < static_cast<float>(ot) - 1e-3f)
+                                           return false;
+                                       SelectionEntry entry;
+                                       entry.type = SelectionType::OriginPlane;
+                                       entry.subShapeIndex = which;
+                                       if (io.KeyCtrl) m_selection->toggleSelection(entry);
+                                       else            m_selection->select(entry);
+                                       return true;
+                                   }()) {
+                            // Origin plane selected.
                         } else if (result.hit && result.planeId >= 0) {
                             // Construction-plane hit takes its own selection path -
                             // no edge / face / fillet-edit branching applies.

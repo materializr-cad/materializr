@@ -827,6 +827,17 @@ TopoDS_Shape ExtrudeOp::profileToSweep(Document& doc) {
 }
 
 bool ExtrudeOp::execute(Document& doc) {
+    if (m_pendingMode >= 0) {
+        const ExtrudeMode nm = static_cast<ExtrudeMode>(m_pendingMode);
+        if (m_mode == ExtrudeMode::NewBody && nm != ExtrudeMode::NewBody &&
+            m_createdBodyId >= 0)
+            m_savedCreatedId = m_createdBodyId;
+        if (nm == ExtrudeMode::NewBody && m_createdBodyId < 0)
+            m_createdBodyId = m_savedCreatedId;
+        m_mode = nm;
+        m_targetBodyId = (nm == ExtrudeMode::NewBody) ? -1 : m_pendingTarget;
+        m_pendingMode = -1;
+    }
     // Emptied BEFORE any early return: a step can fail and stay enabled, and
     // a later rollback calls its undo() - an old record would then write an
     // old shape into a body this run never touched.
@@ -1290,6 +1301,9 @@ void ExtrudeOp::snapshotEditState() {
     m_editSnap.executed = m_executed;
     m_editSnap.record = m_record;
     m_editSnap.createdBodyId = m_createdBodyId;
+    m_editSnap.savedCreatedId = m_savedCreatedId;
+    m_editSnap.mode = m_mode;
+    m_editSnap.targetBodyId = m_targetBodyId;
     m_editSnap.mintedIds = m_mintedIds;
     m_editSnap.valid = true;
 }
@@ -1302,6 +1316,10 @@ void ExtrudeOp::restoreEditState() {
     m_executed = m_editSnap.executed;
     m_record = m_editSnap.record;
     m_createdBodyId = m_editSnap.createdBodyId;
+    m_savedCreatedId = m_editSnap.savedCreatedId;
+    m_mode = m_editSnap.mode;
+    m_targetBodyId = m_editSnap.targetBodyId;
+    m_pendingMode = -1;
     m_mintedIds = m_editSnap.mintedIds;
 }
 
