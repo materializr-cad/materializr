@@ -1,6 +1,7 @@
 #include "ui/ToolDialog.h"
 #include "ui/LengthField.h"
 #include "ExtrudeController.h"
+#include "TouchArrow.h"
 #include "core/BodyChanges.h"
 #include "../core/Document.h"
 #include "../core/History.h"
@@ -383,10 +384,22 @@ void ExtrudeController::onViewportInput(const IopViewport& vp,
                                         const IopContext& ctx) {
     if (!active()) return;
 
-    if (vp.clicked) setDraggingHandle(true);
-    else if (draggingHandle() && !vp.down) setDraggingHandle(false);
+    if (vp.clicked) {
+        if (materializr::touchMode()) {
+            glm::vec2 a, b;
+            const bool hit =
+                toucharrow::arrowScreen(vp.toScreen, m_origin, m_normal,
+                                        m_distance, a, b) &&
+                toucharrow::distToSegment(vp.mouse, a, b) <
+                    toucharrow::pickRadiusPx(ctx.panel.imTouch,
+                                             ctx.panel.uiScale);
+            setDraggingHandle(hit);
+        } else {
+            setDraggingHandle(true);
+        }
+    } else if (draggingHandle() && !vp.down) setDraggingHandle(false);
 
-    if (vp.dragging) {
+    if (vp.dragging && draggingHandle()) {
         dragBy(vp.dragAlongAxis(m_origin, m_normal, vp.mouseDelta));
         updateExtrude(ctx);
         m_dragAppliedDist = m_distance;

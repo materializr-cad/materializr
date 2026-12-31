@@ -102,6 +102,7 @@ public:
     // Returns true and writes the pending delta (then clears it) if any.
     bool consumeTouchPan(float& dx, float& dy);   // centroid movement, pixels
     bool consumeTouchZoom(float& dz);             // pinch delta, wheel-equivalent
+    bool consumeTouchTwist(float& dRad);          // pair rotation, radians (CCW+)
     bool consumeDoubleTap();                      // true once after two quick taps (touch "double-click")
     // true once (with the tap position) after a GENUINE single tap lifts - not a
     // hold, drag, or 2-finger gesture. Selection commits off THIS instead of the
@@ -181,7 +182,8 @@ private:
     bool  m_suppressLeft = false;        // ignore a leftover finger after 2-finger
     float m_lastPinchDist = 0.0f;
     float m_lastCentroidX = 0.0f, m_lastCentroidY = 0.0f;
-    float m_panAccX = 0.0f, m_panAccY = 0.0f, m_zoomAcc = 0.0f;
+    float m_lastPinchAngle = 0.0f;
+    float m_panAccX = 0.0f, m_panAccY = 0.0f, m_zoomAcc = 0.0f, m_twistAcc = 0.0f;
     // Two-finger gesture lock: a gesture commits to EITHER pan OR zoom once one
     // clearly dominates, so they don't fight mid-gesture (0 undecided/1 pan/2 zoom).
     int   m_twoFingerMode = 0;
@@ -189,6 +191,8 @@ private:
     // pan/zoom intent is judged from NET change vs these (not summed per-frame
     // deltas), so a slow pan's finger wobble can't accumulate into a false zoom.
     float m_startCentroidX = 0.0f, m_startCentroidY = 0.0f, m_startPinchDist = 0.0f;
+    bool  m_twistEngaged = false;       // twist runs alongside pan/zoom after 15 deg
+    float m_startPinchAngle = 0.0f;
 
     // Multi-finger tap gestures (two-finger tap = undo, three-finger = redo).
     // A "touch session" spans first-finger-down to all-fingers-up; the tap
@@ -198,6 +202,7 @@ private:
     int   m_sessionMaxFingers = 0;
     float m_sessionPanNet = 0.0f;   // peak net centroid travel while undecided
     float m_sessionZoomNet = 0.0f;  // peak net spacing change while undecided
+    float m_sessionTwistNet = 0.0f; // peak net twist angle (rad) while undecided
     bool  m_undoTapPending = false;
     bool  m_redoTapPending = false;
 
@@ -213,6 +218,7 @@ private:
     bool  m_singleTapPending = false;     // a genuine single tap lifted (see consumeSingleTap)
     float m_singleTapX = 0.0f, m_singleTapY = 0.0f;
     bool  m_movedBeyondHold = false;      // moved too far -> it's a drag, not a hold
+    float m_pressMaxMove2 = 0.0f;         // farthest squared px the press moved (rail swipe guard)
     bool  m_holdSelect = false;           // hold threshold passed; select-drag mode
     bool  m_textInputActive = false;      // soft keyboard currently raised
     bool  m_leftReleaseWasGesture = false; // last left-up was a 2-finger takeover

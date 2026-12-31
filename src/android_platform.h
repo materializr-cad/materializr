@@ -20,6 +20,10 @@ void androidInitRuntime();
 // to call every frame: the JNI query is throttled and the last value reused.
 ScreenEdges androidScreenEdges();
 
+// Number of Android "Back" gestures (right edge / back key) since the last
+// call; each counts as an Undo request. Always 0 off Android.
+int androidPollBackGesture();
+
 // True in the Android build. Lets settings UI for Android-only options be
 // compiled (and type-checked) on every platform instead of hiding behind #ifdef.
 #ifdef __ANDROID__

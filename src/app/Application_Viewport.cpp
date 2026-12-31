@@ -23,6 +23,7 @@
 #endif
 
 #include "app/Application.h"
+#include "app/TouchArrow.h"
 #include "app/Window.h"
 #include "viewport/Viewport.h"
 #include "viewport/Grid.h"
@@ -1956,11 +1957,52 @@ void Application::renderViewport() {
             }
             if (m_extrudeCtl.active()) {
                 std::snprintf(dbuf, sizeof(dbuf), "%s", materializr::fmtLength(std::abs(m_extrudeCtl.distance())).c_str());
-                if (!drawShortDim(m_extrudeCtl.origin(), m_extrudeCtl.normal(),
-                                  m_extrudeCtl.distance(), dbuf))
+                if (materializr::touchMode()) {
+                    glm::vec2 ga, gb;
+                    auto toScr = [&](const glm::vec3& w, glm::vec2& out) {
+                        ImVec2 s;
+                        if (!toImg(w, s)) return false;
+                        out = glm::vec2(s.x, s.y);
+                        return true;
+                    };
+                    if (materializr::toucharrow::arrowScreen(toScr, m_extrudeCtl.origin(),
+                                                             m_extrudeCtl.normal(),
+                                                             m_extrudeCtl.distance(), ga, gb)) {
+                        const float s3 = uiScale();
+                        const bool grab = m_extrudeCtl.draggingHandle();
+                        const float lineW = (grab ? materializr::toucharrow::kLineGrabbedDp
+                                                  : materializr::toucharrow::kLineDp) * s3;
+                        const float ah = (grab ? materializr::toucharrow::kHeadGrabbedDp
+                                               : materializr::toucharrow::kHeadDp) * s3;
+                        const ImVec2 a(ga.x, ga.y), b(gb.x, gb.y);
+                        glm::vec2 dv = gb - ga;
+                        const float L = glm::length(dv);
+                        if (L > 1e-3f) dv /= L; else dv = glm::vec2(0.0f, -1.0f);
+                        const ImVec2 d(dv.x, dv.y), perp(-d.y, d.x);
+                        const ImU32 col = grab ? IM_COL32(255, 228, 120, 255)
+                                               : IM_COL32(255, 200,  60, 255);
+                        const ImU32 outline = IM_COL32(20, 20, 28, 230);
+                        dl->AddLine(a, b, outline, lineW + 2.5f * s3);
+                        dl->AddLine(a, b, col, lineW);
+                        ImVec2 back(b.x - d.x * ah, b.y - d.y * ah);
+                        ImVec2 w1(back.x + perp.x * ah * 0.5f, back.y + perp.y * ah * 0.5f);
+                        ImVec2 w2(back.x - perp.x * ah * 0.5f, back.y - perp.y * ah * 0.5f);
+                        dl->AddTriangleFilled(b, w1, w2, col);
+                        dl->AddTriangle(b, w1, w2, outline, 1.5f * s3);
+                        ImVec2 ts = ImGui::CalcTextSize(dbuf);
+                        ImVec2 tp((a.x + b.x) * 0.5f + perp.x * 20.0f * s3 - ts.x * 0.5f,
+                                  (a.y + b.y) * 0.5f + perp.y * 20.0f * s3 - ts.y * 0.5f);
+                        dl->AddRectFilled(ImVec2(tp.x - 5, tp.y - 3),
+                                          ImVec2(tp.x + ts.x + 5, tp.y + ts.y + 3),
+                                          outline, 3.0f);
+                        materializr::drawTextSafe(dl, tp, col, dbuf);
+                    }
+                } else if (!drawShortDim(m_extrudeCtl.origin(), m_extrudeCtl.normal(),
+                                         m_extrudeCtl.distance(), dbuf)) {
                     drawDim(m_extrudeCtl.origin(),
                             m_extrudeCtl.origin() + m_extrudeCtl.normal() * m_extrudeCtl.distance(), dbuf,
                             DimStyle::Bold);
+                }
             } else if (m_ppCtl.active() && m_ppCtl.hasArrow()) {
                 // Arrow out of the face + signed-distance measurement.
                 // Push/pull STARTS at 0 mm (no change), and drawDim draws
@@ -1971,10 +2013,51 @@ void Application::renderViewport() {
                 // face centre along ±normal, in the Bold palette.
                 if (std::abs(m_ppCtl.distance()) > 0.05f) {
                     std::snprintf(dbuf, sizeof(dbuf), "%s", materializr::fmtLength(m_ppCtl.distance()).c_str());
-                    if (!drawShortDim(m_ppCtl.origin(), m_ppCtl.normal(), m_ppCtl.distance(), dbuf))
+                    if (materializr::touchMode()) {
+                        glm::vec2 ga, gb;
+                        auto toScr = [&](const glm::vec3& w, glm::vec2& out) {
+                            ImVec2 s;
+                            if (!toImg(w, s)) return false;
+                            out = glm::vec2(s.x, s.y);
+                            return true;
+                        };
+                        if (materializr::toucharrow::arrowScreen(toScr, m_ppCtl.origin(),
+                                                                 m_ppCtl.normal(),
+                                                                 m_ppCtl.distance(), ga, gb)) {
+                            const float s3 = uiScale();
+                            const bool grab = m_ppCtl.draggingHandle();
+                            const float lineW = (grab ? materializr::toucharrow::kLineGrabbedDp
+                                                      : materializr::toucharrow::kLineDp) * s3;
+                            const float ah = (grab ? materializr::toucharrow::kHeadGrabbedDp
+                                                   : materializr::toucharrow::kHeadDp) * s3;
+                            const ImVec2 a(ga.x, ga.y), b(gb.x, gb.y);
+                            glm::vec2 dv = gb - ga;
+                            const float L = glm::length(dv);
+                            if (L > 1e-3f) dv /= L; else dv = glm::vec2(0.0f, -1.0f);
+                            const ImVec2 d(dv.x, dv.y), perp(-d.y, d.x);
+                            const ImU32 col = grab ? IM_COL32(255, 228, 120, 255)
+                                                   : IM_COL32(255, 200,  60, 255);
+                            const ImU32 outline = IM_COL32(20, 20, 28, 230);
+                            dl->AddLine(a, b, outline, lineW + 2.5f * s3);
+                            dl->AddLine(a, b, col, lineW);
+                            ImVec2 back(b.x - d.x * ah, b.y - d.y * ah);
+                            ImVec2 w1(back.x + perp.x * ah * 0.5f, back.y + perp.y * ah * 0.5f);
+                            ImVec2 w2(back.x - perp.x * ah * 0.5f, back.y - perp.y * ah * 0.5f);
+                            dl->AddTriangleFilled(b, w1, w2, col);
+                            dl->AddTriangle(b, w1, w2, outline, 1.5f * s3);
+                            ImVec2 ts = ImGui::CalcTextSize(dbuf);
+                            ImVec2 tp((a.x + b.x) * 0.5f + perp.x * 20.0f * s3 - ts.x * 0.5f,
+                                      (a.y + b.y) * 0.5f + perp.y * 20.0f * s3 - ts.y * 0.5f);
+                            dl->AddRectFilled(ImVec2(tp.x - 5, tp.y - 3),
+                                              ImVec2(tp.x + ts.x + 5, tp.y + ts.y + 3),
+                                              outline, 3.0f);
+                            materializr::drawTextSafe(dl, tp, col, dbuf);
+                        }
+                    } else if (!drawShortDim(m_ppCtl.origin(), m_ppCtl.normal(), m_ppCtl.distance(), dbuf)) {
                         drawDim(m_ppCtl.origin(),
                                 m_ppCtl.origin() + m_ppCtl.normal() * m_ppCtl.distance(), dbuf,
                                 DimStyle::Bold);
+                    }
                 } else {
                     ImVec2 so, sn;
                     if (toImg(m_ppCtl.origin(), so) &&
@@ -4618,6 +4701,30 @@ void Application::renderViewport() {
                     // need a 2.5x slider is now the 1.0x baseline (raw zoom was
                     // painfully slow). Slider still scales from here.
                     if (std::fabs(tdz) > 1.5f) cam.zoom(tdz * 0.015f * m_touchZoomSens);
+                }
+                // Two-finger twist (map-style, NiCAD a5f8d0b / 5e7b44c): roll
+                // the view around the camera axis, pivoting at the model point
+                // under the viewport centre when hit.
+                float tdTwist = 0.0f;
+                if (!gizmoOwnsDrag && m_window->consumeTouchTwist(tdTwist)) {
+                    if (std::fabs(tdTwist) > 1e-4f) {
+                        const int fc = ImGui::GetFrameCount();
+                        if (fc - m_lastTouchTwistFrame > 10) {
+                            try {
+                                auto r = m_picker->pick(contentSize.x * 0.5f,
+                                                        contentSize.y * 0.5f,
+                                                        contentSize.x, contentSize.y,
+                                                        cam, *m_document);
+                                if (r.hit) cam.setOrbitPivot(r.hitPoint);
+                                else cam.clearOrbitPivot();
+                            } catch (...) { cam.clearOrbitPivot(); }
+                        }
+                        m_lastTouchTwistFrame = fc;
+                        cam.roll(-tdTwist);
+                    }
+                } else if (ImGui::GetFrameCount() - m_lastTouchTwistFrame > 10 &&
+                           cam.hasOrbitPivot()) {
+                    cam.clearOrbitPivot();
                 }
             }
 

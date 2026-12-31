@@ -557,6 +557,7 @@ void Window::handleFingerEvent(unsigned type, std::int64_t id, float nx, float n
             m_sessionMaxFingers = 0;
             m_sessionPanNet = 0.0f;
             m_sessionZoomNet = 0.0f;
+            m_sessionTwistNet = 0.0f;
         }
         if (it == m_fingers.end()) m_fingers.push_back({id, x, y});
         else { it->x = x; it->y = y; }
@@ -576,12 +577,14 @@ void Window::handleFingerEvent(unsigned type, std::int64_t id, float nx, float n
         const float sx = m_fingers[0].x - m_fingers[1].x;
         const float sy = m_fingers[0].y - m_fingers[1].y;
         const float dist = std::sqrt(sx * sx + sy * sy);
+        const float ang = std::atan2(sy, sx);
         if (m_twoFinger && type == SDL_EVENT_FINGER_UP) {
             // A finger lifted but 2+ remain: the tracked pair changed, so
             // centroid/spacing jumped. Re-anchor instead of accumulating the
             // jump as pan/zoom (which would also veto the multi-finger tap).
             m_lastCentroidX = cx; m_lastCentroidY = cy; m_lastPinchDist = dist;
             m_startCentroidX = cx; m_startCentroidY = cy; m_startPinchDist = dist;
+            m_lastPinchAngle = ang; m_startPinchAngle = ang;
             return;
         }
         if (!m_twoFinger) {
@@ -609,11 +612,16 @@ void Window::handleFingerEvent(unsigned type, std::int64_t id, float nx, float n
             m_lastPinchDist = dist;
             m_startCentroidX = cx; m_startCentroidY = cy; // net-intent references
             m_startPinchDist = dist;
+            m_lastPinchAngle = ang; m_startPinchAngle = ang;
             m_twoFingerMode = 0;          // undecided until one gesture dominates
+            m_twistEngaged = false;
         } else {
             const float dCx = cx - m_lastCentroidX;
             const float dCy = cy - m_lastCentroidY;
             const float dZ  = dist - m_lastPinchDist;
+            float dAng = ang - m_lastPinchAngle;
+            if (dAng > 3.14159265f) dAng -= 6.2831853f;
+            else if (dAng <= -3.14159265f) dAng += 6.2831853f;
             if (m_twoFingerMode == 0) {
                 // Decide pan vs zoom from NET change since the gesture began, not
                 // a running sum of per-frame deltas. Summing |Δspacing| each frame
@@ -625,10 +633,15 @@ void Window::handleFingerEvent(unsigned type, std::int64_t id, float nx, float n
                 const float panNet  = std::sqrt((cx - m_startCentroidX) * (cx - m_startCentroidX) +
                                                 (cy - m_startCentroidY) * (cy - m_startCentroidY));
                 const float zoomNet = std::fabs(dist - m_startPinchDist);
+                float twistNet = ang - m_startPinchAngle;
+                if (twistNet > 3.14159265f) twistNet -= 6.2831853f;
+                else if (twistNet <= -3.14159265f) twistNet += 6.2831853f;
+                twistNet = std::fabs(twistNet);
                 // Peak travel while undecided - the multi-finger tap check reads
                 // these at lift-off (fingers are gone by then).
                 if (panNet  > m_sessionPanNet)  m_sessionPanNet  = panNet;
                 if (zoomNet > m_sessionZoomNet) m_sessionZoomNet = zoomNet;
+                if (twistNet > m_sessionTwistNet) m_sessionTwistNet = twistNet;
                 // Strong pan bias: pan is the gesture users struggle to land, so
                 // it commits on modest travel and only needs to edge out zoom,
                 // whereas zoom must clearly dominate AND clear a real-pinch floor
@@ -643,8 +656,21 @@ void Window::handleFingerEvent(unsigned type, std::int64_t id, float nx, float n
             }
             if (m_twoFingerMode == 1) { m_panAccX += dCx; m_panAccY += dCy; }
             else if (m_twoFingerMode == 2) { m_zoomAcc += dZ; }
+            // Map-style twist runs alongside pan/zoom once pair turns > 15 deg
+            // (NiCAD 5e7b44c).
+            {
+                const float kTwistEngage = 15.0f * 3.14159265f / 180.0f;
+                float net = ang - m_startPinchAngle;
+                if (net > 3.14159265f) net -= 6.2831853f;
+                else if (net <= -3.14159265f) net += 6.2831853f;
+                if (!m_twistEngaged && std::fabs(net) > kTwistEngage)
+                    m_twistEngaged = true;
+                else if (m_twistEngaged)
+                    m_twistAcc += dAng;
+            }
             m_lastCentroidX = cx; m_lastCentroidY = cy;
             m_lastPinchDist = dist;
+            m_lastPinchAngle = ang;
             // Report the gesture centroid as the cursor. The viewport applies
             // the pan/zoom deltas inside its hovered gate, which used to
             // survive a pinch only because the cursor froze at the first
@@ -674,6 +700,7 @@ void Window::handleFingerEvent(unsigned type, std::int64_t id, float nx, float n
             m_downTicks = platformTicksMs();   // begin press-and-hold tracking
             m_downX = m_fingers[0].x; m_downY = m_fingers[0].y;
             m_movedBeyondHold = false;
+            m_pressMaxMove2 = 0.0f;
             m_holdSelect = false;
             m_panelScroll = false;
             m_scrollArmed = false;
@@ -685,6 +712,7 @@ void Window::handleFingerEvent(unsigned type, std::int64_t id, float nx, float n
             // a box-select; a hold that never moves is a long-press (menu).
             const float dx = m_fingers[0].x - m_downX, dy = m_fingers[0].y - m_downY;
             if (dx * dx + dy * dy > 25.0f * 25.0f) m_movedBeyondHold = true; // a drag
+            m_pressMaxMove2 = std::max(m_pressMaxMove2, dx * dx + dy * dy);
             // Touch drag-to-scroll: over a panel (anything but the 3D canvas), a
             // vertical-dominant drag scrolls the window the finger is over, like
             // a mobile list. Horizontal drags fall through untouched so sliders
@@ -786,7 +814,24 @@ void Window::handleFingerEvent(unsigned type, std::int64_t id, float nx, float n
     }
 
     // count == 0: everything lifted - release and reset.
-    if (m_leftDown) { io.AddMouseButtonEvent(0, false); m_leftDown = false; }
+    if (m_leftDown) {
+        // Rail swipe guard (NiCAD 2f71fc0): on the left tool rail a press that
+        // moved past 12 dp slop without latching into a scroll is a swipe, not
+        // a tap - release off-screen so it does not fire a tool button.
+        bool railSwipe = false;
+        if (materializr::touchMode() && !m_touchOnCanvas && !m_panelScroll) {
+            const float slop = 12.0f * uiScale();
+            ImGuiContext* g = ImGui::GetCurrentContext();
+            const ImGuiWindow* hw = g ? g->HoveredWindow : nullptr;
+            const ImGuiWindow* root = hw ? hw->RootWindow : nullptr;
+            const bool onRail = root && root->Name &&
+                                std::strncmp(root->Name, "##LiteToolBar", 13) == 0;
+            railSwipe = onRail && m_pressMaxMove2 > slop * slop;
+        }
+        if (railSwipe) io.AddMousePosEvent(-FLT_MAX, -FLT_MAX);
+        io.AddMouseButtonEvent(0, false);
+        m_leftDown = false;
+    }
     // Multi-finger tap: a short 2-/3-finger contact that never committed to
     // pan/zoom and barely moved = undo/redo gesture (Application consumes the
     // flags with the same guards as the Edit menu). Checked before the reset
@@ -947,6 +992,13 @@ bool Window::consumeTouchZoom(float& dz) {
     if (m_zoomAcc == 0.0f) return false;
     dz = m_zoomAcc;
     m_zoomAcc = 0.0f;
+    return true;
+}
+
+bool Window::consumeTouchTwist(float& dRad) {
+    if (m_twistAcc == 0.0f) return false;
+    dRad = m_twistAcc;
+    m_twistAcc = 0.0f;
     return true;
 }
 

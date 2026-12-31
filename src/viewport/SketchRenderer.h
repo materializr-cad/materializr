@@ -132,6 +132,7 @@ private:
         GLenum mode = GL_LINES;
         glm::vec3 color{1.0f};
         float width = 1.0f;
+        bool wide = false;  // touch: GL_LINES expanded to 7-float triangle verts
     };
     struct CapturedPass {
         std::vector<float> verts;
@@ -147,6 +148,8 @@ private:
 
     void renderCachedStatic(const Sketch* sketch, const glm::mat4& vp);
     void drawBuffer(const PassBuf& p, const glm::mat4& vp);
+    void drawWideTriangles(unsigned int vao, int count, const glm::vec3& color,
+                           float alpha, const glm::mat4& vp, float widthPx);
     void freeEntry(SketchCacheEntry& e);
     std::uint64_t contentSignature(const Sketch* sketch) const;
 
@@ -171,6 +174,16 @@ private:
     int m_locColor = -1;
     int m_locAlpha = -1;
     int m_locPointSize = -1;
+    int m_locRoundPoints = -1;
+    // Touch-mode dp-wide line program (triangle-strip quads).
+    unsigned int m_wideProgram = 0;
+    unsigned int m_wideVao = 0;
+    unsigned int m_wideVbo = 0;
+    int m_locWideMVP = -1;
+    int m_locWideColor = -1;
+    int m_locWideAlpha = -1;
+    int m_locWideViewport = -1;
+    int m_locWideWidthPx = -1;
 };
 
 } // namespace materializr

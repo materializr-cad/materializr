@@ -797,7 +797,47 @@ bool numberField(const char* id, const char* label, double* v, const char* fmt,
         ImGui::PushStyleColor(ImGuiCol_Text, accentFill());
     else if (hintState)
         ImGui::PushStyleColor(ImGuiCol_Text, textDim());
-    if (ImGui::Button(shown, ImVec2(wellW > 0.0f ? std::min(wellW, avail) : avail, 0.0f))) {
+    bool tapped = ImGui::Button(shown, ImVec2(wellW > 0.0f ? std::min(wellW, avail) : avail, 0.0f));
+    // Scrub: press the well and slide sideways to adjust the value like a wheel;
+    // a plain tap still opens the number pad. Ported from NiCAD (333b1f9).
+    {
+        static ImGuiID s_scrubKey = 0;
+        static bool s_scrubbing = false;
+        static double s_scrubV0 = 0.0;
+        if (ImGui::IsItemActivated()) {
+            s_scrubKey = key;
+            s_scrubbing = false;
+            s_scrubV0 = *v;
+        }
+        if (s_scrubKey == key && !openHere) {
+            const float dx = ImGui::GetMouseDragDelta(ImGuiMouseButton_Left, 0.0f).x;
+            const float dy = ImGui::GetMouseDragDelta(ImGuiMouseButton_Left, 0.0f).y;
+            if (!s_scrubbing && ImGui::IsItemActive() &&
+                std::fabs(dx) > 8.0f * s && std::fabs(dx) > std::fabs(dy))
+                s_scrubbing = true;
+            if (s_scrubbing && ImGui::IsItemActive()) {
+                int decimals = -1;
+                if (fmt) {
+                    const char* dot = std::strchr(fmt, '.');
+                    if (dot && dot[1] >= '0' && dot[1] <= '9') decimals = dot[1] - '0';
+                }
+                const double step = decimals >= 2 ? std::pow(10.0, 1 - decimals) : 1.0;
+                const double n = std::round(dx / (6.0f * s));
+                const double nv = s_scrubV0 + n * step;
+                if (nv != *v) {
+                    *v = nv;
+                    committed = true;
+                }
+                ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
+            }
+            if (!ImGui::IsItemActive()) {
+                if (s_scrubbing) tapped = false;
+                s_scrubKey = 0;
+                s_scrubbing = false;
+            }
+        }
+    }
+    if (tapped) {
         if (openHere) {
             s_open = 0;               // tapping the open field folds it again
         } else {

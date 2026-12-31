@@ -2,6 +2,7 @@
 #include <map>
 #include "ui/LengthField.h"
 #include "PushPullController.h"
+#include "TouchArrow.h"
 #include "PushPullPreview.h"
 #include "GhostMesh.h"
 #include "../core/Document.h"
@@ -720,10 +721,36 @@ void PushPullController::onViewportInput(const IopViewport& vp,
                                          const IopContext& ctx) {
     if (!active() || !m_st.hasArrow) return;
 
-    if (vp.clicked) setDraggingHandle(true);
-    else if (draggingHandle() && !vp.down) setDraggingHandle(false);
+    if (vp.clicked) {
+        if (materializr::touchMode()) {
+            glm::vec2 a, b;
+            bool hit = false;
+            if (std::abs(m_st.distance) > 0.05f) {
+                hit = toucharrow::arrowScreen(vp.toScreen, m_st.origin,
+                                              m_st.normal, m_st.distance, a, b) &&
+                      toucharrow::distToSegment(vp.mouse, a, b) <
+                          toucharrow::pickRadiusPx(ctx.panel.imTouch,
+                                                   ctx.panel.uiScale);
+            } else {
+                // Starter double-headed arrow through the face centre.
+                glm::vec2 so, sn;
+                if (vp.toScreen(m_st.origin, so) &&
+                    vp.toScreen(m_st.origin + m_st.normal, sn)) {
+                    glm::vec2 d = sn - so;
+                    const float L = glm::length(d);
+                    if (L > 1e-3f) d /= L;
+                    const float half = toucharrow::kStarterHalfDp * ctx.panel.uiScale;
+                    hit = toucharrow::distToSegment(vp.mouse, so - d * half, so + d * half) <
+                          toucharrow::pickRadiusPx(ctx.panel.imTouch, ctx.panel.uiScale);
+                }
+            }
+            setDraggingHandle(hit);
+        } else {
+            setDraggingHandle(true);
+        }
+    } else if (draggingHandle() && !vp.down) setDraggingHandle(false);
 
-    if (vp.dragging) {
+    if (vp.dragging && draggingHandle()) {
         applyDrag(vp);
         updatePushPull(ctx);
     }

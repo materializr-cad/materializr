@@ -13,6 +13,9 @@ import android.provider.OpenableColumns;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.inputmethod.InputMethodManager;
+import android.window.BackEvent;
+import android.window.OnBackAnimationCallback;
+import android.window.OnBackInvokedDispatcher;
 
 import java.io.File;
 import java.io.FileInputStream;
@@ -31,6 +34,11 @@ import org.libsdl.app.SDLActivity;
 public class MaterializrActivity extends SDLActivity {
 
     private static MaterializrActivity sInstance;
+
+    // Android "Back" = Undo bridge (NiCAD 97e33bf).
+    private static final java.util.concurrent.atomic.AtomicInteger sPendingBack =
+            new java.util.concurrent.atomic.AtomicInteger(0);
+    private int mBackEdge = -1;
 
     // ---- Storage Access Framework + share bridge -----------------------------
     // The native file layer (FileDialogs.cpp) drives these via JNI and polls
@@ -238,6 +246,8 @@ public class MaterializrActivity extends SDLActivity {
 
     // Native polls this each frame while a picker is open. Returns null while
     // pending, "" on cancel, or (open) the temp path / (save) "ok" when ready.
+    public static int pollBackGesture() { return sPendingBack.getAndSet(0); }
+
     public static String pollFileResult() {
         if (!sResultReady) return null;
         sResultReady = false;
@@ -613,6 +623,28 @@ public class MaterializrActivity extends SDLActivity {
         sInstance = this;
         // No storage-permission prompt: file open/save use the system SAF picker
         // (per-URI access), and export sharing uses the FileProvider.
+        if (Build.VERSION.SDK_INT >= 34) {
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    OnBackInvokedDispatcher.PRIORITY_DEFAULT,
+                    new OnBackAnimationCallback() {
+                        @Override public void onBackStarted(BackEvent e) { mBackEdge = e.getSwipeEdge(); }
+                        @Override public void onBackProgressed(BackEvent e) {}
+                        @Override public void onBackCancelled() { mBackEdge = -1; }
+                        @Override public void onBackInvoked() {
+                            if (mBackEdge != BackEvent.EDGE_LEFT) sPendingBack.incrementAndGet();
+                            mBackEdge = -1;
+                        }
+                    });
+        } else if (Build.VERSION.SDK_INT == 33) {
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    OnBackInvokedDispatcher.PRIORITY_DEFAULT,
+                    () -> sPendingBack.incrementAndGet());
+        }
+    }
+
+    @Override
+    public void onBackPressed() {
+        sPendingBack.incrementAndGet();
     }
 
     @Override

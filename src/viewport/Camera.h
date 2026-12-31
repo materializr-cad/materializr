@@ -178,6 +178,14 @@ public:
     /// the target distance. Cleared when the pan gesture ends.
     void setPanRefDist(float d) { m_panRefDist = d; }
 
+    /// Roll the view around the camera-to-target axis (radians, CCW+).
+    void roll(float radians);
+    /// Pivot point for orbit / twist so rotation keeps that world point fixed
+    /// on screen instead of re-centering the view (NiCAD a5f8d0b).
+    void setOrbitPivot(const glm::vec3& pivot) { m_hasOrbitPivot = true; m_orbitPivot = pivot; }
+    void clearOrbitPivot() { m_hasOrbitPivot = false; }
+    bool hasOrbitPivot() const { return m_hasOrbitPivot; }
+
 private:
     struct Animation {
         bool active = false;
@@ -219,6 +227,14 @@ private:
     // Exact-pan support (see setViewHeightPx / setPanRefDist).
     float m_viewHeightPx = 0.0f;
     float m_panRefDist = -1.0f;
+    // Touch orbit/twist pivot (see setOrbitPivot).
+    bool m_hasOrbitPivot = false;
+    glm::vec3 m_orbitPivot{0.0f};
+    void orbitRaw(float deltaX, float deltaY);
+    void rotateAroundTargetRaw(float yawRadians, float pitchRadians);
+    void rollRaw(float radians);
+    void applyOrbitPivot(const glm::vec3& pos0, const glm::vec3& tgt0,
+                         const glm::vec3& up0);
 };
 
 } // namespace materializr
