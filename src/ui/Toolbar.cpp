@@ -414,6 +414,11 @@ std::vector<Toolbar::RailTool> Toolbar::railTools() const {
         }
         add(MZ_ICON_SUBTRACT, "Subtract", ToolAction::SubtractSketch, false,
             "Extrude the region and cut it out of the body it runs into.");
+        add(MZ_ICON_EXTRUDE,  "Surface",  ToolAction::SurfaceExtrude, false,
+            "Extrude the sketch's curves into a thin-walled surface body.");
+        if (m_selection->hasSelectedBodies())
+            add(MZ_ICON_TRIM, "Trim",     ToolAction::TrimSurface, false,
+                "Split the selected body with this sketch and tap pieces to remove.");
         add(MZ_ICON_LATHE,    "Lathe",    ToolAction::Revolve, false,
             "Spin the sketch's largest closed profile around an axis into a solid.");
         add(MZ_ICON_EDIT,     "Edit",     ToolAction::EditSketch, false,
@@ -452,6 +457,11 @@ std::vector<Toolbar::RailTool> Toolbar::railTools() const {
         }
         add(MZ_ICON_SUBTRACT, "Subtract", ToolAction::SubtractSketch, false,
             "Extrude the sketch's regions and cut them out of the body they run into.");
+        add(MZ_ICON_EXTRUDE,  "Surface",  ToolAction::SurfaceExtrude, false,
+            "Extrude the sketch's curves into a thin-walled surface body.");
+        if (m_selection->hasSelectedBodies())
+            add(MZ_ICON_TRIM, "Trim",     ToolAction::TrimSurface, false,
+                "Split the selected body with this sketch and tap pieces to remove.");
         add(MZ_ICON_LATHE,    "Lathe",    ToolAction::Revolve, false,
             "Spin the sketch profile around an axis into a solid.");
         add(MZ_ICON_MOVE,     "Move",     ToolAction::Move, false,
@@ -503,6 +513,8 @@ std::vector<Toolbar::RailTool> Toolbar::railTools() const {
             "Move the picked face(s) in or out along their normal - drag the "
             "arrow on the face, or type a distance. Adjacent fillets/chamfers "
             "come off first when moving out.");
+        add(MZ_ICON_OFFSET,   "Offset Surface", ToolAction::OffsetSurface, false,
+            "Copy the picked face(s) along their normal into a new surface body.");
         add(MZ_ICON_PROJECT,  "Project", ToolAction::ProjectSketch, false,
             "Project a sketch onto this face along the sketch's normal, then "
             "engrave (cut in) or emboss (raise out) to a depth.");
@@ -605,6 +617,9 @@ std::vector<Toolbar::RailTool> Toolbar::railTools() const {
         add(MZ_ICON_SPLIT, "Split", ToolAction::Split, false,
             "Cut the body in two. Pick the axis and slide the cut off centre - "
             "a ghost plane shows where it lands before you commit.");
+        if (m_selection->selectedBodyCount() >= 2)
+            add(MZ_ICON_TRIM, "Trim", ToolAction::TrimSurface, false,
+                "Split the first body with the second body and tap pieces to remove.");
         add(MZ_ICON_LATHE,  "Revolve", ToolAction::Revolve, false,
             "Rotate the body around an axis (watch a fan spin or a hinge open).");
         if (m_selection->selectedBodyCount() == 1)
@@ -651,6 +666,8 @@ std::vector<Toolbar::RailTool> Toolbar::railTools() const {
         if (m_canEditDiameter)
             add(MZ_ICON_CIRCLE, "Diameter", ToolAction::EditDiameter, false,
                 "Set the hole or boss to an exact diameter.");
+        add(MZ_ICON_FULL, "Extend Surface", ToolAction::ExtendSurface, false,
+            "Push the picked free surface edge(s) outward by a distance.");
         addPlugins(1 << static_cast<int>(SelectionContext::HasEdges));
     } else {
         // Fallback (vertex or other selection): same rule as no-selection -
@@ -1243,7 +1260,8 @@ ToolAction Toolbar::renderFaceTools() {
     // so the plain button is the flat face's alone.
     const bool addPlaneBtn = m_selFacePlanar && catalogOffers(ToolAction::AddPlane);
     if (catalogOffers(ToolAction::RemoveFace) || catalogOffers(ToolAction::MergeFaces) ||
-        catalogOffers(ToolAction::OffsetFace) || addPlaneBtn) {
+        catalogOffers(ToolAction::OffsetFace) || catalogOffers(ToolAction::OffsetSurface) ||
+        addPlaneBtn) {
         ImGui::Separator();
         ImGui::TextColored(materializr::accentText(), "%s", materializr::tr("Repair"));
         ImGui::Separator();
@@ -1254,6 +1272,8 @@ ToolAction Toolbar::renderFaceTools() {
         btn(ToolAction::OffsetFace, "Offset Face",
             "Move the picked face(s) in or out along their normal. Adjacent "
             "fillets/chamfers come off first when moving out.");
+        btn(ToolAction::OffsetSurface, "Offset Surface",
+            "Copy the picked face(s) along their normal into a new surface body.");
         btn(ToolAction::MergeFaces, "Merge Faces",
             "Merge faces that are really one surface into one face. Imported "
             "STEP parts arrive with flat surfaces split into pieces - the seam "
@@ -1268,7 +1288,8 @@ ToolAction Toolbar::renderFaceTools() {
         action = renderCatalogRemainder({
             ToolAction::SketchOnFace, ToolAction::PushPull, ToolAction::ExtrudeSketch,
             ToolAction::Shell, ToolAction::ScaleFace, ToolAction::Taper,
-            ToolAction::RemoveFace, ToolAction::OffsetFace, ToolAction::MergeFaces, ToolAction::AddPlane,
+            ToolAction::RemoveFace, ToolAction::OffsetFace, ToolAction::OffsetSurface,
+            ToolAction::MergeFaces, ToolAction::AddPlane,
             ToolAction::Fillet, ToolAction::Chamfer,
             ToolAction::ProjectSketch, ToolAction::EditDiameter,
             ToolAction::Thread, ToolAction::Unfold, ToolAction::EditFilletChamfer,
@@ -1335,6 +1356,16 @@ ToolAction Toolbar::renderSketchSelectedTools() {
             action = ToolAction::SubtractSketch;
         tip(materializr::tr("Extrude the sketch's regions and cut the result out of the body they\nrun into - the host body when the sketch sits on one, otherwise\nwhichever body the sweep reaches."));
     }
+    if (catalogOffers(ToolAction::SurfaceExtrude)) {
+        if (toolBtn("Surface Extrude", ToolAction::SurfaceExtrude, ImVec2(-1, bh(30))))
+            action = ToolAction::SurfaceExtrude;
+        tip(materializr::tr("Extrude the sketch's curves into a thin-walled surface body."));
+    }
+    if (catalogOffers(ToolAction::TrimSurface)) {
+        if (toolBtn("Trim Surface", ToolAction::TrimSurface, ImVec2(-1, bh(30))))
+            action = ToolAction::TrimSurface;
+        tip(materializr::tr("Split the selected body with this sketch and tap pieces to remove."));
+    }
     ImGui::TextWrapped("%s", materializr::tr("Subtract sweeps the profile like Extrude, then cuts that volume out of the body it reaches."));
 
     // Move / Rotate gizmo modes - appear here so a selected sketch behaves
@@ -1357,6 +1388,7 @@ ToolAction Toolbar::renderSketchSelectedTools() {
     if (action == ToolAction::None)
         action = renderCatalogRemainder({ToolAction::EditSketch, ToolAction::PushPull,
                                          ToolAction::ExtrudeSketch, ToolAction::SubtractSketch,
+                                         ToolAction::SurfaceExtrude, ToolAction::TrimSurface,
                                          ToolAction::Move, ToolAction::Rotate});
 
     // Plugin buttons for HasSketches context
@@ -1439,6 +1471,16 @@ ToolAction Toolbar::renderSketchRegionTools() {
             action = ToolAction::SubtractSketch;
         tip(materializr::tr("Cut this region into the body the sketch was drawn on (preview in red)."));
     }
+    if (catalogOffers(ToolAction::SurfaceExtrude)) {
+        if (toolBtn("Surface Extrude", ToolAction::SurfaceExtrude, ImVec2(-1, bh(30))))
+            action = ToolAction::SurfaceExtrude;
+        tip(materializr::tr("Extrude the sketch's curves into a thin-walled surface body."));
+    }
+    if (catalogOffers(ToolAction::TrimSurface)) {
+        if (toolBtn("Trim Surface", ToolAction::TrimSurface, ImVec2(-1, bh(30))))
+            action = ToolAction::TrimSurface;
+        tip(materializr::tr("Split the selected body with this sketch and tap pieces to remove."));
+    }
     // Revolve/Lathe is not a catalogue tool (RevolvePlugin registers only a
     // command), so it is not gated on catalogOffers. beginRevolve accepts a
     // selected region; applyRevolve spins the sketch's largest closed profile.
@@ -1472,7 +1514,8 @@ ToolAction Toolbar::renderSketchRegionTools() {
 
     if (action == ToolAction::None)
         action = renderCatalogRemainder({ToolAction::PushPull, ToolAction::ExtrudeSketch,
-                                         ToolAction::SubtractSketch, ToolAction::EditSketch,
+                                         ToolAction::SubtractSketch, ToolAction::SurfaceExtrude,
+                                         ToolAction::TrimSurface, ToolAction::EditSketch,
                                          ToolAction::Move, ToolAction::Rotate,
                                          ToolAction::Revolve});
 
@@ -1507,10 +1550,16 @@ ToolAction Toolbar::renderEdgeTools() {
             action = ToolAction::EditDiameter;
         tip(materializr::tr("Resize the cylindrical face this edge belongs to."));
     }
+    if (catalogOffers(ToolAction::ExtendSurface)) {
+        if (toolBtn("Extend Surface", ToolAction::ExtendSurface, ImVec2(-1, bh(30))))
+            action = ToolAction::ExtendSurface;
+        tip(materializr::tr("Push the picked free surface edge(s) outward by a distance."));
+    }
     // Anything the catalogue gained that classic has no bespoke button for.
     if (action == ToolAction::None)
         action = renderCatalogRemainder({ToolAction::Fillet, ToolAction::Chamfer,
-                                         ToolAction::Move, ToolAction::EditDiameter});
+                                         ToolAction::Move, ToolAction::EditDiameter,
+                                         ToolAction::ExtendSurface});
 
     // Construction plane / axis from this edge.
     renderAddPlaneMenu();

@@ -569,7 +569,10 @@ void Application::renderModernLayout() {
                         case ToolAction::MergeFaces:
                         case ToolAction::AddPlane:
                         case ToolAction::RemoveFace:
-                        case ToolAction::OffsetFace:           return 4;
+                        case ToolAction::OffsetFace:
+                        case ToolAction::OffsetSurface:
+                        case ToolAction::ExtendSurface:
+                        case ToolAction::TrimSurface:        return 4;
                         default: return 0;
                     }
                 };

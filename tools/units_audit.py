@@ -82,7 +82,7 @@ DESC_NO_LENGTH = {
     "MergeFacesOp": "face counts", "PatchOp": "edge count",
     "PatternOp": "copy count", "PlaneTransformOp": "plane ids",
     "RevolveOp": "degrees", "SeparateBodyOp": "body ids",
-    "SplitBodyOp": "body id",
+    "SplitBodyOp": "body id", "TrimSurfaceOp": "piece count",
 }
 # These return a string captured earlier and stored, so they carry whatever
 # unit was live when it was made. The save path holds ScopedUnit(Mm), so that

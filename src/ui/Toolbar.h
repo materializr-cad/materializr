@@ -58,7 +58,9 @@ enum class ToolAction {
     SketchCorner,
     // Construction plane from the selected face (the tool picks the mode from the
     // selection: flat face -> parallel to it, cylinder -> tangent). Appended, no shift.
-    AddPlane
+    AddPlane,
+    // Surface ops (appended, no shift).
+    ExtendSurface, OffsetSurface, SurfaceExtrude, TrimSurface
 };
 
 class Toolbar {

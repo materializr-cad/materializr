@@ -46,8 +46,9 @@ bool SurfaceExtrudeOp::undo(Document& doc) {
 }
 
 std::string SurfaceExtrudeOp::description() const {
-    char buf[64];
-    std::snprintf(buf, sizeof(buf), "Surface extrude %.2f mm", m_distance);
+    char buf[96];
+    std::snprintf(buf, sizeof(buf), "Surface extrude %s",
+                  materializr::fmtLength(m_distance).c_str());
     return buf;
 }
 

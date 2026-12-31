@@ -7,7 +7,7 @@ classifier is heuristic; rows it cannot decide are pinned in the script's OVERRI
 
 ## Controls by dimension
 
-- CONVERTED: 177
+- CONVERTED: 181
 - absolute-mm: 2
 - angle: 42
 - count: 1
@@ -190,6 +190,10 @@ classifier is heuristic; rows it cannot decide are pinned in the script's OVERRI
 | CONVERTED | src/app/PushPullController.cpp | `(void)materializr::parseLength(m_st.inputBuf, m_st.distance);` |
 | CONVERTED | src/app/SplitController.cpp | `if (materializr::lengthStepperRow("splitOffset", &m_offset, /*allowNegative=*/true,` |
 | CONVERTED | src/app/SplitController.cpp | `materializr::amountLengthField("splitOffsetAmt", nullptr, &m_offset, /*allowSign=*/true, -lim, lim))` |
+| CONVERTED | src/app/SurfaceEditControllers.cpp | `if (materializr::amountLengthField("extendAmt", materializr::tr("Distance"),` |
+| CONVERTED | src/app/SurfaceEditControllers.cpp | `} else if (materializr::lengthField(materializr::tr("Distance"), &m_length)) {` |
+| CONVERTED | src/app/SurfaceEditControllers.cpp | `if (materializr::amountLengthField("offsetAmt", materializr::tr("Distance"),` |
+| CONVERTED | src/app/SurfaceEditControllers.cpp | `} else if (materializr::lengthField(materializr::tr("Distance"), &m_distance)) {` |
 | CONVERTED | src/core/LengthEdit.h | `inline double lengthFieldCommit(double displayValue) { return toMm(displayValue); }` |
 | CONVERTED | src/core/LengthEdit.h | `if (!parseLength(buf, mm) \|\| mm <= 0.0) return false;` |
 | CONVERTED | src/modeling/AlignOp.cpp | `if (materializr::lengthField(materializr::tr("Src X"), &sx) \|\|` |
@@ -292,7 +296,6 @@ classifier is heuristic; rows it cannot decide are pinned in the script's OVERRI
 ## `mm` literals by class
 
 - CONVERTED: 1
-- READOUT-LITERAL: 5
 - allowed-by-hand: 93
 - comment: 362
 - diagnostic: 13
@@ -300,11 +303,6 @@ classifier is heuristic; rows it cannot decide are pinned in the script's OVERRI
 
 | class | file | code |
 |---|---|---|
-| READOUT-LITERAL | src/modeling/OffsetFaceOp.cpp | `std::snprintf(buf, sizeof(buf), "Offset %d face(s) by %.1f mm",` |
-| READOUT-LITERAL | src/modeling/OffsetFaceOp.cpp | `ImGui::Text(materializr::tr("Distance: %.1f mm"), m_distance);` |
-| READOUT-LITERAL | src/modeling/SurfaceEditOps.cpp | `std::snprintf(buf, sizeof(buf), "Extend %zu edge(s) %.2f mm", m_edges.size(), m_length);` |
-| READOUT-LITERAL | src/modeling/SurfaceEditOps.cpp | `std::snprintf(buf, sizeof(buf), "Offset %zu face(s) %.2f mm", m_faces.size(), m_distance);` |
-| READOUT-LITERAL | src/modeling/SurfaceExtrudeOp.cpp | `std::snprintf(buf, sizeof(buf), "Surface extrude %.2f mm", m_distance);` |
 | comment | src/ai/AiToolDispatcher.cpp | `// mm value formatted with up to 2 decimals, trailing zeros trimmed` |
 | allowed-by-hand | src/ai/AiToolDispatcher.cpp | `"centered at (x=%.1f, y=%.1f, z=%.1f)mm, size (width=%.1f, depth=%.1f, height=%.1f)mm",` |
 | allowed-by-hand | src/ai/AiToolDispatcher.cpp | `" at radius " + std::to_string(radius) + "mm"};` |
@@ -793,14 +791,12 @@ classifier is heuristic; rows it cannot decide are pinned in the script's OVERRI
 
 ## `Operation::description()` captions
 
-- CAPTION?: 1
-- CONVERTED: 17
-- no-length: 29
+- CONVERTED: 21
+- no-length: 26
 - stored-string: 3
 
 | verdict | file | class |
 |---|---|---|
-| CAPTION? | src/modeling/TrimSurfaceOp.cpp | `TrimSurfaceOp` |
 | CONVERTED | src/modeling/AlignOp.cpp | `AlignOp` |
 | no-length | src/modeling/AxisTransformOp.cpp | `AxisTransformOp` |
 | stored-string | src/modeling/BatchTransformOp.h | `BatchTransformOp` |
@@ -816,7 +812,7 @@ classifier is heuristic; rows it cannot decide are pinned in the script's OVERRI
 | no-length | src/modeling/DeleteOp.cpp | `DeleteOp` |
 | no-length | src/modeling/DeleteSketchOp.cpp | `DeleteSketchOp` |
 | no-length | src/modeling/DuplicateSketchOp.cpp | `DuplicateSketchOp` |
-| no-length | src/modeling/SurfaceEditOps.cpp | `ExtendSurfaceOp` |
+| CONVERTED | src/modeling/SurfaceEditOps.cpp | `ExtendSurfaceOp` |
 | CONVERTED | src/modeling/ExtrudeOp.cpp | `ExtrudeOp` |
 | CONVERTED | src/modeling/FaceTweakOp.cpp | `FaceTweakOp` |
 | CONVERTED | src/modeling/FilletOp.cpp | `FilletOp` |
@@ -827,8 +823,8 @@ classifier is heuristic; rows it cannot decide are pinned in the script's OVERRI
 | no-length | src/modeling/MirrorOp.cpp | `MirrorOp` |
 | no-length | src/modeling/MoveFaceOp.cpp | `MoveFaceOp` |
 | CONVERTED | src/modeling/MoveHoleOp.cpp | `MoveHoleOp` |
-| no-length | src/modeling/OffsetFaceOp.cpp | `OffsetFaceOp` |
-| no-length | src/modeling/SurfaceEditOps.cpp | `OffsetSurfaceOp` |
+| CONVERTED | src/modeling/OffsetFaceOp.cpp | `OffsetFaceOp` |
+| CONVERTED | src/modeling/SurfaceEditOps.cpp | `OffsetSurfaceOp` |
 | no-length | src/modeling/PatchOp.cpp | `PatchOp` |
 | no-length | src/modeling/PatternOp.cpp | `PatternOp` |
 | no-length | src/modeling/PlaneTransformOp.cpp | `PlaneTransformOp` |
@@ -845,8 +841,9 @@ classifier is heuristic; rows it cannot decide are pinned in the script's OVERRI
 | CONVERTED | src/modeling/SketchEditOp.cpp | `SketchEditOp` |
 | stored-string | src/modeling/SketchTransformOp.h | `SketchTransformOp` |
 | no-length | src/modeling/SplitBodyOp.cpp | `SplitBodyOp` |
-| no-length | src/modeling/SurfaceExtrudeOp.cpp | `SurfaceExtrudeOp` |
+| CONVERTED | src/modeling/SurfaceExtrudeOp.cpp | `SurfaceExtrudeOp` |
 | no-length | src/modeling/SweepOp.cpp | `SweepOp` |
 | no-length | src/modeling/TaperOp.cpp | `TaperOp` |
 | CONVERTED | src/modeling/ThreadOp.cpp | `ThreadOp` |
 | CONVERTED | src/modeling/TransformOp.cpp | `TransformOp` |
+| no-length | src/modeling/TrimSurfaceOp.cpp | `TrimSurfaceOp` |

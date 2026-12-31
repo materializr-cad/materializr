@@ -1,6 +1,7 @@
 #include "OffsetFaceOp.h"
 #include "OffsetFace.h"
 #include "SubShapeIndex.h"
+#include "../ui/LengthField.h"
 #include <cstdio>
 #include <cstdlib>
 #include <vector>
@@ -53,8 +54,9 @@ bool OffsetFaceOp::undo(Document& doc) {
 
 std::string OffsetFaceOp::description() const {
     char buf[96];
-    std::snprintf(buf, sizeof(buf), "Offset %d face(s) by %.1f mm",
-                  static_cast<int>(m_faces.Size()), m_distance);
+    std::snprintf(buf, sizeof(buf), "Offset %d face(s) by %s",
+                  static_cast<int>(m_faces.Size()),
+                  materializr::fmtLength(m_distance).c_str());
     return buf;
 }
 
@@ -62,7 +64,8 @@ void OffsetFaceOp::renderProperties() {
     ImGui::Text("%s", materializr::tr("Offset Face"));
     ImGui::Separator();
     ImGui::Text(materializr::tr("Faces offset: %d"), static_cast<int>(m_faces.Size()));
-    ImGui::Text(materializr::tr("Distance: %.1f mm"), m_distance);
+    ImGui::TextUnformatted(materializr::trFormat(
+        "Distance: %s", materializr::fmtLength(m_distance)).c_str());
     ImGui::Text("%s", materializr::tr(m_removeBlends
                                           ? "Remove adjacent blends: yes"
                                           : "Remove adjacent blends: no"));

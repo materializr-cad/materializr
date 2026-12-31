@@ -755,6 +755,36 @@ void Application::handleToolAction(int action) {
             beginIop(m_offsetFaceCtl);
             break;
         }
+        case ToolAction::ExtendSurface: {
+            beginIop(m_extendSurfCtl);
+            break;
+        }
+        case ToolAction::OffsetSurface: {
+            beginIop(m_offsetSurfCtl);
+            break;
+        }
+        case ToolAction::TrimSurface: {
+            beginIop(m_trimSurfCtl);
+            break;
+        }
+        case ToolAction::SurfaceExtrude: {
+            int sketchId = -1;
+            for (const auto& entry : m_selection->getSelection()) {
+                if ((entry.type == SelectionType::Sketch ||
+                     entry.type == SelectionType::SketchRegion) &&
+                    entry.sketchId >= 0) {
+                    sketchId = entry.sketchId;
+                    break;
+                }
+            }
+            if (sketchId < 0) {
+                showToast(materializr::tr("Select a sketch to extrude as a surface first."));
+                break;
+            }
+            cancelAllInteractivePreviews();
+            m_extrudeCtl.beginSurfaceExtrude(iopContext(), sketchId);
+            break;
+        }
 
         case ToolAction::AddPlane: {
             beginConstructionPlane();   // picks parallel-to-face / tangent from the selection

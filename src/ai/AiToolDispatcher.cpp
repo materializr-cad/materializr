@@ -1458,6 +1458,10 @@ ToolResult getSelection(PluginContext& ctx) {
                 msg += "  a construction AXIS (id " + std::to_string(e.axisId) +
                        ") - no AI tool targets axes yet\n";
                 break;
+            case SelectionType::OriginPlane:
+                msg += "  an ORIGIN PLANE (id " + std::to_string(e.planeId) +
+                       ") - no AI tool targets origin planes yet\n";
+                break;
             case SelectionType::None:
                 break;
         }

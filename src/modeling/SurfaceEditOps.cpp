@@ -56,8 +56,9 @@ bool ExtendSurfaceOp::undo(Document& doc) {
 }
 
 std::string ExtendSurfaceOp::description() const {
-    char buf[64];
-    std::snprintf(buf, sizeof(buf), "Extend %zu edge(s) %.2f mm", m_edges.size(), m_length);
+    char buf[96];
+    std::snprintf(buf, sizeof(buf), "Extend %zu edge(s) %s",
+                  m_edges.size(), materializr::fmtLength(m_length).c_str());
     return buf;
 }
 
@@ -146,8 +147,9 @@ bool OffsetSurfaceOp::undo(Document& doc) {
 }
 
 std::string OffsetSurfaceOp::description() const {
-    char buf[64];
-    std::snprintf(buf, sizeof(buf), "Offset %zu face(s) %.2f mm", m_faces.size(), m_distance);
+    char buf[96];
+    std::snprintf(buf, sizeof(buf), "Offset %zu face(s) %s",
+                  m_faces.size(), materializr::fmtLength(m_distance).c_str());
     return buf;
 }
 

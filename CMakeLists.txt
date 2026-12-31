@@ -249,6 +249,8 @@ add_executable(materializr
     src/i18n.cpp
     src/app/InteractiveOpController.cpp
     src/app/FaceOpControllers.cpp
+    src/app/SurfaceEditControllers.cpp
+    src/app/TrimSurfaceController.cpp
     src/app/ExtrudeController.cpp
     src/app/PushPullController.cpp
     src/app/PushPullPreview.cpp

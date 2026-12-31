@@ -1081,7 +1081,10 @@ void Application::renderImTouchLayout() {
                     } else if (t.action == ToolAction::MergeFaces ||
                                t.action == ToolAction::AddPlane ||
                                t.action == ToolAction::RemoveFace ||
-                               t.action == ToolAction::OffsetFace) {
+                               t.action == ToolAction::OffsetFace ||
+                               t.action == ToolAction::OffsetSurface ||
+                               t.action == ToolAction::ExtendSurface ||
+                               t.action == ToolAction::TrimSurface) {
                         repair.push_back(&t); continue;
                     }
                     queueFlat(t);
