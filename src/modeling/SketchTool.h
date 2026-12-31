@@ -621,7 +621,7 @@ public:
     // sketch toolbar (no longer a persisted setting). Full = every guide incl.
     // hover-charged references; Reduced = lock-onto-existing-geometry snaps only
     // (endpoint / midpoint / on-line / axis-from-point), no directional ray
-    // guides or dwell-charging; Off = grid + endpoint only.
+    // guides or dwell-charging; Off = grid only.
     // Max is the touch-oriented tier: everything Full does, but with widened
     // snap / inference catch ranges (see snapScale/angleScale) so an imprecise
     // fingertip still grabs the intended point / endpoint / alignment. Full and

@@ -10,6 +10,7 @@
 #include <BRepAdaptor_Surface.hxx>
 #include <GeomAbs_SurfaceType.hxx>
 #include <BRepBuilderAPI_Copy.hxx>
+#include <BRepBuilderAPI_MakeFace.hxx>
 #include <BRepBuilderAPI_Transform.hxx>
 #include <BRepAlgoAPI_Fuse.hxx>
 #include <BRepAlgoAPI_Cut.hxx>
@@ -26,6 +27,7 @@
 #include <Bnd_Box.hxx>
 #include <BRep_Tool.hxx>
 #include <Geom_CylindricalSurface.hxx>
+#include <Geom_Plane.hxx>
 #include <Geom_ConicalSurface.hxx>
 #include <Geom_ToroidalSurface.hxx>
 #include <Geom_SurfaceOfRevolution.hxx>
@@ -34,6 +36,7 @@
 #include "UnifyTolerance.h"
 #include <BRepTools_History.hxx>
 #include <TopoDS.hxx>
+#include <TopoDS_Wire.hxx>
 #include <TopExp.hxx>
 #include <TopExp_Explorer.hxx>
 #include <TopTools_IndexedMapOfShape.hxx>
@@ -115,12 +118,115 @@ gp_Vec correctedOutwardNormal(const TopoDS_Shape& solid, const TopoDS_Face& face
         gp_Vec u = normal.Normalized();
         BRepClass3d_SolidClassifier cPlus (solid, probe.Translated(u *  eps), 1e-7);
         BRepClass3d_SolidClassifier cMinus(solid, probe.Translated(u * -eps), 1e-7);
-        // Unambiguous inverted pair: +normal lands INSIDE material, −normal
+        // Unambiguous inverted pair: +normal lands INSIDE material, -normal
         // OUTSIDE. Only then is the trusted normal genuinely backwards.
         if (cPlus.State() == TopAbs_IN && cMinus.State() == TopAbs_OUT) {
             gp_Vec flipped = normal;
             flipped.Reverse();
             return flipped;
+        }
+        // Empty hole region inside a coplanar face of `solid` (#348): both
+        // probes read OUT, so raw sketch normal would flip sign relative to
+        // before the hole was cut (and disagree with the surrounding solid
+        // face). Borrow the outward normal of the tightest coplanar host face
+        // that contains this region inside one of its inner wires.
+        if (cPlus.State() == TopAbs_OUT && cMinus.State() == TopAbs_OUT) {
+            Bnd_Box faceBox;
+            BRepBndLib::Add(face, faceBox);
+            if (!faceBox.IsVoid()) {
+                double fx0, fy0, fz0, fx1, fy1, fz1;
+                faceBox.Get(fx0, fy0, fz0, fx1, fy1, fz1);
+                const double pad = 1e-3;
+                double bestArea = 1e300;
+                int verdict = 0; // +1 keep normal, -1 flip normal, 2 ambiguous
+                for (TopExp_Explorer fx(solid, TopAbs_FACE); fx.More(); fx.Next()) {
+                    TopoDS_Face hf = TopoDS::Face(fx.Current());
+                    Handle(Geom_Surface) hs = BRep_Tool::Surface(hf);
+                    Handle(Geom_Plane) hpln = Handle(Geom_Plane)::DownCast(hs);
+                    if (hpln.IsNull()) continue;
+                    // Must have at least one inner wire (a hole).
+                    int wireCount = 0;
+                    for (TopExp_Explorer wx(hf, TopAbs_WIRE); wx.More(); wx.Next())
+                        if (++wireCount > 1) break;
+                    if (wireCount <= 1) continue;
+                    const gp_Pln pln = hpln->Pln();
+                    gp_Vec hDir(pln.Axis().Direction());
+                    if (std::abs(hDir.Dot(u)) < 1.0 - 1e-4) continue;
+                    if (pln.Distance(probe) > 1e-3) continue;
+                    // Host face bbox must enclose `face`'s bbox (excludes outer
+                    // rings drawn around a smaller host face, e.g. #253).
+                    Bnd_Box hb;
+                    BRepBndLib::Add(hf, hb);
+                    if (hb.IsVoid()) continue;
+                    double hx0, hy0, hz0, hx1, hy1, hz1;
+                    hb.Get(hx0, hy0, hz0, hx1, hy1, hz1);
+                    if (fx0 < hx0 - pad || fx1 > hx1 + pad ||
+                        fy0 < hy0 - pad || fy1 > hy1 + pad ||
+                        fz0 < hz0 - pad || fz1 > hz1 + pad) continue;
+                    // `probe` must be outside `hf`'s material (inside a hole)
+                    // and inside `hf`'s outer boundary wire.
+                    TopoDS_Wire outerW = BRepTools::OuterWire(hf);
+                    if (outerW.IsNull()) continue;
+                    double hu1, hu2, hv1, hv2;
+                    BRepTools::UVBounds(hf, hu1, hu2, hv1, hv2);
+                    GeomAPI_ProjectPointOnSurf hproj(probe, hs, hu1, hu2, hv1, hv2);
+                    if (hproj.NbPoints() <= 0 || hproj.LowerDistance() > 1e-3) continue;
+                    double pu, pv;
+                    hproj.LowerDistanceParameters(pu, pv);
+                    BRepTopAdaptor_FClass2d hfCls(hf, 1e-7);
+                    if (hfCls.Perform(gp_Pnt2d(pu, pv)) != TopAbs_OUT) continue;
+                    BRepBuilderAPI_MakeFace mkOuter(pln, outerW, true);
+                    if (!mkOuter.IsDone()) continue;
+                    TopoDS_Face outerFace = mkOuter.Face();
+                    double ou1, ou2, ov1, ov2;
+                    BRepTools::UVBounds(outerFace, ou1, ou2, ov1, ov2);
+                    BRepTopAdaptor_FClass2d outCls(outerFace, 1e-7);
+                    GeomAPI_ProjectPointOnSurf oproj(probe, BRep_Tool::Surface(outerFace),
+                                                     ou1, ou2, ov1, ov2);
+                    if (oproj.NbPoints() <= 0) continue;
+                    double opu, opv;
+                    oproj.LowerDistanceParameters(opu, opv);
+                    if (outCls.Perform(gp_Pnt2d(opu, opv)) != TopAbs_IN) continue;
+                    // Verify face material vertices stay inside/on the outer wire.
+                    bool allIn = true;
+                    for (TopExp_Explorer vx(face, TopAbs_VERTEX); vx.More(); vx.Next()) {
+                        gp_Pnt vp = BRep_Tool::Pnt(TopoDS::Vertex(vx.Current()));
+                        GeomAPI_ProjectPointOnSurf vpProj(vp, BRep_Tool::Surface(outerFace),
+                                                          ou1, ou2, ov1, ov2);
+                        if (vpProj.NbPoints() <= 0) { allIn = false; break; }
+                        double vu, vv;
+                        vpProj.LowerDistanceParameters(vu, vv);
+                        if (outCls.Perform(gp_Pnt2d(vu, vv)) == TopAbs_OUT) {
+                            allIn = false;
+                            break;
+                        }
+                    }
+                    if (!allIn) continue;
+                    // Probe a material point of `hf` for its true outward direction.
+                    gp_Pnt hMat;
+                    if (!faceMaterialPoint(hf, hproj.NearestPoint(), hMat)) continue;
+                    BRepClass3d_SolidClassifier hcP(solid, hMat.Translated(u *  eps), 1e-7);
+                    BRepClass3d_SolidClassifier hcM(solid, hMat.Translated(u * -eps), 1e-7);
+                    int v = 0;
+                    if (hcP.State() == TopAbs_OUT && hcM.State() == TopAbs_IN) v = 1;
+                    else if (hcP.State() == TopAbs_IN && hcM.State() == TopAbs_OUT) v = -1;
+                    if (v == 0) continue;
+                    GProp_GProps hp;
+                    BRepGProp::SurfaceProperties(hf, hp);
+                    const double hArea = hp.Mass();
+                    if (hArea < bestArea - 1e-6) {
+                        bestArea = hArea;
+                        verdict = v;
+                    } else if (std::abs(hArea - bestArea) <= 1e-6 && verdict != v) {
+                        verdict = 2;
+                    }
+                }
+                if (verdict == -1) {
+                    gp_Vec flipped = normal;
+                    flipped.Reverse();
+                    return flipped;
+                }
+            }
         }
     } catch (...) {}
     return normal; // correct pair / ambiguous / ON / throw → trust BRepGProp
