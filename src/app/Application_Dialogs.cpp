@@ -442,7 +442,7 @@ void Application::renderSettings() {
                     ImGui::TextWrapped("%s", materializr::tr("Off (default): the bodies stay, as plain solids, when you delete the sketch they were extruded or lathed from. On: the bodies that sketch created are deleted with it (bodies it only cut into are kept). Each is its own undo step."));
                     ImGui::Spacing();
                     ImGui::SeparatorText(materializr::tr("Drawing inferences"));
-                    ImGui::TextWrapped("%s", materializr::tr("As you draw, coloured ghost guides show alignment (perpendicular, parallel, on-axis, on-midpoint, etc.) and the cursor snaps. Full adds hover-to-charge references (dwell on a point / midpoint / face vertex to align from it). Reduced is the classic guides only, no hover-charging. Off is grid + endpoint only. Constraints live on the sketch right-click \"Add Constraint\" menu."));
+                    ImGui::TextWrapped("%s", materializr::tr("As you draw, coloured ghost guides show alignment (perpendicular, parallel, on-axis, on-midpoint, etc.) and the cursor snaps. Full adds hover-to-charge references (dwell on a point / midpoint / face vertex to align from it). Reduced is the classic guides only, no hover-charging. Off is grid only. Constraints live on the sketch right-click \"Add Constraint\" menu."));
 
                     ImGui::Spacing();
                     {

@@ -12,11 +12,13 @@
 #include "../platform_sdl.h"
 #include "../touch_mode.h"
 #include "../url_open.h"
+#include "ToolDialog.h"
 #include "UiTheme.h"
 #include "ui_scale.h"
 
 #include <Standard_Version.hxx>
 #include <imgui.h>
+#include <imgui_internal.h>
 
 #include <algorithm>
 #include <cfloat>
@@ -120,6 +122,11 @@ std::string humanSize(std::uintmax_t n) {
     else if (n < 1024 * 1024) std::snprintf(b, sizeof(b), "%.1f KB", n / 1024.0);
     else std::snprintf(b, sizeof(b), "%.1f MB", n / (1024.0 * 1024.0));
     return b;
+}
+
+int filterTitleNewlines(ImGuiInputTextCallbackData* data) {
+    if (data->EventChar == '\n' || data->EventChar == '\r') return 1;
+    return 0;
 }
 
 const char* kKindName[] = {"Bug", "Feature", "Question"};
@@ -360,19 +367,38 @@ void BugReportDialog::render() {
     pollSend();
 
     const ImVec2 sz = uiSz(530, 0);
+    const ImGuiViewport* vp = ImGui::GetMainViewport();
     if (m_placeNext) {
-        ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Always,
-                                ImVec2(0.5f, 0.5f));
+        ImGui::SetNextWindowPos(vp->GetCenter(), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
         m_placeNext = false;
     }
-    // Fixed width; height is the reference dialog's tall form, clipped to the
-    // screen. The form scrolls inside, the Close / Open buttons stay pinned.
-    const float maxH = ImGui::GetIO().DisplaySize.y * 0.92f;
-    ImGui::SetNextWindowSize(ImVec2(sz.x, std::min(uiSz(0, 760).y, maxH)), ImGuiCond_Always);
+    const float s = uiScale();
+    const float maxW = vp->WorkSize.x * 0.96f;
+    const float maxH = vp->WorkSize.y * 0.92f;
+    ImGui::SetNextWindowSizeConstraints(ImVec2(std::min(260.0f * s, maxW), std::min(220.0f * s, maxH)),
+                                        ImVec2(maxW, maxH));
+    // Default size on first open; if the user dragged a size before, toolDialogBegin
+    // overrides this with the saved size (per layout) from Settings.
+    ImGui::SetNextWindowSize(ImVec2(std::min(sz.x, maxW), std::min(uiSz(0, 760).y, maxH)),
+                             ImGuiCond_Appearing);
     ImGuiWindowFlags flags = ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings |
                              ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoScrollbar |
                              ImGuiWindowFlags_NoScrollWithMouse;
-    if (!ImGui::Begin(tr("Report a problem"), &m_visible, flags)) { ImGui::End(); return; }
+    const bool shown = toolDialogBegin("Report a problem###Report a problem", &m_visible, flags);
+    toolDialogResize(s);
+    if (!shown) { ImGui::End(); return; }
+    // Keep the resize triangle visible even before hover / first resize (toolDialogResize
+    // only draws it automatically for AlwaysAutoResize windows).
+    if (ImGuiWindow* win = ImGui::GetCurrentWindow(); win->Flags & ImGuiWindowFlags_NoResize) {
+        const float font = ImGui::GetFontSize();
+        const float r = std::floor(std::max(font * 1.10f, win->WindowRounding + 1.0f + font * 0.2f));
+        const ImVec2 br(win->Pos.x + win->Size.x, win->Pos.y + win->Size.y);
+        ImDrawList* dl = win->DrawList;
+        dl->PushClipRect(win->Pos, br);
+        dl->AddTriangleFilled(ImVec2(br.x - r, br.y), br, ImVec2(br.x, br.y - r),
+                              ImGui::GetColorU32(ImGuiCol_ResizeGrip));
+        dl->PopClipRect();
+    }
 
     const float footerH = ImGui::GetFrameHeightWithSpacing() + ImGui::GetStyle().ItemSpacing.y * 2.0f + 2.0f;
     ImGui::BeginChild("##bugBody", ImVec2(0, -footerH), false);
@@ -399,8 +425,8 @@ void BugReportDialog::render() {
         ImGui::Separator();
         const ImGuiStyle& st = ImGui::GetStyle();
         const float closeW = uiSz(80, 0).x, viewW = uiSz(130, 0).x, anotherW = uiSz(150, 0).x;
-        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x -
-                             (closeW + viewW + anotherW + 2 * st.ItemSpacing.x));
+        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.0f, ImGui::GetContentRegionAvail().x -
+                             (closeW + viewW + anotherW + 2 * st.ItemSpacing.x)));
         if (ImGui::Button(tr("Close"), ImVec2(closeW, 0))) m_visible = false;
         ImGui::SameLine();
         if (ImGui::Button(tr("View issue"), ImVec2(viewW, 0))) openUrl(m_sentUrl, "https://github.com/");
@@ -434,12 +460,28 @@ void BugReportDialog::render() {
 
     ImGui::Spacing();
     ImGui::TextUnformatted(tr("Title"));
-    ImGui::SetNextItemWidth(-1);
-    ImGui::InputTextWithHint("##bugTitle", tr("A short title for the problem"), m_title, sizeof(m_title));
+    {
+        // Wrapped multi-line box with newlines filtered out (GitHub titles are one line).
+        // Grows from 1 to 3 lines as text wraps; scrolls if longer.
+        const ImGuiStyle& st = ImGui::GetStyle();
+        const float wrapW = std::max(1.0f, ImGui::GetContentRegionAvail().x -
+                                           st.FramePadding.x * 2.0f - st.ScrollbarSize);
+        const float textH = ImGui::CalcTextSize(m_title, nullptr, false, wrapW).y;
+        const float lineH = ImGui::GetTextLineHeight();
+        const float minH = lineH + st.FramePadding.y * 2.0f;
+        const float maxH = lineH * 3.0f + st.FramePadding.y * 2.0f;
+        const float titleH = std::clamp(textH + st.FramePadding.y * 2.0f, minH, maxH);
+        ImGui::InputTextEx("##bugTitle", tr("A short title for the problem"),
+                           m_title, sizeof(m_title), ImVec2(-1, titleH),
+                           ImGuiInputTextFlags_Multiline | ImGuiInputTextFlags_WordWrap |
+                           ImGuiInputTextFlags_CallbackCharFilter,
+                           filterTitleNewlines);
+    }
 
     ImGui::Spacing();
     ImGui::TextUnformatted(tr("Description"));
-    ImGui::InputTextMultiline("##bugDesc", m_desc, sizeof(m_desc), ImVec2(-1, uiSz(0, 130).y));
+    ImGui::InputTextMultiline("##bugDesc", m_desc, sizeof(m_desc), ImVec2(-1, uiSz(0, 130).y),
+                              ImGuiInputTextFlags_WordWrap);
     if (reportSenderAvailable())
         hint(tr("Your report is filed as a public issue on GitHub, so the screenshot and log "
                 "can be seen by anyone. Don't include anything private. You won't be notified "
@@ -542,8 +584,8 @@ void BugReportDialog::render() {
     {
         const ImGuiStyle& st = ImGui::GetStyle();
         const float closeW = uiSz(80, 0).x, sendW = uiSz(150, 0).x;
-        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x -
-                             (closeW + sendW + st.ItemSpacing.x));
+        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.0f, ImGui::GetContentRegionAvail().x -
+                             (closeW + sendW + st.ItemSpacing.x)));
         if (ImGui::Button(tr("Close"), ImVec2(closeW, 0))) m_visible = false;
         ImGui::SameLine();
         ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.20f, 0.48f, 0.95f, 1.0f));

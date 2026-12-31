@@ -373,7 +373,7 @@ std::vector<Toolbar::RailTool> Toolbar::railTools() const {
                 "How many drawing guides to show, and how eagerly they snap. "
                 "Max = Full plus wider catch ranges tuned for fingertips. "
                 "Full = classic guides plus hover-to-charge references. "
-                "Reduced = classic guides only. Off = grid + endpoint only. "
+                "Reduced = classic guides only. Off = grid only. "
                 "Tap to cycle.");
         }
         add(MZ_ICON_MEASURE, "Measure", ToolAction::Measure, false,
@@ -1008,7 +1008,7 @@ ToolAction Toolbar::renderSketchTools() {
         ImGui::PushStyleColor(ImGuiCol_Button, col);
         if (ImGui::Button(materializr::tr(lbl), ImVec2(-1, bh(26)))) action = ToolAction::SketchCycleInference;
         ImGui::PopStyleColor();
-        tip(materializr::tr("How many drawing guides to show, and how eagerly they snap. Max = Full plus wider catch ranges tuned for fingertips (touch). Full = the classic guides PLUS hover-to-charge references (dwell on a point to align from it). Reduced = the classic guides only, no hover-charging. Off = grid + endpoint only. Click to cycle."));
+        tip(materializr::tr("How many drawing guides to show, and how eagerly they snap. Max = Full plus wider catch ranges tuned for fingertips (touch). Full = the classic guides PLUS hover-to-charge references (dwell on a point to align from it). Reduced = the classic guides only, no hover-charging. Off = grid only. Click to cycle."));
     }
 
     // Measure moved to the View menu (unified across layouts).

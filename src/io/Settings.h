@@ -230,7 +230,7 @@ struct AppSettings {
     // --- Sketch inferences ---
     // Default inference level applied at launch and whenever no project
     // override exists. 0 = Full (includes hover-to-charge), 1 = Reduced
-    // (classic guides), 2 = Off (grid + endpoint only). Mirrors
+    // (classic guides), 2 = Off (grid only). Mirrors
     // SketchTool::InferenceLevel; kept as int to keep this header free of
     // a sketch-tool dependency.
     int  inferenceLevel = 0;
