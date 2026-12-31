@@ -7,7 +7,7 @@ classifier is heuristic; rows it cannot decide are pinned in the script's OVERRI
 
 ## Controls by dimension
 
-- CONVERTED: 170
+- CONVERTED: 174
 - absolute-mm: 2
 - angle: 42
 - count: 1
@@ -152,6 +152,10 @@ classifier is heuristic; rows it cannot decide are pinned in the script's OVERRI
 | CONVERTED | src/app/FaceOpControllers.cpp | `if (materializr::lengthStepperRow("shellStep", &m_thickness,` |
 | angle | src/app/FaceOpControllers.cpp | `if (materializr::stepperRow("taperStep", &m_angle,` |
 | angle | src/app/FaceOpControllers.cpp | `touchui::amountField("taperAmt", nullptr, &m_angle, "deg", 1,` |
+| CONVERTED | src/app/FaceOpControllers.cpp | `if (materializr::amountLengthField("offsetAmt", nullptr, &m_distance,` |
+| CONVERTED | src/app/FaceOpControllers.cpp | `(void)materializr::parseLength(m_inputBuf, m_distance);` |
+| CONVERTED | src/app/FaceOpControllers.cpp | `if (materializr::parseLength(m_inputBuf, parsed) &&` |
+| CONVERTED | src/app/FaceOpControllers.cpp | `if (materializr::lengthStepperRow("offsetStep", &m_distance,` |
 | CONVERTED | src/app/FaceOpControllers.cpp | `const materializr::LengthEdit e = materializr::lengthField("##projDepth", &t);` |
 | CONVERTED | src/app/FaceOpControllers.cpp | `if (materializr::lengthStepperRow("projDepthStep", &m_depth,` |
 | CONVERTED | src/app/FaceOpControllers.cpp | `materializr::amountLengthField("projAmt", nullptr, &m_depth, /*allowSign=*/false, kMinProjectDepthMm, 10.0f))` |
@@ -285,13 +289,16 @@ classifier is heuristic; rows it cannot decide are pinned in the script's OVERRI
 ## `mm` literals by class
 
 - CONVERTED: 1
+- READOUT-LITERAL: 2
 - allowed-by-hand: 93
-- comment: 361
+- comment: 362
 - diagnostic: 13
 - identifier/other: 14
 
 | class | file | code |
 |---|---|---|
+| READOUT-LITERAL | src/modeling/OffsetFaceOp.cpp | `std::snprintf(buf, sizeof(buf), "Offset %d face(s) by %.1f mm",` |
+| READOUT-LITERAL | src/modeling/OffsetFaceOp.cpp | `ImGui::Text(materializr::tr("Distance: %.1f mm"), m_distance);` |
 | comment | src/ai/AiToolDispatcher.cpp | `// mm value formatted with up to 2 decimals, trailing zeros trimmed` |
 | allowed-by-hand | src/ai/AiToolDispatcher.cpp | `"centered at (x=%.1f, y=%.1f, z=%.1f)mm, size (width=%.1f, depth=%.1f, height=%.1f)mm",` |
 | allowed-by-hand | src/ai/AiToolDispatcher.cpp | `" at radius " + std::to_string(radius) + "mm"};` |
@@ -577,6 +584,7 @@ classifier is heuristic; rows it cannot decide are pinned in the script's OVERRI
 | comment | src/modeling/MergeFacesOp.cpp | `// thing it was not: they are the same plane to 3e-6 mm.` |
 | comment | src/modeling/MoveFaceOp.cpp | `// stay below 0.01 mm3, and a groove of 0.3 mm around an engraving has more than ten times that.` |
 | comment | src/modeling/MoveHoleOp.cpp | `// measured on a Ø10 hole it left a 14 mm-wide opening, the silhouette of the` |
+| comment | src/modeling/OffsetFace.h | `// A neighbour counts as a blend only if it is at most this wide (mm).` |
 | allowed-by-hand | src/modeling/PatchOp.cpp | `ImGui::TextDisabled(materializr::tr("Fit: gap %.4f mm, tangency %.2f deg"),` |
 | comment | src/modeling/PatchOp.h | `double tol3d       = 1e-4;   // G0: max gap to the boundary, mm` |
 | comment | src/modeling/PatchOp.h | `double g0Error() const { return m_g0Error; }  // mm` |
@@ -778,7 +786,7 @@ classifier is heuristic; rows it cannot decide are pinned in the script's OVERRI
 ## `Operation::description()` captions
 
 - CONVERTED: 17
-- no-length: 25
+- no-length: 26
 - stored-string: 3
 
 | verdict | file | class |
@@ -808,6 +816,7 @@ classifier is heuristic; rows it cannot decide are pinned in the script's OVERRI
 | no-length | src/modeling/MirrorOp.cpp | `MirrorOp` |
 | no-length | src/modeling/MoveFaceOp.cpp | `MoveFaceOp` |
 | CONVERTED | src/modeling/MoveHoleOp.cpp | `MoveHoleOp` |
+| no-length | src/modeling/OffsetFaceOp.cpp | `OffsetFaceOp` |
 | no-length | src/modeling/PatchOp.cpp | `PatchOp` |
 | no-length | src/modeling/PatternOp.cpp | `PatternOp` |
 | no-length | src/modeling/PlaneTransformOp.cpp | `PlaneTransformOp` |

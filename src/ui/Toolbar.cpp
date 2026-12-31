@@ -499,6 +499,10 @@ std::vector<Toolbar::RailTool> Toolbar::railTools() const {
         add(MZ_ICON_REPAIR,   "Remove Feature", ToolAction::RemoveFace, false,
             "Delete the picked face and heal the body over it - takes a baked "
             "fillet or chamfer back to a sharp edge so it can be re-applied.");
+        add(MZ_ICON_PUSHPULL, "Offset Face", ToolAction::OffsetFace, false,
+            "Move the picked face(s) in or out along their normal - drag the "
+            "arrow on the face, or type a distance. Adjacent fillets/chamfers "
+            "come off first when moving out.");
         add(MZ_ICON_PROJECT,  "Project", ToolAction::ProjectSketch, false,
             "Project a sketch onto this face along the sketch's normal, then "
             "engrave (cut in) or emboss (raise out) to a depth.");
@@ -1238,7 +1242,8 @@ ToolAction Toolbar::renderFaceTools() {
     // Classic keeps its Plane menu for a cylinder (tangent / perpendicular / longitudinal),
     // so the plain button is the flat face's alone.
     const bool addPlaneBtn = m_selFacePlanar && catalogOffers(ToolAction::AddPlane);
-    if (catalogOffers(ToolAction::RemoveFace) || catalogOffers(ToolAction::MergeFaces) || addPlaneBtn) {
+    if (catalogOffers(ToolAction::RemoveFace) || catalogOffers(ToolAction::MergeFaces) ||
+        catalogOffers(ToolAction::OffsetFace) || addPlaneBtn) {
         ImGui::Separator();
         ImGui::TextColored(materializr::accentText(), "%s", materializr::tr("Repair"));
         ImGui::Separator();
@@ -1246,6 +1251,9 @@ ToolAction Toolbar::renderFaceTools() {
             "Delete the picked face(s) and heal the surrounding faces back "
             "together - take a baked fillet/chamfer back to a sharp edge so "
             "it can be re-applied, or clean a round/hole off an imported part.");
+        btn(ToolAction::OffsetFace, "Offset Face",
+            "Move the picked face(s) in or out along their normal. Adjacent "
+            "fillets/chamfers come off first when moving out.");
         btn(ToolAction::MergeFaces, "Merge Faces",
             "Merge faces that are really one surface into one face. Imported "
             "STEP parts arrive with flat surfaces split into pieces - the seam "
@@ -1260,7 +1268,7 @@ ToolAction Toolbar::renderFaceTools() {
         action = renderCatalogRemainder({
             ToolAction::SketchOnFace, ToolAction::PushPull, ToolAction::ExtrudeSketch,
             ToolAction::Shell, ToolAction::ScaleFace, ToolAction::Taper,
-            ToolAction::RemoveFace, ToolAction::MergeFaces, ToolAction::AddPlane,
+            ToolAction::RemoveFace, ToolAction::OffsetFace, ToolAction::MergeFaces, ToolAction::AddPlane,
             ToolAction::Fillet, ToolAction::Chamfer,
             ToolAction::ProjectSketch, ToolAction::EditDiameter,
             ToolAction::Thread, ToolAction::Unfold, ToolAction::EditFilletChamfer,

@@ -283,6 +283,7 @@ src/modeling/MergeFacesOp.cpp: // "Extrude"): two coplanar faces, centres 0.47 m
 src/modeling/MergeFacesOp.cpp: // thing it was not: they are the same plane to 3e-6 mm.
 src/modeling/MoveFaceOp.cpp: // stay below 0.01 mm3, and a groove of 0.3 mm around an engraving has more than ten times that.
 src/modeling/MoveHoleOp.cpp: // measured on a Ø10 hole it left a 14 mm-wide opening, the silhouette of the
+src/modeling/OffsetFace.h: // A neighbour counts as a blend only if it is at most this wide (mm).
 src/modeling/PatchOp.cpp: ImGui::TextDisabled(materializr::tr("Fit: gap %.4f mm, tangency %.2f deg"),
 src/modeling/PatchOp.h: double tol3d       = 1e-4;   // G0: max gap to the boundary, mm
 src/modeling/PatchOp.h: double g0Error() const { return m_g0Error; }  // mm

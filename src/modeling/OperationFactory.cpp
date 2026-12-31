@@ -34,6 +34,7 @@
 #include "TaperOp.h"
 #include "ScaleFaceOp.h"
 #include "DefeatureOp.h"
+#include "OffsetFaceOp.h"
 #include "MergeFacesOp.h"
 #include "MoveHoleOp.h"
 #include "ProjectSketchOp.h"
@@ -108,6 +109,7 @@ const std::map<std::string, Maker>& makers() {
         {"taper", make<TaperOp>},
         {"scale_face", make<ScaleFaceOp>},
         {"defeature", make<DefeatureOp>},
+        {"offset_face", make<OffsetFaceOp>},
         {"mergefaces", make<MergeFacesOp>},
         {"move_hole", make<MoveHoleOp>},
         {"project_sketch", make<ProjectSketchOp>},

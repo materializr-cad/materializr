@@ -751,6 +751,10 @@ void Application::handleToolAction(int action) {
             beginIop(m_defeatureCtl);
             break;
         }
+        case ToolAction::OffsetFace: {
+            beginIop(m_offsetFaceCtl);
+            break;
+        }
 
         case ToolAction::AddPlane: {
             beginConstructionPlane();   // picks parallel-to-face / tangent from the selection

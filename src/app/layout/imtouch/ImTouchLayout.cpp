@@ -1080,7 +1080,8 @@ void Application::renderImTouchLayout() {
                         transform.push_back(&t); continue;
                     } else if (t.action == ToolAction::MergeFaces ||
                                t.action == ToolAction::AddPlane ||
-                               t.action == ToolAction::RemoveFace) {
+                               t.action == ToolAction::RemoveFace ||
+                               t.action == ToolAction::OffsetFace) {
                         repair.push_back(&t); continue;
                     }
                     queueFlat(t);
