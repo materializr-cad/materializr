@@ -3,7 +3,6 @@
 #include "../core/Document.h"
 #include <TopoDS_Shape.hxx>
 #include <TopoDS_Face.hxx>
-#include <TopTools_ListIteratorOfListOfShape.hxx>
 #include <TopTools_ListOfShape.hxx>
 #include <vector>
 #include <string>
