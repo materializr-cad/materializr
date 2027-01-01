@@ -14,6 +14,25 @@
 #include <BRep_Builder.hxx>
 #include <BRepBuilderAPI_Copy.hxx>
 #include <BRep_Tool.hxx>
+#include <BOPAlgo_MakerVolume.hxx>
+#include <BOPTools_AlgoTools3D.hxx>
+#include <BRepAdaptor_Curve.hxx>
+#include <BRepAlgoAPI_Fuse.hxx>
+#include <BRepBndLib.hxx>
+#include <BRepBuilderAPI_MakePolygon.hxx>
+#include <BRepClass_FaceClassifier.hxx>
+#include <BRepLib.hxx>
+#include <Bnd_Box.hxx>
+#include <GeomAPI_ProjectPointOnSurf.hxx>
+#include <GeomLProp_SLProps.hxx>
+#include <Geom_RectangularTrimmedSurface.hxx>
+#include <IntTools_Context.hxx>
+#include <ShapeUpgrade_UnifySameDomain.hxx>
+#include <TopTools_ListOfShape.hxx>
+#include <TopTools_MapOfShape.hxx>
+#include <gp_Cone.hxx>
+#include <gp_Pnt2d.hxx>
+#include "UnifyTolerance.h"
 #include <GProp_GProps.hxx>
 #include <GeomAPI_IntCS.hxx>
 #include <GeomAPI_IntSS.hxx>
@@ -40,6 +59,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <map>
 #include <set>
 #include <vector>
@@ -561,19 +581,395 @@ static Result moveFaceOfSolid(const TopoDS_Shape& given, const TopoDS_Face& pick
     }
 }
 
+// ─── Extend-and-rebuild: the general engine ─────────────────────────────────
+//
+// moveFaceOfSolid() above keeps the body's topology as it is - every corner
+// slides along its own edge - so anything that needs the topology to CHANGE
+// is out of its reach: a bore that breaks out through a wall, a neighbour that
+// shrinks to nothing, a notch on the face's rim, a corner where four faces
+// meet.
+//
+// This fallback engine lets the boolean kernel decide the topology, the same
+// way OCCT's BOPAlgo_RemoveFeatures fills a removed feature:
+//   1. Drop the moved face. Extend every face sharing an edge with it along
+//      its own surface (outer-loop walls both ways; inner-loop bore/boss walls
+//      only across the shared edge).
+//   2. Add the face's new plane and the old face itself.
+//   3. BOPAlgo_MakerVolume splits everything into closed cells.
+//   4. Keep material cells (adjacent to the old face -> under the new plane;
+//      otherwise -> on the inner side of an original face).
+//   5. Fuse kept cells and merge split faces back (UnifySameDomain).
+
+namespace {
+
+constexpr double kTwoPi = 6.283185307179586;
+
+bool outwardPlane(const TopoDS_Face& f, gp_Pln& pl, gp_Dir& n) {
+    BRepAdaptor_Surface s(f, Standard_False);
+    if (s.GetType() != GeomAbs_Plane) return false;
+    pl = s.Plane();
+    n = pl.Axis().Direction();
+    if (f.Orientation() == TopAbs_REVERSED) n.Reverse();
+    return true;
+}
+
+Handle(Geom_Surface) basisOf(const TopoDS_Face& f) {
+    Handle(Geom_Surface) s = BRep_Tool::Surface(f);
+    while (!s.IsNull() && s->IsKind(STANDARD_TYPE(Geom_RectangularTrimmedSurface)))
+        s = Handle(Geom_RectangularTrimmedSurface)::DownCast(s)->BasisSurface();
+    return s;
+}
+
+std::vector<TopoDS_Face> extendAcross(const TopoDS_Face& g,
+                                      const std::vector<TopoDS_Edge>& shared,
+                                      bool full, double L) {
+    std::vector<TopoDS_Face> out;
+    const Handle(Geom_Surface) s = basisOf(g);
+    if (s.IsNull()) return out;
+    const double tol = Precision::Confusion();
+    BRepAdaptor_Surface a(g, Standard_False);
+    double u1, u2, v1, v2;
+    BRepTools::UVBounds(g, u1, u2, v1, v2);
+
+    if (a.GetType() == GeomAbs_Plane && full) {
+        out.push_back(BRepBuilderAPI_MakeFace(s, u1 - L, u2 + L, v1 - L, v2 + L, tol).Face());
+        return out;
+    }
+    if (a.GetType() == GeomAbs_Plane) {
+        out.push_back(g);
+        const gp_Dir ng = a.Plane().Axis().Direction();
+        std::vector<gp_Lin> done;
+        for (const TopoDS_Edge& e : shared) {
+            BRepAdaptor_Curve c(e);
+            if (c.GetType() != GeomAbs_Line) continue;
+            const gp_Lin ln = c.Line();
+            bool dup = false;
+            for (const gp_Lin& d : done)
+                if (d.Direction().IsParallel(ln.Direction(), 1e-9) &&
+                    d.Distance(ln.Location()) < 1e-7) { dup = true; break; }
+            if (dup) continue;
+            done.push_back(ln);
+            gp_Dir away = ng.Crossed(ln.Direction());
+            const gp_Pnt mid = c.Value(0.5 * (c.FirstParameter() + c.LastParameter()));
+            const double probe = std::max(1e-4, 1e-3 * (c.LastParameter() - c.FirstParameter()));
+            BRepClass_FaceClassifier fc(g, mid.Translated(gp_Vec(away) * probe), tol * 10.0);
+            if (fc.State() == TopAbs_IN) away.Reverse();
+            const gp_Pnt o = ln.Location();
+            const gp_Vec along(ln.Direction());
+            const double tMid = gp_Vec(o, mid).Dot(along);
+            const gp_Pnt base = o.Translated(along * tMid);
+            const gp_Pnt p0 = base.Translated(along * -L);
+            const gp_Pnt p1 = base.Translated(along * L);
+            const gp_Pnt p2 = p1.Translated(gp_Vec(away) * L);
+            const gp_Pnt p3 = p0.Translated(gp_Vec(away) * L);
+            BRepBuilderAPI_MakePolygon poly(p0, p1, p2, p3, Standard_True);
+            if (!poly.IsDone()) continue;
+            BRepBuilderAPI_MakeFace mf(gp_Pln(base, ng), poly.Wire(), Standard_True);
+            if (mf.IsDone()) out.push_back(mf.Face());
+        }
+        return out;
+    }
+
+    if (a.GetType() == GeomAbs_Cylinder || a.GetType() == GeomAbs_Cone) {
+        double ev1 = 1e300, ev2 = -1e300;
+        for (const TopoDS_Edge& e : shared) {
+            double eu1, eu2, w1, w2;
+            BRepTools::UVBounds(g, e, eu1, eu2, w1, w2);
+            ev1 = std::min(ev1, w1);
+            ev2 = std::max(ev2, w2);
+        }
+        const double vt = 1e-6 * std::max(1.0, v2 - v1);
+        double lo = v1, hi = v2;
+        if (ev1 <= v1 + vt) lo = v1 - L;
+        if (ev2 >= v2 - vt) hi = v2 + L;
+        if (full || (lo == v1 && hi == v2)) { lo = v1 - L; hi = v2 + L; }
+        if (a.GetType() == GeomAbs_Cone) {
+            const gp_Cone cn = a.Cone();
+            const double sa = std::sin(cn.SemiAngle());
+            if (std::abs(sa) > 1e-12) {
+                const double apex = -cn.RefRadius() / sa;
+                const double gap = 1e-3 * std::max(1.0, std::abs(apex));
+                if (sa > 0.0) lo = std::max(lo, apex + gap);
+                else          hi = std::min(hi, apex - gap);
+            }
+        }
+        out.push_back(BRepBuilderAPI_MakeFace(s, 0.0, kTwoPi, lo, hi, tol).Face());
+        return out;
+    }
+
+    TopoDS_Face ext;
+    if (a.GetType() == GeomAbs_Sphere || a.GetType() == GeomAbs_Torus)
+        ext = BRepBuilderAPI_MakeFace(s, tol).Face();
+    else
+        BRepLib::ExtendFace(g, L, Standard_True, Standard_True, Standard_True, Standard_True, ext);
+    if (!ext.IsNull()) out.push_back(ext);
+    return out;
+}
+
+bool normalAt(const TopoDS_Face& f, const gp_Pnt& p, gp_Dir& n, double& dist) {
+    const Handle(Geom_Surface) s = BRep_Tool::Surface(f);
+    if (s.IsNull()) return false;
+    GeomAPI_ProjectPointOnSurf pr(p, s);
+    if (!pr.IsDone() || pr.NbPoints() == 0) return false;
+    double u, v;
+    pr.LowerDistanceParameters(u, v);
+    dist = pr.LowerDistance();
+    GeomLProp_SLProps props(s, u, v, 1, Precision::Confusion());
+    if (!props.IsNormalDefined()) return false;
+    n = props.Normal();
+    if (f.Orientation() == TopAbs_REVERSED) n.Reverse();
+    return true;
+}
+
+bool insideFace(const TopoDS_Face& f, const gp_Pnt& p, double tol) {
+    BRepClass_FaceClassifier fc(f, p, tol);
+    return fc.State() == TopAbs_IN || fc.State() == TopAbs_ON;
+}
+
+TopoDS_Shape mergeSplits(const TopoDS_Shape& shape) {
+    const double v0 = volumeOf(shape);
+    auto adoptable = [&](const TopoDS_Shape& m) {
+        if (m.IsNull()) return false;
+        if (std::abs(volumeOf(m) - v0) > 1e-4 * std::max(1.0, std::abs(v0))) return false;
+        return BRepCheck_Analyzer(m).IsValid() == Standard_True;
+    };
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        try {
+            OCC_CATCH_SIGNALS
+            const TopoDS_Shape work = BRepBuilderAPI_Copy(shape).Shape();
+            ShapeUpgrade_UnifySameDomain u(work, Standard_True, Standard_True, Standard_True);
+            u.SetAngularTolerance(materializr::kUnifyAngularTol);
+            if (attempt == 1) {
+                TopTools_MapOfShape keep;
+                for (TopExp_Explorer fx(work, TopAbs_FACE); fx.More(); fx.Next()) {
+                    gp_Pln pl;
+                    if (planeOf(TopoDS::Face(fx.Current()), pl)) continue;
+                    for (TopExp_Explorer ex(fx.Current(), TopAbs_EDGE); ex.More(); ex.Next())
+                        keep.Add(ex.Current());
+                }
+                u.KeepShapes(keep);
+            }
+            u.Build();
+            if (adoptable(u.Shape())) return u.Shape();
+        } catch (...) {}
+    }
+    return shape;
+}
+
+struct Original {
+    TopoDS_Face face;
+    Bnd_Box box;
+};
+
+} // namespace
+
+static Result rebuildMove(const TopoDS_Shape& body, const TopoDS_Face& face,
+                          const gp_Trsf& xf) {
+    static const bool dbg = std::getenv("MZ_TWEAK_DEBUG") != nullptr;
+    auto say = [&](const char* m) { if (dbg) std::fprintf(stderr, "[tweak] %s\n", m); };
+    Result res;
+    try {
+        OCC_CATCH_SIGNALS
+        gp_Pln planeF;
+        gp_Dir nF;
+        if (!outwardPlane(face, planeF, nF)) { res.refusal = Refusal::NotPlanar; return res; }
+        const gp_Pln movedF = planeF.Transformed(xf);
+        gp_Dir nNew = nF;
+        nNew.Transform(xf);
+
+        Bnd_Box bb;
+        BRepBndLib::Add(body, bb);
+        const double size = bb.IsVoid() ? 10.0 : std::sqrt(bb.SquareExtent());
+        GProp_GProps fp;
+        BRepGProp::SurfaceProperties(face, fp);
+        const gp_Pnt c0 = fp.CentreOfMass();
+        const gp_Pnt c1 = c0.Transformed(xf);
+        double reach = c0.Distance(c1);
+        Bnd_Box fb;
+        BRepBndLib::Add(face, fb);
+        const double sizeF = fb.IsVoid() ? size : std::sqrt(fb.SquareExtent());
+        for (TopExp_Explorer vx(face, TopAbs_VERTEX); vx.More(); vx.Next()) {
+            const gp_Pnt v = BRep_Tool::Pnt(TopoDS::Vertex(vx.Current()));
+            reach = std::max(reach, v.Distance(v.Transformed(xf)));
+            reach = std::max(reach, movedF.Distance(v));
+        }
+        const double L = std::min(4.0 * size + 2.0 * reach, 3.0 * reach + 0.25 * sizeF + 0.01 * size);
+
+        // 1. Neighbours of the moved face extended; the rest as they are.
+        TopTools_IndexedDataMapOfShapeListOfShape edgeFaces;
+        TopExp::MapShapesAndAncestors(body, TopAbs_EDGE, TopAbs_FACE, edgeFaces);
+        ShapeMap<std::vector<TopoDS_Edge>> adjacent;
+        ShapeSet outerEdges, onOuter;
+        {
+            const TopoDS_Wire ow = BRepTools::OuterWire(face);
+            for (TopExp_Explorer ex(ow, TopAbs_EDGE); ex.More(); ex.Next()) outerEdges.insert(ex.Current());
+        }
+        for (TopExp_Explorer ex(face, TopAbs_EDGE); ex.More(); ex.Next()) {
+            const TopoDS_Edge e = TopoDS::Edge(ex.Current());
+            if (BRep_Tool::Degenerated(e) || !edgeFaces.Contains(e)) continue;
+            for (TopTools_ListIteratorOfListOfShape it(edgeFaces.FindFromKey(e)); it.More(); it.Next()) {
+                if (it.Value().IsSame(face)) continue;
+                if (outerEdges.count(e)) onOuter.insert(it.Value());
+                auto& v = adjacent[it.Value()];
+                bool have = false;
+                for (const TopoDS_Edge& x : v) if (x.IsSame(e)) { have = true; break; }
+                if (!have) v.push_back(e);
+            }
+        }
+        if (adjacent.empty()) { res.refusal = Refusal::BuildFailed; return res; }
+
+        TopTools_ListOfShape args;
+        std::vector<Original> originals;
+        for (TopExp_Explorer fx(body, TopAbs_FACE); fx.More(); fx.Next()) {
+            const TopoDS_Face g = TopoDS::Face(fx.Current());
+            if (g.IsSame(face)) continue;
+            Original o;
+            o.face = g;
+            BRepBndLib::Add(g, o.box);
+            o.box.Enlarge(1e-4 * size);
+            originals.push_back(o);
+            auto adj = adjacent.find(g);
+            if (adj != adjacent.end()) {
+                const std::vector<TopoDS_Face> ext = extendAcross(g, adj->second, onOuter.count(g) > 0, L);
+                if (ext.empty()) { say("a neighbour wouldn't extend"); res.refusal = Refusal::BuildFailed; return res; }
+                for (const TopoDS_Face& e : ext) args.Append(e);
+            } else {
+                args.Append(g);
+            }
+        }
+
+        // 2. The new plane, centred where the face's centre went, plus the old face.
+        gp_Pln bigPl(c1, nNew);
+        const double B = sizeF + L;
+        args.Append(BRepBuilderAPI_MakeFace(bigPl, -B, B, -B, B).Face());
+        args.Append(face);
+
+        // 3. Every closed cell.
+        BOPAlgo_MakerVolume mv;
+        mv.SetArguments(args);
+        mv.SetIntersect(Standard_True);
+        mv.SetRunParallel(Standard_False);
+        mv.SetAvoidInternalShapes(Standard_True);
+        mv.Perform();
+        if (mv.HasErrors() || mv.Shape().IsNull()) { say("maker volume failed"); res.refusal = Refusal::BuildFailed; return res; }
+        say("cells built");
+
+        // 4. Keep material cells.
+        Handle(IntTools_Context) ctx = new IntTools_Context;
+        const double tolOn = std::max(1e-6, 1e-7 * size);
+        Bnd_Box faceBox;
+        BRepBndLib::Add(face, faceBox);
+        faceBox.Enlarge(1e-4 * size);
+        std::vector<TopoDS_Shape> kept;
+        for (TopExp_Explorer sx(mv.Shape(), TopAbs_SOLID); sx.More(); sx.Next()) {
+            const TopoDS_Shape cell = sx.Current();
+            int in = 0, out = 0;
+            bool touchesFace = false;
+            for (TopExp_Explorer cf(cell, TopAbs_FACE); cf.More() && !touchesFace; cf.Next()) {
+                const TopoDS_Face piece = TopoDS::Face(cf.Current());
+                gp_Pnt q;
+                gp_Pnt2d q2;
+                if (BOPTools_AlgoTools3D::PointInFace(piece, q, q2, ctx) != 0) continue;
+                gp_Dir nPiece;
+                double d0 = 0.0;
+                if (!normalAt(piece, q, nPiece, d0)) continue;
+                if (!faceBox.IsOut(q) && planeF.Distance(q) < tolOn && insideFace(face, q, tolOn) &&
+                    std::abs(nPiece.Dot(nF)) > 0.5) {
+                    touchesFace = true;
+                    break;
+                }
+                for (const Original& o : originals) {
+                    if (o.box.IsOut(q)) continue;
+                    gp_Dir nOrig;
+                    double d = 0.0;
+                    if (!normalAt(o.face, q, nOrig, d) || d > tolOn) continue;
+                    if (!insideFace(o.face, q, tolOn)) continue;
+                    const double dot = nPiece.Dot(nOrig);
+                    if (dot > 0.5) ++in;
+                    else if (dot < -0.5) ++out;
+                    break;
+                }
+            }
+            bool keep;
+            if (touchesFace) {
+                GProp_GProps vp;
+                BRepGProp::VolumeProperties(cell, vp);
+                keep = gp_Vec(c1, vp.CentreOfMass()).Dot(gp_Vec(nNew)) < 0.0;
+            } else {
+                keep = in > 0 && in >= out;
+            }
+            if (keep) kept.push_back(cell);
+        }
+        if (kept.empty()) { res.refusal = Refusal::Degenerate; return res; }
+
+        // 5. One solid again.
+        TopoDS_Shape out = kept.front();
+        if (kept.size() > 1) {
+            TopTools_ListOfShape a, t;
+            a.Append(kept.front());
+            for (size_t i = 1; i < kept.size(); ++i) t.Append(kept[i]);
+            BRepAlgoAPI_Fuse fu;
+            fu.SetArguments(a);
+            fu.SetTools(t);
+            fu.SetRunParallel(Standard_False);
+            fu.Build();
+            if (!fu.IsDone() || fu.Shape().IsNull()) { res.refusal = Refusal::BuildFailed; return res; }
+            out = fu.Shape();
+        }
+        out = mergeSplits(out);
+
+        TopoDS_Shape solid;
+        int nSolids = 0;
+        for (TopExp_Explorer sx(out, TopAbs_SOLID); sx.More(); sx.Next()) { solid = sx.Current(); ++nSolids; }
+        if (nSolids != 1) { say("not one solid"); res.refusal = Refusal::Degenerate; return res; }
+        int shellsBefore = 0, shellsAfter = 0;
+        for (TopExp_Explorer x(body, TopAbs_SHELL); x.More(); x.Next()) ++shellsBefore;
+        for (TopExp_Explorer x(solid, TopAbs_SHELL); x.More(); x.Next()) ++shellsAfter;
+        if (shellsAfter > shellsBefore) { say("a stray void"); res.refusal = Refusal::Degenerate; return res; }
+        if (!BRepCheck_Analyzer(solid).IsValid()) { say("invalid"); res.refusal = Refusal::Invalid; return res; }
+        if (volumeOf(solid) <= 1e-9) { res.refusal = Refusal::Degenerate; return res; }
+
+        bool hasNewFace = false;
+        for (TopExp_Explorer fx(solid, TopAbs_FACE); fx.More() && !hasNewFace; fx.Next()) {
+            gp_Pln q;
+            gp_Dir n;
+            if (!outwardPlane(TopoDS::Face(fx.Current()), q, n)) continue;
+            if (n.Dot(nNew) > 1.0 - 1e-9 && movedF.Distance(q.Location()) < tolOn * 10.0) hasNewFace = true;
+        }
+        if (!hasNewFace) { say("no new face"); res.refusal = Refusal::Degenerate; return res; }
+
+        res.shape = solid;
+        return res;
+    } catch (...) {
+        res.refusal = Refusal::BuildFailed;
+        return res;
+    }
+}
+
+static Result moveFaceOfSolidWithFallback(const TopoDS_Shape& body,
+                                          const TopoDS_Face& face,
+                                          const gp_Trsf& xf) {
+    const Result plain = moveFaceOfSolid(body, face, xf);
+    if (plain.ok() || plain.refusal == Refusal::NoChange ||
+        plain.refusal == Refusal::NotPlanar || plain.refusal == Refusal::FaceNotFound)
+        return plain;
+    const Result r = rebuildMove(body, face, xf);
+    return r.ok() ? r : plain;
+}
+
 // A body can be several pieces (a join that does not touch, an import). Only the one with
 // the face is built again; the others go back in as they are, in the same order. Taking
 // what the rebuild gave for the whole body left one of the pieces, and not always this one.
 Result moveFace(const TopoDS_Shape& body, const TopoDS_Face& face, const gp_Trsf& xf) {
     TopTools_IndexedMapOfShape solids;
     if (!body.IsNull()) TopExp::MapShapes(body, TopAbs_SOLID, solids);
-    if (solids.Extent() < 2) return moveFaceOfSolid(body, face, xf);
+    if (solids.Extent() < 2) return moveFaceOfSolidWithFallback(body, face, xf);
     for (int i = 1; i <= solids.Extent(); ++i) {
         bool has = false;
         for (TopExp_Explorer ex(solids(i), TopAbs_FACE); ex.More() && !has; ex.Next())
             has = ex.Current().IsSame(face);
         if (!has) continue;
-        Result r = moveFaceOfSolid(solids(i), face, xf);
+        Result r = moveFaceOfSolidWithFallback(solids(i), face, xf);
         if (!r.ok()) return r;
         BRep_Builder builder;
         TopoDS_Compound all;
@@ -586,7 +982,7 @@ Result moveFace(const TopoDS_Shape& body, const TopoDS_Face& face, const gp_Trsf
         r.shape = all;
         return r;
     }
-    return moveFaceOfSolid(body, face, xf);   // a loose face, or none of this body
+    return moveFaceOfSolidWithFallback(body, face, xf);   // a loose face, or none of this body
 }
 
 } // namespace materializr::tweak

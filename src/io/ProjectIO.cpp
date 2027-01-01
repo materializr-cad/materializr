@@ -453,6 +453,7 @@ ProjectSaveResult ProjectIO::save(const std::string& filePath, const Document& d
             ofs << "S " << s.id << " " << (s.isConstruction ? 1 : 0) << " "
                 << static_cast<int>(s.controlPointIds.size());
             for (int cp : s.controlPointIds) ofs << " " << cp;
+            if (s.isC2) ofs << " C2";
             ofs << "\n";
         }
 
@@ -866,6 +867,8 @@ void parseSketchBodyImpl(std::istream& ifs, materializr::Sketch& sk,
                 std::istringstream s(line); std::string t; SketchSpline sp; int c = 0, cnt = 0;
                 s >> t >> sp.id >> c >> cnt; sp.isConstruction = (c != 0);
                 for (int k = 0; k < cnt; ++k) { int id = 0; if (!(s >> id)) break; sp.controlPointIds.push_back(id); }
+                std::string flag;
+                if (s >> flag && flag == "C2") sp.isC2 = true;
                 bump(sp.id); sk.addRawSpline(sp);
             }
         } else if (tok == "POLYGON_COUNT") {
@@ -890,7 +893,7 @@ void parseSketchBodyImpl(std::istream& ifs, materializr::Sketch& sk,
                 // have no default arm to absorb it. Drop the constraint
                 // rather than carry a garbage type into the solver.
                 if (tval < static_cast<int>(ConstraintType::Coincident) ||
-                    tval > static_cast<int>(ConstraintType::CircleGap))
+                    tval > static_cast<int>(ConstraintType::G2))
                     continue;
                 c.type = static_cast<ConstraintType>(tval);
                 // Label offsets are trailing optional fields (since the
@@ -1927,6 +1930,7 @@ void ProjectIO::writeSketchBody(std::ostream& os, const Sketch& sk) {
         os << "S " << s.id << " " << (s.isConstruction ? 1 : 0) << " "
            << static_cast<int>(s.controlPointIds.size());
         for (int cp : s.controlPointIds) os << " " << cp;
+        if (s.isC2) os << " C2";
         os << "\n";
     }
 

@@ -93,6 +93,7 @@ add_library(materializr_core STATIC
     ${CMAKE_SOURCE_DIR}/src/modeling/DefeatureOp.cpp
     ${CMAKE_SOURCE_DIR}/src/modeling/OffsetFace.cpp
     ${CMAKE_SOURCE_DIR}/src/modeling/OffsetFaceOp.cpp
+    ${CMAKE_SOURCE_DIR}/src/modeling/FitSpline.cpp
     ${CMAKE_SOURCE_DIR}/src/modeling/SurfaceOps.cpp
     ${CMAKE_SOURCE_DIR}/src/modeling/SurfaceEditOps.cpp
     ${CMAKE_SOURCE_DIR}/src/modeling/SurfaceExtrudeOp.cpp
@@ -969,6 +970,17 @@ add_test(NAME test_topo_chamfer_gen COMMAND test_topo_chamfer_gen)
 add_executable(test_surface_ops test_surface_ops.cpp)
 target_link_libraries(test_surface_ops PRIVATE materializr_core gtest gtest_main)
 add_test(NAME test_surface_ops COMMAND test_surface_ops)
+
+# test_fit_spline - FitSpline C2 port golden-data + de Boor + OCCT round-trip
+add_executable(test_fit_spline test_fit_spline.cpp)
+target_compile_definitions(test_fit_spline PRIVATE MZR_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")
+target_link_libraries(test_fit_spline PRIVATE materializr_core gtest gtest_main)
+add_test(NAME test_fit_spline COMMAND test_fit_spline)
+
+# test_spline_tangent - spline Tangent/G2 contacts and curvature comb
+add_executable(test_spline_tangent test_spline_tangent.cpp)
+target_link_libraries(test_spline_tangent PRIVATE materializr_core gtest gtest_main)
+add_test(NAME test_spline_tangent COMMAND test_spline_tangent)
 
 # test_surface_workflow - save/reopen round-trips + interactive controllers
 add_executable(test_surface_workflow

@@ -29,7 +29,9 @@
 #include <GeomAPI_Interpolate.hxx>
 #include <TColgp_HArray1OfPnt.hxx>
 #include <TColgp_Array1OfPnt.hxx>
+#include <TColStd_HArray1OfReal.hxx>
 #include <Geom_BSplineCurve.hxx>
+#include <limits>
 #include <ElCLib.hxx>
 #include <gp_Pnt.hxx>
 #include <TopTools_HSequenceOfShape.hxx>
@@ -898,14 +900,180 @@ glm::vec2 catmullRomPoint(glm::vec2 p0, glm::vec2 p1, glm::vec2 p2,
     glm::vec2 B2 = lp(A2, A3, (tt - t1) / std::max(t3 - t1, 1e-6f));
     return lp(B1, B2, (tt - t1) / std::max(t2 - t1, 1e-6f));
 }
+// Exact C2 interpolant through pts (used when a spline is marked isC2 or has
+// a Tangent/G2 end condition). Memoised per thread on pts + closed + conds.
+Handle(Geom_BSplineCurve) exactSplineInterpolantUncached(
+    const std::vector<glm::dvec3>& pts, bool closed,
+    std::vector<double>& params,
+    const std::vector<fitspline::Constraint>* conds) {
+    params.clear();
+    const int n = static_cast<int>(pts.size());
+    if (n < 2) return nullptr;
+    const int chords = closed ? n : n - 1;
+    std::vector<double> chord(static_cast<size_t>(chords));
+    double total = 0.0;
+    for (int i = 0; i < chords; ++i) {
+        chord[static_cast<size_t>(i)] =
+            glm::length(pts[static_cast<size_t>((i + 1) % n)] - pts[static_cast<size_t>(i)]);
+        total += chord[static_cast<size_t>(i)];
+    }
+    if (total < 1e-12) return nullptr;
+    params.reserve(static_cast<size_t>(n) + 1);
+    params.push_back(0.0);
+    double acc = 0.0;
+    for (int i = 0; i < chords; ++i) {
+        acc += chord[static_cast<size_t>(i)];
+        params.push_back(acc / total);
+    }
+    try {
+        if (closed && n >= 3) {
+            params.back() = 1.0;
+            Handle(TColgp_HArray1OfPnt) arr = new TColgp_HArray1OfPnt(1, n);
+            Handle(TColStd_HArray1OfReal) prm = new TColStd_HArray1OfReal(1, n + 1);
+            for (int i = 0; i < n; ++i) {
+                arr->SetValue(i + 1, gp_Pnt(pts[static_cast<size_t>(i)].x,
+                                            pts[static_cast<size_t>(i)].y,
+                                            pts[static_cast<size_t>(i)].z));
+                prm->SetValue(i + 1, params[static_cast<size_t>(i)]);
+            }
+            prm->SetValue(n + 1, params.back());
+            GeomAPI_Interpolate ip(arr, prm, Standard_True, 1e-7);
+            ip.Perform();
+            return ip.IsDone() ? ip.Curve() : nullptr;
+        }
+        const bool constrained = conds && !conds->empty();
+        if (constrained || n <= 40) {
+            const std::vector<fitspline::Constraint> empty;
+            fitspline::Curve c;
+            if (!fitspline::interpolate(pts, constrained ? *conds : empty, 3, c))
+                return nullptr;
+            Handle(Geom_BSplineCurve) curve = fitspline::toOcct(c);
+            if (!curve.IsNull()) params = c.params;
+            return curve;
+        }
+        Handle(TColgp_HArray1OfPnt) arr = new TColgp_HArray1OfPnt(1, n);
+        Handle(TColStd_HArray1OfReal) prm = new TColStd_HArray1OfReal(1, n);
+        for (int i = 0; i < n; ++i) {
+            arr->SetValue(i + 1, gp_Pnt(pts[static_cast<size_t>(i)].x,
+                                        pts[static_cast<size_t>(i)].y,
+                                        pts[static_cast<size_t>(i)].z));
+            prm->SetValue(i + 1, params[static_cast<size_t>(i)]);
+        }
+        GeomAPI_Interpolate ip(arr, prm, Standard_False, 1e-7);
+        ip.Perform();
+        return ip.IsDone() ? ip.Curve() : nullptr;
+    } catch (...) {
+        return nullptr;
+    }
+}
+
+Handle(Geom_BSplineCurve) exactSplineInterpolant(
+    const std::vector<glm::dvec3>& pts, bool closed,
+    std::vector<double>& params,
+    const std::vector<fitspline::Constraint>* conds = nullptr) {
+    static const std::vector<fitspline::Constraint> kEmpty;
+    const std::vector<fitspline::Constraint>& keyConds = conds ? *conds : kEmpty;
+    struct Entry {
+        std::vector<glm::dvec3> pts;
+        bool closed = false;
+        std::vector<fitspline::Constraint> conds;
+        Handle(Geom_BSplineCurve) curve;
+        std::vector<double> params;
+    };
+    thread_local std::vector<Entry> cache;
+    for (const Entry& e : cache) {
+        if (e.closed == closed && e.pts == pts && e.conds == keyConds) {
+            params = e.params;
+            return e.curve;
+        }
+    }
+    Handle(Geom_BSplineCurve) c =
+        exactSplineInterpolantUncached(pts, closed, params, conds);
+    if (cache.size() >= 64) cache.erase(cache.begin());
+    cache.push_back({pts, closed, keyConds, c, params});
+    return c;
+}
+
+std::vector<fitspline::Constraint> build2DEndConditions(
+    const std::vector<glm::dvec3>& pts3,
+    const SplineEndCondition& startCond,
+    const SplineEndCondition& endCond) {
+    std::vector<fitspline::Constraint> conds;
+    if ((!startCond.active && !endCond.active) || pts3.size() < 2) return conds;
+    double chord = 0.0;
+    for (size_t k = 1; k < pts3.size(); ++k)
+        chord += glm::length(pts3[k] - pts3[k - 1]);
+    if (chord < 1e-12) return conds;
+    auto push = [&](bool isStart, const SplineEndCondition& c) {
+        fitspline::Constraint fc;
+        fc.index = isStart ? 0 : static_cast<int>(pts3.size()) - 1;
+        fc.d1 = glm::dvec3(c.dir.x, c.dir.y, 0.0) * chord;
+        if (c.g2)
+            fc.d2 = glm::dvec3(c.normal.x, c.normal.y, 0.0) * (c.curvature * chord * chord);
+        conds.push_back(fc);
+    };
+    if (startCond.active) push(true, startCond);
+    if (endCond.active) push(false, endCond);
+    return conds;
+}
+
 } // anonymous
 
 std::vector<glm::vec2> Sketch::interpolate2D(const std::vector<glm::vec2>& ctrl,
                                              int segsPerSpan, bool closed,
-                                             std::vector<int>* spanStartIdx) {
+                                             std::vector<int>* spanStartIdx,
+                                             const SplineEndCondition& startCond,
+                                             const SplineEndCondition& endCond,
+                                             bool useC2) {
     int n = static_cast<int>(ctrl.size());
     if (spanStartIdx) spanStartIdx->clear();
     if (n < 2) return ctrl;
+    const bool wantExact = useC2 || (!closed && (startCond.active || endCond.active));
+    if (wantExact) {
+        constexpr float kTargetSegMm = 0.4f;
+        constexpr int kMaxSegsPerSpan = 200;
+        const int spans = closed ? n : n - 1;
+        auto at = [&](int i) -> glm::vec2 {
+            return closed ? ctrl[((i % n) + n) % n] : ctrl[i];
+        };
+        std::vector<glm::dvec3> pts3;
+        pts3.reserve(static_cast<size_t>(n));
+        for (const glm::vec2& p : ctrl) pts3.emplace_back(p.x, p.y, 0.0);
+        const std::vector<fitspline::Constraint> conds =
+            closed ? std::vector<fitspline::Constraint>{}
+                   : build2DEndConditions(pts3, startCond, endCond);
+        std::vector<double> params;
+        Handle(Geom_BSplineCurve) curve = exactSplineInterpolant(
+            pts3, closed && n >= 3, params, conds.empty() ? nullptr : &conds);
+        const bool smooth = !curve.IsNull() && params.size() == static_cast<size_t>(spans) + 1;
+        std::vector<glm::vec2> out;
+        out.reserve(static_cast<size_t>(spans) * segsPerSpan + 1);
+        for (int s = 0; s < spans; ++s) {
+            const float spanLen = glm::length(at(s + 1) - at(s));
+            const int segs = std::clamp(
+                static_cast<int>(std::ceil(spanLen / kTargetSegMm)),
+                segsPerSpan, kMaxSegsPerSpan);
+            if (spanStartIdx) spanStartIdx->push_back(static_cast<int>(out.size()));
+            for (int i = 0; i < segs; ++i) {
+                if (i == 0) {
+                    out.push_back(at(s));
+                } else if (smooth) {
+                    const double u = params[static_cast<size_t>(s)] +
+                                     (params[static_cast<size_t>(s + 1)] -
+                                      params[static_cast<size_t>(s)]) *
+                                         (static_cast<double>(i) / segs);
+                    const gp_Pnt q = curve->Value(u);
+                    out.emplace_back(static_cast<float>(q.X()), static_cast<float>(q.Y()));
+                } else {
+                    const float t = static_cast<float>(i) / segs;
+                    out.push_back(at(s) * (1.0f - t) + at(s + 1) * t);
+                }
+            }
+        }
+        if (spanStartIdx) spanStartIdx->push_back(static_cast<int>(out.size()));
+        out.push_back(closed ? ctrl[0] : ctrl[n - 1]);
+        return out;
+    }
     auto at = [&](int i) -> glm::vec2 {
         if (closed) return ctrl[((i % n) + n) % n];
         // Open ends: reflect the end point through its neighbour for a
@@ -955,10 +1123,47 @@ std::vector<glm::vec2> Sketch::interpolate2D(const std::vector<glm::vec2>& ctrl,
 }
 
 std::vector<CurvatureCombSample> Sketch::curvatureComb2D(
-    const std::vector<glm::vec2>& ctrl, int samplesPerSpan, bool closed) {
+    const std::vector<glm::vec2>& ctrl, int samplesPerSpan, bool closed,
+    const SplineEndCondition& startCond, const SplineEndCondition& endCond,
+    bool useC2) {
     std::vector<CurvatureCombSample> out;
     const int n = static_cast<int>(ctrl.size());
     if (n < 2 || samplesPerSpan < 1) return out;
+    const bool wantExact = useC2 || (!closed && (startCond.active || endCond.active));
+    if (wantExact) {
+        const int spans = closed ? n : n - 1;
+        std::vector<glm::dvec3> pts3;
+        pts3.reserve(static_cast<size_t>(n));
+        for (const glm::vec2& p : ctrl) pts3.emplace_back(p.x, p.y, 0.0);
+        const std::vector<fitspline::Constraint> conds =
+            closed ? std::vector<fitspline::Constraint>{}
+                   : build2DEndConditions(pts3, startCond, endCond);
+        std::vector<double> params;
+        Handle(Geom_BSplineCurve) curve = exactSplineInterpolant(
+            pts3, closed && n >= 3, params, conds.empty() ? nullptr : &conds);
+        if (!curve.IsNull() && params.size() == static_cast<size_t>(spans) + 1) {
+            auto sampleAt = [&](double u) {
+                gp_Pnt p; gp_Vec d1, d2;
+                curve->D2(u, p, d1, d2);
+                const double speed = std::hypot(d1.X(), d1.Y());
+                if (speed < 1e-12) return;
+                CurvatureCombSample cs;
+                cs.point = glm::dvec2(p.X(), p.Y());
+                cs.normal = glm::dvec2(-d1.Y(), d1.X()) / speed;
+                cs.curvature = (d1.X() * d2.Y() - d1.Y() * d2.X()) / (speed * speed * speed);
+                out.push_back(cs);
+            };
+            out.reserve(static_cast<size_t>(spans) * samplesPerSpan + 1);
+            for (int s = 0; s < spans; ++s) {
+                const double u0 = params[static_cast<size_t>(s)];
+                const double u1 = params[static_cast<size_t>(s + 1)];
+                for (int i = 0; i < samplesPerSpan; ++i)
+                    sampleAt(u0 + (u1 - u0) * (static_cast<double>(i) / samplesPerSpan));
+            }
+            sampleAt(params.back());
+            return out;
+        }
+    }
     auto at = [&](int i) -> glm::dvec2 {
         if (closed) return glm::dvec2(ctrl[((i % n) + n) % n]);
         if (i < 0) return glm::dvec2(ctrl[0]) * 2.0 - glm::dvec2(ctrl[1]);
@@ -1026,7 +1231,9 @@ std::vector<CurvatureCombSample> Sketch::curvatureComb(
         if (p) ctrl.push_back(p->pos);
     }
     if (ctrl.size() < 2) return {};
-    return curvatureComb2D(ctrl, samplesPerSpan, closedSp);
+    SplineEndCondition startCond, endCond;
+    splineEndConditions(sp, startCond, endCond);
+    return curvatureComb2D(ctrl, samplesPerSpan, closedSp, startCond, endCond, sp.isC2);
 }
 
 // GeomAPI_PointsToBSpline is a least-squares fit whose cost climbs steeply with
@@ -1165,13 +1372,291 @@ std::vector<glm::vec2> Sketch::sampleSpline2D(const SketchSpline& sp,
         usedIds.push_back(ids[k]);
     }
     if (ctrl.size() < 2) return {};
-    if (!ctrlSampleIdx && !ctrlIds) return interpolate2D(ctrl, segsPerSpan, closedSp);
-    std::vector<glm::vec2> out = interpolate2D(ctrl, segsPerSpan, closedSp, ctrlSampleIdx);
+    SplineEndCondition startCond, endCond;
+    splineEndConditions(sp, startCond, endCond);
+    if (!ctrlSampleIdx && !ctrlIds)
+        return interpolate2D(ctrl, segsPerSpan, closedSp, nullptr, startCond, endCond, sp.isC2);
+    std::vector<glm::vec2> out =
+        interpolate2D(ctrl, segsPerSpan, closedSp, ctrlSampleIdx, startCond, endCond, sp.isC2);
     if (ctrlIds) {
         *ctrlIds = usedIds;
         if (closedSp) ctrlIds->push_back(usedIds.front());
     }
     return out;
+}
+
+// --- Spline Tangent/G2 contacts ---------------------------------------------
+
+namespace {
+
+struct CurveContact {
+    bool valid = false;
+    glm::dvec2 point{0.0};
+    glm::dvec2 tangent{0.0};
+    double curvature = 0.0;
+    glm::dvec2 normal{0.0};
+};
+
+bool mengerCurvature(const glm::dvec2& a, const glm::dvec2& b,
+                     const glm::dvec2& c, double& kappa, glm::dvec2& toCenter) {
+    const glm::dvec2 ab = b - a, bc = c - b, ac = c - a;
+    const double lab = glm::length(ab), lbc = glm::length(bc), lac = glm::length(ac);
+    if (lab < 1e-12 || lbc < 1e-12 || lac < 1e-12) return false;
+    const double cross = ab.x * bc.y - ab.y * bc.x;
+    kappa = 2.0 * std::abs(cross) / (lab * lbc * lac);
+    const glm::dvec2 travel = ac / lac;
+    toCenter = (cross > 0.0) ? glm::dvec2(-travel.y, travel.x)
+                             : glm::dvec2(travel.y, -travel.x);
+    return true;
+}
+
+CurveContact curveContact(const Sketch& sk, int curveId, glm::vec2 probe) {
+    CurveContact out;
+    const glm::dvec2 p(probe.x, probe.y);
+    for (const auto& line : sk.getLines()) {
+        if (line.id != curveId) continue;
+        const SketchPoint* a = sk.getPoint(line.startPointId);
+        const SketchPoint* b = sk.getPoint(line.endPointId);
+        if (!a || !b) return out;
+        const glm::dvec2 dir = glm::dvec2(b->pos.x, b->pos.y) - glm::dvec2(a->pos.x, a->pos.y);
+        const double len = glm::length(dir);
+        if (len < 1e-12) return out;
+        out.tangent = dir / len;
+        out.point = glm::dvec2(a->pos.x, a->pos.y) +
+                    out.tangent * glm::dot(p - glm::dvec2(a->pos.x, a->pos.y), out.tangent);
+        out.curvature = 0.0;
+        out.normal = glm::dvec2(0.0);
+        out.valid = true;
+        return out;
+    }
+    for (const auto& circle : sk.getCircles()) {
+        if (circle.id != curveId) continue;
+        const SketchPoint* c = sk.getPoint(circle.centerPointId);
+        if (!c || circle.radius <= 0.0) return out;
+        glm::dvec2 radial = p - glm::dvec2(c->pos.x, c->pos.y);
+        if (glm::length(radial) < 1e-12) radial = glm::dvec2(1.0, 0.0);
+        radial = glm::normalize(radial);
+        out.point = glm::dvec2(c->pos.x, c->pos.y) + radial * circle.radius;
+        out.tangent = glm::dvec2(-radial.y, radial.x);
+        out.curvature = 1.0 / circle.radius;
+        out.normal = -radial;
+        out.valid = true;
+        return out;
+    }
+    for (const auto& arc : sk.getArcs()) {
+        if (arc.id != curveId) continue;
+        const SketchPoint* c = sk.getPoint(arc.centerPointId);
+        if (!c || arc.radius <= 0.0) return out;
+        glm::dvec2 radial = p - glm::dvec2(c->pos.x, c->pos.y);
+        if (glm::length(radial) < 1e-12) radial = glm::dvec2(1.0, 0.0);
+        radial = glm::normalize(radial);
+        out.point = glm::dvec2(c->pos.x, c->pos.y) + radial * arc.radius;
+        out.tangent = glm::dvec2(-radial.y, radial.x);
+        out.curvature = 1.0 / arc.radius;
+        out.normal = -radial;
+        out.valid = true;
+        return out;
+    }
+    for (const auto& sp : sk.getSplines()) {
+        if (sp.id != curveId) continue;
+        const auto& ids = sp.controlPointIds;
+        const bool closedSp = ids.size() > 2 && ids.front() == ids.back();
+        std::vector<glm::vec2> ctrl;
+        const size_t nCtrl = ids.size() - (closedSp ? 1 : 0);
+        ctrl.reserve(nCtrl);
+        for (size_t k = 0; k < nCtrl; ++k) {
+            const SketchPoint* cp = sk.getPoint(ids[k]);
+            if (cp) ctrl.push_back(cp->pos);
+        }
+        // Sample free shape without contact conditions to prevent recursion.
+        const std::vector<glm::vec2> samp =
+            Sketch::interpolate2D(ctrl, 24, closedSp, nullptr, {}, {}, sp.isC2);
+        if (samp.size() < 2) return out;
+        size_t best = 0;
+        double bestD = std::numeric_limits<double>::max();
+        for (size_t i = 0; i < samp.size(); ++i) {
+            const double d = glm::length(glm::dvec2(samp[i].x, samp[i].y) - p);
+            if (d < bestD) { bestD = d; best = i; }
+        }
+        size_t seg = best;
+        glm::dvec2 q(samp[best].x, samp[best].y);
+        bestD = glm::length(q - p);
+        for (size_t s = (best > 0 ? best - 1 : 0);
+             s + 1 < samp.size() && s <= best + 1; ++s) {
+            const glm::dvec2 a(samp[s].x, samp[s].y);
+            const glm::dvec2 b(samp[s + 1].x, samp[s + 1].y);
+            const glm::dvec2 ab = b - a;
+            const double len2 = glm::dot(ab, ab);
+            if (len2 < 1e-18) continue;
+            const double t = std::clamp(glm::dot(p - a, ab) / len2, 0.0, 1.0);
+            const glm::dvec2 cand = a + ab * t;
+            const double d = glm::length(cand - p);
+            if (d < bestD) { bestD = d; seg = s; q = cand; }
+        }
+        out.point = q;
+        out.tangent = glm::dvec2(samp[seg + 1].x - samp[seg].x,
+                                 samp[seg + 1].y - samp[seg].y);
+        if (glm::length(out.tangent) < 1e-12) return out;
+        out.tangent = glm::normalize(out.tangent);
+        if (samp.size() >= 3) {
+            const size_t mid = std::min(seg + 1, samp.size() - 2);
+            const size_t lo = mid > 0 ? mid - 1 : 0;
+            const size_t hi = std::min(mid + 1, samp.size() - 1);
+            mengerCurvature(glm::dvec2(samp[lo].x, samp[lo].y),
+                            glm::dvec2(samp[mid].x, samp[mid].y),
+                            glm::dvec2(samp[hi].x, samp[hi].y),
+                            out.curvature, out.normal);
+        }
+        out.valid = true;
+        return out;
+    }
+    return out;
+}
+
+int splineContactEnd(const Sketch& sk, int curveId,
+                     const SketchPoint* pStart, const SketchPoint* pEnd,
+                     CurveContact& outContact) {
+    const CurveContact cs = curveContact(sk, curveId, pStart->pos);
+    const CurveContact ce = curveContact(sk, curveId, pEnd->pos);
+    if (!cs.valid && !ce.valid) return -1;
+    const double ds = cs.valid
+        ? glm::length(cs.point - glm::dvec2(pStart->pos.x, pStart->pos.y))
+        : std::numeric_limits<double>::max();
+    const double de = ce.valid
+        ? glm::length(ce.point - glm::dvec2(pEnd->pos.x, pEnd->pos.y))
+        : std::numeric_limits<double>::max();
+    if (cs.valid && ds <= de) { outContact = cs; return pStart->id; }
+    outContact = ce;
+    return pEnd->id;
+}
+
+} // anonymous
+
+void Sketch::splineEndConditions(const SketchSpline& sp,
+                                 SplineEndCondition& start,
+                                 SplineEndCondition& end) const {
+    start = SplineEndCondition();
+    end = SplineEndCondition();
+    const auto& ids = sp.controlPointIds;
+    if (ids.size() < 2) return;
+    const bool closedSp = ids.size() > 2 && ids.front() == ids.back();
+    if (closedSp) return;
+    bool anyContact = false;
+    for (const auto& c : m_constraints)
+        if ((c.type == ConstraintType::Tangent || c.type == ConstraintType::G2) &&
+            c.entityA == sp.id) { anyContact = true; break; }
+    if (!anyContact) return;
+    const SketchPoint* pStart = getPoint(ids.front());
+    const SketchPoint* pEnd = getPoint(ids.back());
+    if (!pStart || !pEnd) return;
+    std::vector<glm::vec2> ctrl;
+    ctrl.reserve(ids.size());
+    for (int id : ids) {
+        const SketchPoint* cp = getPoint(id);
+        if (cp) ctrl.push_back(cp->pos);
+    }
+    const std::vector<glm::vec2> plain =
+        interpolate2D(ctrl, 8, false, nullptr, {}, {}, sp.isC2);
+    if (plain.size() < 2) return;
+    const glm::dvec2 tanStart(plain[1].x - plain[0].x, plain[1].y - plain[0].y);
+    const glm::dvec2 tanEnd(plain.back().x - plain[plain.size() - 2].x,
+                            plain.back().y - plain[plain.size() - 2].y);
+
+    for (const auto& c : m_constraints) {
+        if (c.type != ConstraintType::Tangent && c.type != ConstraintType::G2)
+            continue;
+        if (c.entityA != sp.id || c.entityB < 0) continue;
+        CurveContact cc;
+        const int endId = splineContactEnd(*this, c.entityB, pStart, pEnd, cc);
+        if (endId < 0 || !cc.valid) continue;
+        const bool atStart = (endId == pStart->id);
+        const glm::dvec2& natural = atStart ? tanStart : tanEnd;
+        if (glm::length(natural) < 1e-12) continue;
+        SplineEndCondition cond;
+        cond.active = true;
+        cond.g2 = (c.type == ConstraintType::G2);
+        cond.dir = cc.tangent;
+        if (glm::dot(cond.dir, natural) < 0.0) cond.dir = -cond.dir;
+        cond.curvature = cc.curvature;
+        cond.normal = cc.normal;
+        if (atStart) start = cond;
+        else end = cond;
+    }
+}
+
+void Sketch::enforceSplineContacts() {
+    for (auto& c : m_constraints) {
+        if (c.type != ConstraintType::Tangent && c.type != ConstraintType::G2)
+            continue;
+        const SketchSpline* sp = nullptr;
+        for (const auto& s : m_splines)
+            if (s.id == c.entityA) { sp = &s; break; }
+        if (!sp) continue;
+        const auto& ids = sp->controlPointIds;
+        if (ids.size() < 2 || (ids.size() > 2 && ids.front() == ids.back())) {
+            c.isSatisfied = false;
+            continue;
+        }
+        SketchPoint* pStart = findPoint(ids.front());
+        SketchPoint* pEnd = findPoint(ids.back());
+        if (!pStart || !pEnd) continue;
+        CurveContact cc;
+        const int endId = splineContactEnd(*this, c.entityB, pStart, pEnd, cc);
+        if (endId < 0 || !cc.valid) continue;
+        const glm::vec2 contact(static_cast<float>(cc.point.x),
+                                static_cast<float>(cc.point.y));
+        bool locked = false;
+        for (const auto& f : m_constraints)
+            if (f.type == ConstraintType::Fixed && f.entityA == endId) {
+                locked = true;
+                break;
+            }
+        if (!locked) {
+            for (const auto& l : m_lines)
+                if (l.id == c.entityB && (l.startPointId == endId || l.endPointId == endId))
+                    locked = true;
+            for (const auto& a : m_arcs)
+                if (a.id == c.entityB && (a.startPointId == endId || a.endPointId == endId))
+                    locked = true;
+            for (const auto& s : m_splines)
+                if (s.id == c.entityB && !s.controlPointIds.empty() &&
+                    (s.controlPointIds.front() == endId || s.controlPointIds.back() == endId))
+                    locked = true;
+        }
+        if (!locked) movePoint(endId, contact);
+        const SketchPoint* after = getPoint(endId);
+        const double dist = glm::length(cc.point - glm::dvec2(after->pos.x, after->pos.y));
+        c.isSatisfied = dist < 1e-4;
+    }
+}
+
+std::vector<fitspline::Constraint> Sketch::worldSplineEndConditions(
+    const SketchSpline& sp, const std::vector<glm::dvec3>& pts3) const {
+    std::vector<fitspline::Constraint> conds;
+    if (pts3.size() < 2) return conds;
+    SplineEndCondition sc, ec;
+    splineEndConditions(sp, sc, ec);
+    if (!sc.active && !ec.active) return conds;
+    double chord = 0.0;
+    for (size_t k = 1; k < pts3.size(); ++k)
+        chord += glm::length(pts3[k] - pts3[k - 1]);
+    if (chord < 1e-12) return conds;
+    const gp_Ax3& ax = m_plane.Position();
+    auto worldDir = [&](const glm::dvec2& d) {
+        return glm::dvec3(d.x * ax.XDirection().X() + d.y * ax.YDirection().X(),
+                          d.x * ax.XDirection().Y() + d.y * ax.YDirection().Y(),
+                          d.x * ax.XDirection().Z() + d.y * ax.YDirection().Z());
+    };
+    auto push = [&](bool isStart, const SplineEndCondition& c) {
+        fitspline::Constraint fc;
+        fc.index = isStart ? 0 : static_cast<int>(pts3.size()) - 1;
+        fc.d1 = worldDir(c.dir) * chord;
+        if (c.g2) fc.d2 = worldDir(c.normal) * (c.curvature * chord * chord);
+        conds.push_back(fc);
+    };
+    if (sc.active) push(true, sc);
+    if (ec.active) push(false, ec);
+    return conds;
 }
 
 Handle(Geom_BSplineCurve) Sketch::splineCurve(std::vector<glm::vec2> samp) const {
@@ -2210,8 +2695,28 @@ std::vector<TopoDS_Wire> Sketch::buildCurveWires() const {
                 if (cp) ctrl.push_back(cp->pos);
             }
             if (ctrl.size() < 2) continue;
-            std::vector<glm::vec2> pts = interpolate2D(ctrl, 16, closedSp);
-            Handle(Geom_BSplineCurve) curve = splineCurve(pts);
+            SplineEndCondition sc, ec;
+            splineEndConditions(sp, sc, ec);
+            Handle(Geom_BSplineCurve) curve;
+            if (sp.isC2 || (!closedSp && (sc.active || ec.active))) {
+                std::vector<glm::dvec3> pts3;
+                pts3.reserve(ctrl.size());
+                for (const glm::vec2& p : ctrl) {
+                    const gp_Pnt w = sketchToWorld(p);
+                    pts3.emplace_back(w.X(), w.Y(), w.Z());
+                }
+                const std::vector<fitspline::Constraint> conds =
+                    closedSp ? std::vector<fitspline::Constraint>{}
+                             : worldSplineEndConditions(sp, pts3);
+                std::vector<double> params;
+                curve = exactSplineInterpolant(
+                    pts3, closedSp, params, conds.empty() ? nullptr : &conds);
+                if (!curve.IsNull())
+                    curve = Handle(Geom_BSplineCurve)::DownCast(curve->Copy());
+            } else {
+                std::vector<glm::vec2> pts = interpolate2D(ctrl, 16, closedSp);
+                curve = splineCurve(pts);
+            }
             if (curve.IsNull()) continue;
             BRepBuilderAPI_MakeEdge mk(curve);
             if (mk.IsDone()) addEdge(mk.Edge());
@@ -2730,7 +3235,40 @@ std::vector<TopoDS_Wire> Sketch::buildWires() const {
             if (fromPt == es.endPtId && !closedSp)
                 std::reverse(samp.begin(), samp.end());
             try {
-                const Handle(Geom_BSplineCurve) curve = splineCurve(samp);
+                Handle(Geom_BSplineCurve) curve;
+                if (!subEdge) {
+                    SplineEndCondition sc, ec;
+                    splineEndConditions(sp, sc, ec);
+                    if (sp.isC2 || (!closedSp && (sc.active || ec.active))) {
+                        std::vector<glm::dvec3> pts3;
+                        const size_t nCtrl = sp.controlPointIds.size() - (closedSp ? 1 : 0);
+                        pts3.reserve(nCtrl);
+                        for (size_t k = 0; k < nCtrl; ++k) {
+                            const SketchPoint* cp = getPoint(sp.controlPointIds[k]);
+                            if (!cp) continue;
+                            const gp_Pnt w = sketchToWorld(cp->pos);
+                            pts3.emplace_back(w.X(), w.Y(), w.Z());
+                        }
+                        const std::vector<fitspline::Constraint> fwdConds =
+                            closedSp ? std::vector<fitspline::Constraint>{}
+                                     : worldSplineEndConditions(sp, pts3);
+                        std::vector<fitspline::Constraint> conds = fwdConds;
+                        if (fromPt == es.endPtId && !closedSp) {
+                            std::reverse(pts3.begin(), pts3.end());
+                            const int lastIdx = static_cast<int>(pts3.size()) - 1;
+                            for (auto& fc : conds) {
+                                fc.index = lastIdx - fc.index;
+                                fc.d1 = -fc.d1;
+                            }
+                        }
+                        std::vector<double> params;
+                        curve = exactSplineInterpolant(
+                            pts3, closedSp, params, conds.empty() ? nullptr : &conds);
+                        if (!curve.IsNull())
+                            curve = Handle(Geom_BSplineCurve)::DownCast(curve->Copy());
+                    }
+                }
+                if (curve.IsNull()) curve = splineCurve(samp);
                 if (curve.IsNull()) return false;
                 BRepBuilderAPI_MakeEdge mk(curve);
                 if (!mk.IsDone()) return false;

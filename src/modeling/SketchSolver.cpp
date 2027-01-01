@@ -92,8 +92,17 @@ bool SketchSolver::solve(Sketch& sketch, int maxIterations, double tolerance) {
             case ConstraintType::Fixed:
                 numEquations += 2; // x and y fixed
                 break;
-            case ConstraintType::Tangent:
-                numEquations += 1;
+            case ConstraintType::Tangent: {
+                // Spline variant (entityA = spline id) is enforced by
+                // Sketch::enforceSplineContacts after the solver, 0 equations.
+                bool splineA = false;
+                for (const auto& sp : sketch.getSplines())
+                    if (sp.id == c.entityA) { splineA = true; break; }
+                if (!splineA) numEquations += 1;
+                break;
+            }
+            case ConstraintType::G2:
+                // Spline end curvature contact: post-pass only.
                 break;
             case ConstraintType::Equal:
                 numEquations += 1;
@@ -279,12 +288,14 @@ bool SketchSolver::solve(Sketch& sketch, int maxIterations, double tolerance) {
                 c.isSatisfied = true;
             }
             refreshReferenceValues();
+            sketch.enforceSplineContacts();
             return true;
         }
     }
 
     runawayAndUndone();
     refreshReferenceValues();
+    sketch.enforceSplineContacts();
     return false;
 }
 
@@ -458,9 +469,7 @@ double SketchSolver::computeError(const Constraint& c, const Sketch& sketch) con
         }
 
         case ConstraintType::Tangent: {
-            // Tangent between arc (entityA) and line (entityB)
-            // The arc's endpoint should lie on the line, and the line direction
-            // should be perpendicular to the radius at that point
+            // Tangent between arc/circle (entityA) and line (entityB).
             const auto& arcs = sketch.getArcs();
             const auto& lines = sketch.getLines();
 
@@ -473,15 +482,27 @@ double SketchSolver::computeError(const Constraint& c, const Sketch& sketch) con
             for (const auto& l : lines) {
                 if (l.id == c.entityB) { line = &l; break; }
             }
+            // A full circle is as valid a tangent partner as an arc.
+            int curveCenterId = arc ? arc->centerPointId : -1;
+            double curveRadius = arc ? arc->radius : 0.0;
+            if (!arc) {
+                for (const auto& ci : sketch.getCircles()) {
+                    if (ci.id == c.entityA) {
+                        curveCenterId = ci.centerPointId;
+                        curveRadius = ci.radius;
+                        break;
+                    }
+                }
+            }
 
-            if (!arc || !line) return 0.0;
+            if (curveCenterId < 0 || !line) return 0.0;
 
-            const SketchPoint* arcCenter = sketch.getPoint(arc->centerPointId);
+            const SketchPoint* arcCenter = sketch.getPoint(curveCenterId);
             const SketchPoint* lineStart = sketch.getPoint(line->startPointId);
             const SketchPoint* lineEnd = sketch.getPoint(line->endPointId);
             if (!arcCenter || !lineStart || !lineEnd) return 0.0;
 
-            // Distance from arc center to line should equal arc radius
+            // Distance from center to line should equal radius
             glm::vec2 lineDir = lineEnd->pos - lineStart->pos;
             float lineLen = glm::length(lineDir);
             if (lineLen < 1e-10f) return 0.0;
@@ -491,8 +512,12 @@ double SketchSolver::computeError(const Constraint& c, const Sketch& sketch) con
             glm::vec2 toCenter = arcCenter->pos - lineStart->pos;
             float dist = std::abs(toCenter.x * (-lineDir.y) + toCenter.y * lineDir.x);
 
-            return static_cast<double>(dist - static_cast<float>(arc->radius));
+            return static_cast<double>(dist - static_cast<float>(curveRadius));
         }
+
+        case ConstraintType::G2:
+            // Spline end curvature contact: post-pass owns it.
+            return 0.0;
 
         case ConstraintType::Equal: {
             // entityA/entityB are EITHER two line ids (equal length) OR two
@@ -858,7 +883,7 @@ void SketchSolver::applyCorrection(const Constraint& c, Sketch& sketch, double e
         }
 
         case ConstraintType::Tangent: {
-            // Move the arc center so its distance to the line equals the radius
+            // Move the arc/circle (or line) so center distance to line equals radius
             const auto& arcs = sketch.getArcs();
             const auto& lines = sketch.getLines();
 
@@ -872,9 +897,18 @@ void SketchSolver::applyCorrection(const Constraint& c, Sketch& sketch, double e
                 if (l.id == c.entityB) { line = &l; break; }
             }
 
-            if (!arc || !line) return;
+            const SketchCircle* circle = nullptr;
+            if (!arc) {
+                for (const auto& ci : sketch.getCircles()) {
+                    if (ci.id == c.entityA) { circle = &ci; break; }
+                }
+            }
 
-            const SketchPoint* arcCenter = sketch.getPoint(arc->centerPointId);
+            if ((!arc && !circle) || !line) return;
+
+            const int centerId = arc ? arc->centerPointId : circle->centerPointId;
+            const double curveRadius = arc ? arc->radius : circle->radius;
+            const SketchPoint* arcCenter = sketch.getPoint(centerId);
             const SketchPoint* lineStart = sketch.getPoint(line->startPointId);
             const SketchPoint* lineEnd = sketch.getPoint(line->endPointId);
             if (!arcCenter || !lineStart || !lineEnd) return;
@@ -890,14 +924,44 @@ void SketchSolver::applyCorrection(const Constraint& c, Sketch& sketch, double e
             float signedDist = toCenter.x * normal.x + toCenter.y * normal.y;
 
             // We want |signedDist| == radius. Preserve the sign.
-            float targetDist = static_cast<float>(arc->radius);
+            float targetDist = static_cast<float>(curveRadius);
             if (signedDist < 0.0f) targetDist = -targetDist;
 
             float correction = targetDist - signedDist;
-            glm::vec2 newCenter = arcCenter->pos + normal * correction;
-            sketch.movePoint(arc->centerPointId, newCenter);
+            if (arc) {
+                glm::vec2 newCenter = arcCenter->pos + normal * correction;
+                sketch.movePoint(centerId, newCenter);
+                break;
+            }
+            // Circle: whichever side is free moves. A Fixed centre leaves the
+            // whole correction to the line (and vice versa); both free -> half
+            // each, so neither jumps across the sketch.
+            auto isFixed = [&](int pid) {
+                for (const auto& f : sketch.getConstraints())
+                    if (f.type == ConstraintType::Fixed && f.entityA == pid)
+                        return true;
+                return false;
+            };
+            const bool centerFixed = isFixed(centerId);
+            const bool lineFixed = isFixed(line->startPointId) || isFixed(line->endPointId);
+            float centerShare = 0.5f;
+            if (centerFixed && !lineFixed) centerShare = 0.0f;
+            else if (lineFixed && !centerFixed) centerShare = 1.0f;
+            if (centerShare > 0.0f)
+                sketch.movePoint(centerId, arcCenter->pos + normal * (correction * centerShare));
+            if (centerShare < 1.0f) {
+                const glm::vec2 shift = -normal * (correction * (1.0f - centerShare));
+                const glm::vec2 p0 = lineStart->pos + shift;
+                const glm::vec2 p1 = lineEnd->pos + shift;
+                sketch.movePoint(line->startPointId, p0);
+                sketch.movePoint(line->endPointId, p1);
+            }
             break;
         }
+
+        case ConstraintType::G2:
+            // Spline end curvature contact: post-pass owns it.
+            break;
 
         case ConstraintType::Equal: {
             // Circle/arc pair → equalise radii to their average (radii live in

@@ -1,5 +1,6 @@
 #pragma once
 #include "SketchConstraints.h"
+#include "FitSpline.h"
 #include <glm/glm.hpp>
 #include <cstdint>
 #include <vector>
@@ -69,6 +70,17 @@ struct SketchSpline {
     int id;
     std::vector<int> controlPointIds;
     bool isConstruction = false;
+    bool isC2 = false; // Opt-in C2 chord-length interpolant (FitSpline); false keeps Catmull-Rom.
+};
+
+// End-derivative condition for the interpolating spline: a Tangent or G2
+// constraint snaps a spline END onto another curve.
+struct SplineEndCondition {
+    bool active = false;
+    glm::dvec2 dir{0.0};
+    double curvature = 0.0;
+    bool g2 = false;
+    glm::dvec2 normal{0.0};
 };
 
 struct CurvatureCombSample {
@@ -189,15 +201,27 @@ public:
     Handle(Geom_BSplineCurve) splineCurve(std::vector<glm::vec2> samples) const;
     // Interpolate a smooth curve through raw 2D positions (no sketch points
     // needed) - used for the live in-progress spline preview. Falls back to
-    // the input polyline on failure.
+    // the input polyline on failure. Uses Catmull-Rom unless `useC2` is true
+    // or a Tangent/G2 end condition is active.
     static std::vector<glm::vec2> interpolate2D(
         const std::vector<glm::vec2>& ctrl, int segsPerSpan = 12,
-        bool closed = false, std::vector<int>* spanStartIdx = nullptr);
-    // Curvature comb samples along Materializr's centripetal Catmull-Rom
-    // spline (finite-difference d1/d2 inside each span).
+        bool closed = false, std::vector<int>* spanStartIdx = nullptr,
+        const SplineEndCondition& startCond = SplineEndCondition(),
+        const SplineEndCondition& endCond = SplineEndCondition(),
+        bool useC2 = false);
+    // Fill `start`/`end` from the sketch's Tangent/G2 constraints on `sp`.
+    void splineEndConditions(const SketchSpline& sp, SplineEndCondition& start,
+                             SplineEndCondition& end) const;
+    // Post-solver pass for Tangent/G2 constraints with a spline in entityA.
+    void enforceSplineContacts();
+    // Curvature comb samples along the spline (Catmull-Rom by default, or
+    // exact C2 interpolant when `useC2` or end conditions are active).
     static std::vector<CurvatureCombSample> curvatureComb2D(
         const std::vector<glm::vec2>& ctrl, int samplesPerSpan = 16,
-        bool closed = false);
+        bool closed = false,
+        const SplineEndCondition& startCond = SplineEndCondition(),
+        const SplineEndCondition& endCond = SplineEndCondition(),
+        bool useC2 = false);
     std::vector<CurvatureCombSample> curvatureComb(
         const SketchSpline& sp, int samplesPerSpan = 16) const;
 
@@ -661,6 +685,10 @@ public:
     int  getNextConstraintId() const { return m_nextConstraintId; }
 
 private:
+    // fitspline end-derivative rows in world coordinates for exact B-spline edges.
+    std::vector<fitspline::Constraint> worldSplineEndConditions(
+        const SketchSpline& sp, const std::vector<glm::dvec3>& pts3) const;
+
     // Move a point that may be an arc endpoint, then recompute each affected
     // arc's centre+radius so the arc keeps its original swept angle with the
     // (unmoved) opposite endpoint. Used by the size-edit mutators above so
