@@ -970,6 +970,15 @@ add_executable(test_surface_ops test_surface_ops.cpp)
 target_link_libraries(test_surface_ops PRIVATE materializr_core gtest gtest_main)
 add_test(NAME test_surface_ops COMMAND test_surface_ops)
 
+# test_surface_workflow - save/reopen round-trips + interactive controllers
+add_executable(test_surface_workflow
+    test_surface_workflow.cpp
+    ${CMAKE_SOURCE_DIR}/src/app/SurfaceEditControllers.cpp
+    ${CMAKE_SOURCE_DIR}/src/app/TrimSurfaceController.cpp
+)
+target_link_libraries(test_surface_workflow PRIVATE materializr_core gtest gtest_main)
+add_test(NAME test_surface_workflow COMMAND test_surface_workflow)
+
 # test_offset_face - Offset Face core: face normal offset with neighbour
 # extension, adjacent blend removal on outward moves (Fusion-style)
 add_executable(test_offset_face test_offset_face.cpp)
