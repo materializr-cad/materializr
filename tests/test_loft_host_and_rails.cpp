@@ -15,6 +15,7 @@
 #include <BRepBndLib.hxx>
 #include <BRepCheck_Analyzer.hxx>
 #include <BRepGProp.hxx>
+#include <BRepGProp_Face.hxx>
 #include <GProp_GProps.hxx>
 #include <BRepAlgoAPI_Section.hxx>
 #include <BRepPrimAPI_MakeCylinder.hxx>
@@ -495,4 +496,39 @@ TEST(LoftGuides, RoundedEdgeWingPreservesEndArcRadiusWithoutPinching) {
     ASSERT_GT(hits, 0);
     EXPECT_NEAR(zMaxNearEdge - zMinNearEdge, 2.0, 0.05)
         << "leading edge arc stretched and pinched the wing edge";
+
+    // Both solid and open surface-shell lofts must orient top/bottom flat
+    // faces outward (top at z=+1 -> normal +Z, bottom at z=-1 -> normal -Z).
+    for (bool solidMode : {true, false}) {
+        Document d2;
+        LoftOp op2;
+        op2.addProfile(w0, h0, -1, false);
+        op2.addProfile(w1, h1, -1, false);
+        op2.addGuide(ground->buildCurveWire(eL));
+        op2.addGuide(ground->buildCurveWire(eR));
+        op2.setSolid(solidMode);
+        ASSERT_TRUE(op2.execute(d2)) << "solid=" << solidMode;
+        const TopoDS_Shape s2 = d2.getBody(d2.getAllBodyIds().front());
+        int topChecked = 0, botChecked = 0;
+        for (TopExp_Explorer ex(s2, TopAbs_FACE); ex.More(); ex.Next()) {
+            const TopoDS_Face f = TopoDS::Face(ex.Current());
+            BRepGProp_Face gf(f);
+            double u1, u2, v1, v2;
+            gf.Bounds(u1, u2, v1, v2);
+            gp_Pnt fp;
+            gp_Vec fn;
+            gf.Normal(0.5 * (u1 + u2), 0.5 * (v1 + v2), fp, fn);
+            if (fn.Magnitude() < 1e-9) continue;
+            fn.Normalize();
+            if (std::abs(fp.Z() - 1.0) < 0.05 && std::abs(fn.Z()) > 0.9) {
+                EXPECT_GT(fn.Z(), 0.9) << "top face normal inverted (solid=" << solidMode << ")";
+                ++topChecked;
+            } else if (std::abs(fp.Z() + 1.0) < 0.05 && std::abs(fn.Z()) > 0.9) {
+                EXPECT_LT(fn.Z(), -0.9) << "bottom face normal inverted (solid=" << solidMode << ")";
+                ++botChecked;
+            }
+        }
+        EXPECT_GT(topChecked, 0) << "solid=" << solidMode;
+        EXPECT_GT(botChecked, 0) << "solid=" << solidMode;
+    }
 }

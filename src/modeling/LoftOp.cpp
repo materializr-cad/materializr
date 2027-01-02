@@ -7,6 +7,7 @@
 #include <BRepAdaptor_Curve.hxx>
 #include <BRepCheck_Analyzer.hxx>
 #include <BRepGProp.hxx>
+#include <BRepGProp_Face.hxx>
 #include <BRepOffsetAPI_ThruSections.hxx>
 #include <GeomAbs_CurveType.hxx>
 #include <GProp_GProps.hxx>
@@ -1057,11 +1058,35 @@ TopoDS_Shape guidedTwoSectionLoft(const TopoDS_Wire& w0, const TopoDS_Wire& w1,
             for (const auto& sw : stations) thru.AddWire(sw);
             thru.Build();
             if (!thru.IsDone() || thru.Shape().IsNull()) return TopoDS_Shape();
-            const TopoDS_Shape s = thru.Shape();
+            TopoDS_Shape s = thru.Shape();
             if (solid) {
                 GProp_GProps gp;
                 BRepGProp::VolumeProperties(s, gp);
+                if (gp.Mass() < -1e-6) {
+                    s.Reverse();
+                    BRepGProp::VolumeProperties(s, gp);
+                }
                 if (gp.Mass() < 1e-6) return TopoDS_Shape();
+            } else {
+                // Orient open surface shells so face normals point outward away
+                // from the loft's centreline rather than inward (which makes
+                // Sketch-on-Face spin the camera to the underside).
+                const gp_Pnt midCenter = frames[K / 2].M;
+                double outwardVote = 0.0;
+                for (TopExp_Explorer ex(s, TopAbs_FACE); ex.More(); ex.Next()) {
+                    const TopoDS_Face f = TopoDS::Face(ex.Current());
+                    BRepGProp_Face gf(f);
+                    double u1, u2, v1, v2;
+                    gf.Bounds(u1, u2, v1, v2);
+                    gp_Pnt fp;
+                    gp_Vec fn;
+                    gf.Normal(0.5 * (u1 + u2), 0.5 * (v1 + v2), fp, fn);
+                    if (fn.Magnitude() > 1e-9) {
+                        fn.Normalize();
+                        outwardVote += gp_Vec(midCenter, fp).Dot(fn);
+                    }
+                }
+                if (outwardVote < 0.0) s.Reverse();
             }
             if (!BRepCheck_Analyzer(s).IsValid()) return TopoDS_Shape();
             return s;

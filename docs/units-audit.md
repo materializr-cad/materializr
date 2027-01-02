@@ -450,8 +450,8 @@ classifier is heuristic; rows it cannot decide are pinned in the script's OVERRI
 | comment | src/app/Application_Sketch.cpp | `// 0.64 mm off-axis). Fit a circle to the OUTER wire instead, then` |
 | comment | src/app/Application_Sketch.cpp | `// then keeps the wrong band, landing 0.6 mm off with a` |
 | comment | src/app/Application_Sketch.cpp | `// 0.64 mm off-axis at the surface origin) that WON` |
-| comment | src/app/Application_Sketch.cpp | `// sides at a generous offset (1 mm) so tessellation slack near the` |
-| comment | src/app/Application_Sketch.cpp | `const double eps = 1.0; // mm` |
+| comment | src/app/Application_Sketch.cpp | `// point on the face with an adaptive offset (thin parts like a 0.8 mm` |
+| comment | src/app/Application_Sketch.cpp | `// wing were pierced straight through by a fixed 1.0 mm probe, and bbox` |
 | comment | src/app/Application_Sketch.cpp | `// lines wrote raw millimetres: placing a dimension under any non-mm unit` |
 | comment | src/app/Application_Sketch.cpp | `// millimetres. 40 mm is a reasonable first view in millimetres and an` |
 | comment | src/app/Application_Sketch.cpp | `// Measured offsets were 10–50% of a cell. At a 1 mm grid that reads as` |

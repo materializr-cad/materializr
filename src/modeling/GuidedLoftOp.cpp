@@ -556,6 +556,11 @@ bool GuidedLoftOp::loftSide(gp_Vec n, bool autoDirection, bool halfOnly, TopoDS_
         }
 
         out = thru.Shape();
+        if (m_solid) {
+            GProp_GProps gp;
+            BRepGProp::VolumeProperties(out, gp);
+            if (gp.Mass() < 0.0) out.Reverse();
+        }
         return true;
     } catch (...) {
         return false;

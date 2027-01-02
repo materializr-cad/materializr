@@ -940,54 +940,81 @@ void Application::enterSketchOnFace(const TopoDS_Face& face, int sourceBodyId) {
 
     {
         // `pln` was computed above and already handles planar faces whose surface
-        // isn't a literal Geom_Plane (scaled-frustum side faces, etc.).
-        // Honour the face's topological orientation: a REVERSED face's outward
-        // normal is opposite to its surface normal, so flip the sketch plane so
-        // the camera lands on the visible side of the face.
-        if (face.Orientation() == TopAbs_REVERSED) {
-            gp_Ax3 ax = pln.Position();
-            ax.ZReverse();
-            pln = gp_Pln(ax);
+        // isn't a literal Geom_Plane (scaled-frustum side faces, lofted flats,
+        // etc.). Align `pln` to the face's true topological normal via
+        // BRepGProp_Face rather than assuming GeomLib_IsPlanarSurface::Plan()
+        // matches dS/du x dS/dv (it picks an arbitrary sign, so flipping on
+        // TopAbs_REVERSED alone left half of flat B-spline faces pointing in).
+        gp_Pnt pOnFace = pln.Location();
+        bool haveFacePoint = false;
+        try {
+            BRepGProp_Face gf(face);
+            double u1, u2, v1, v2;
+            gf.Bounds(u1, u2, v1, v2);
+            gp_Vec nv;
+            gf.Normal(0.5 * (u1 + u2), 0.5 * (v1 + v2), pOnFace, nv);
+            if (nv.Magnitude() > 1e-9) {
+                haveFacePoint = true;
+                if (nv.Dot(gp_Vec(pln.Position().Direction())) < 0.0) {
+                    gp_Ax3 ax = pln.Position();
+                    ax.ZReverse();
+                    pln = gp_Pln(ax);
+                }
+            }
+        } catch (...) {
+            if (face.Orientation() == TopAbs_REVERSED) {
+                gp_Ax3 ax = pln.Position();
+                ax.ZReverse();
+                pln = gp_Pln(ax);
+            }
         }
-        // STEP-imported faces sometimes carry an orientation flag that doesn't
-        // match the geometric outward direction, so the orientation check
-        // alone isn't enough - we end up with a sketch plane pointing INTO
-        // the body and push/pull goes the wrong way. Verify by probing the
-        // body's solid classifier on BOTH sides of the face: one direction
-        // should be OUT and the other IN. If the directions are reversed
-        // (forward is IN, opposite is OUT), flip the plane. We probe both
-        // sides at a generous offset (1 mm) so tessellation slack near the
-        // surface doesn't confuse the classifier.
-        if (sourceBodyId >= 0) {
+
+        // Verify solid outward direction using the solid classifier from a real
+        // point on the face with an adaptive offset (thin parts like a 0.8 mm
+        // wing were pierced straight through by a fixed 1.0 mm probe, and bbox
+        // centres can land outside curved faces). For open surface/shell bodies
+        // (or if solid classification is inconclusive), orient toward the side
+        // of the face the camera is viewing so sketching never spins it away.
+        bool isSolidHost = false;
+        bool solidSideConfirmed = false;
+        if (sourceBodyId >= 0 && m_document) {
             try {
                 const TopoDS_Shape& body = m_document->getBody(sourceBodyId);
-                if (!body.IsNull()) {
+                if (!body.IsNull() && TopExp_Explorer(body, TopAbs_SOLID).More()) {
+                    isSolidHost = true;
                     Bnd_Box bb;
-                    BRepBndLib::Add(face, bb);
+                    BRepBndLib::Add(body, bb);
+                    double eps = 0.05;
                     if (!bb.IsVoid()) {
                         double xmin, ymin, zmin, xmax, ymax, zmax;
                         bb.Get(xmin, ymin, zmin, xmax, ymax, zmax);
-                        gp_Pnt c((xmin + xmax) * 0.5,
-                                 (ymin + ymax) * 0.5,
-                                 (zmin + zmax) * 0.5);
-                        gp_Dir nd = pln.Position().Direction();
-                        const double eps = 1.0; // mm
-                        gp_Pnt fwd(c.X() + nd.X() * eps,
-                                   c.Y() + nd.Y() * eps,
-                                   c.Z() + nd.Z() * eps);
-                        gp_Pnt back(c.X() - nd.X() * eps,
-                                    c.Y() - nd.Y() * eps,
-                                    c.Z() - nd.Z() * eps);
-                        BRepClass3d_SolidClassifier fwdCls(body, fwd,  1e-6);
-                        BRepClass3d_SolidClassifier backCls(body, back, 1e-6);
-                        bool fwdIsIn  = (fwdCls.State()  == TopAbs_IN);
-                        bool backIsIn = (backCls.State() == TopAbs_IN);
-                        // Only flip if we have a clear "forward is inside,
-                        // opposite is outside" disagreement. Mixed / ambiguous
-                        // states (ON / UNKNOWN) leave the existing direction
-                        // alone so we don't double-flip a face that was
-                        // already correctly oriented by the topology check.
-                        if (fwdIsIn && !backIsIn) {
+                        const double minDim = std::min({xmax - xmin, ymax - ymin, zmax - zmin});
+                        eps = std::clamp(0.05 * minDim, 1e-3, 0.5);
+                        if (!haveFacePoint) {
+                            Bnd_Box fbb;
+                            BRepBndLib::Add(face, fbb);
+                            if (!fbb.IsVoid()) {
+                                fbb.Get(xmin, ymin, zmin, xmax, ymax, zmax);
+                                pOnFace = gp_Pnt((xmin + xmax) * 0.5,
+                                                 (ymin + ymax) * 0.5,
+                                                 (zmin + zmax) * 0.5);
+                            }
+                        }
+                    }
+                    gp_Dir nd = pln.Position().Direction();
+                    gp_Pnt fwd(pOnFace.X() + nd.X() * eps,
+                               pOnFace.Y() + nd.Y() * eps,
+                               pOnFace.Z() + nd.Z() * eps);
+                    gp_Pnt back(pOnFace.X() - nd.X() * eps,
+                                pOnFace.Y() - nd.Y() * eps,
+                                pOnFace.Z() - nd.Z() * eps);
+                    BRepClass3d_SolidClassifier fwdCls(body, fwd,  1e-6);
+                    BRepClass3d_SolidClassifier backCls(body, back, 1e-6);
+                    bool fwdIsIn  = (fwdCls.State()  == TopAbs_IN);
+                    bool backIsIn = (backCls.State() == TopAbs_IN);
+                    if (fwdIsIn != backIsIn) {
+                        solidSideConfirmed = true;
+                        if (fwdIsIn) {
                             gp_Ax3 ax = pln.Position();
                             ax.ZReverse();
                             pln = gp_Pln(ax);
@@ -995,6 +1022,22 @@ void Application::enterSketchOnFace(const TopoDS_Face& face, int sourceBodyId) {
                     }
                 }
             } catch (...) {}
+        }
+        if ((!isSolidHost || !solidSideConfirmed) && m_viewport) {
+            const Camera& cam = m_viewport->getCamera();
+            const glm::vec3 toCam = cam.isOrthographic()
+                ? (cam.getPosition() - cam.getTarget())
+                : (cam.getPosition() - glm::vec3(static_cast<float>(pOnFace.X()),
+                                                 static_cast<float>(pOnFace.Y()),
+                                                 static_cast<float>(pOnFace.Z())));
+            const gp_Dir nd = pln.Position().Direction();
+            const double viewDot =
+                toCam.x * nd.X() + toCam.y * nd.Y() + toCam.z * nd.Z();
+            if (viewDot < 0.0) {
+                gp_Ax3 ax = pln.Position();
+                ax.ZReverse();
+                pln = gp_Pln(ax);
+            }
         }
         m_activeSketch->setPlane(pln);
         m_activeSketch->setSourceFace(face);
@@ -2288,27 +2331,60 @@ void Application::alignCameraToActiveSketch() {
         chosenUp = (dX >= 0.0f) ? faceX : -faceX;
     }
 
-    // Stand off on the face's OUTWARD side. The sketch plane's normal is
-    // the underlying surface's - a REVERSED face stores it pointing INTO
-    // the body, which used to fling the camera to the far side of the part
-    // ("still flat with it, but opposite side" - Steve, on a narrow side
-    // face). BRepGProp_Face::Normal applies the orientation flag.
+    // Stand off on the face's visible/outward side. For a closed solid body,
+    // verify against BRepGProp_Face::Normal (so older sketches saved with a
+    // pre-fix plane normal still land outside), unless the solid classifier
+    // shows BRepGProp_Face itself points inward. For open surface/shell bodies,
+    // trust the sketch plane's normal (which enterSketchOnFace oriented toward
+    // the camera) instead of flipping to an arbitrary shell normal.
     glm::vec3 standDir = normal;
     if (!m_activeSketch->getSourceFace().IsNull()) {
-        try {
-            BRepGProp_Face gpFace(TopoDS::Face(m_activeSketch->getSourceFace()));
-            double u1, u2, v1, v2;
-            gpFace.Bounds(u1, u2, v1, v2);
-            gp_Pnt p;
-            gp_Vec nv;
-            gpFace.Normal(0.5 * (u1 + u2), 0.5 * (v1 + v2), p, nv);
-            if (nv.Magnitude() > 1e-9) {
-                glm::vec3 outward(static_cast<float>(nv.X()),
-                                  static_cast<float>(nv.Y()),
-                                  static_cast<float>(nv.Z()));
-                if (glm::dot(outward, normal) < 0.0f) standDir = -normal;
-            }
-        } catch (...) {}
+        bool solidHost = true;
+        TopoDS_Shape hostBody;
+        const int sbid = m_activeSketch->getSourceBody();
+        if (sbid >= 0 && m_document) {
+            try {
+                hostBody = m_document->getBody(sbid);
+                if (!hostBody.IsNull())
+                    solidHost = TopExp_Explorer(hostBody, TopAbs_SOLID).More();
+            } catch (...) {}
+        }
+        if (solidHost) {
+            try {
+                BRepGProp_Face gpFace(TopoDS::Face(m_activeSketch->getSourceFace()));
+                double u1, u2, v1, v2;
+                gpFace.Bounds(u1, u2, v1, v2);
+                gp_Pnt p;
+                gp_Vec nv;
+                gpFace.Normal(0.5 * (u1 + u2), 0.5 * (v1 + v2), p, nv);
+                if (nv.Magnitude() > 1e-9) {
+                    glm::vec3 outward(static_cast<float>(nv.X()),
+                                      static_cast<float>(nv.Y()),
+                                      static_cast<float>(nv.Z()));
+                    if (glm::dot(outward, normal) < 0.0f) {
+                        bool outwardIsInside = false;
+                        if (!hostBody.IsNull()) {
+                            nv.Normalize();
+                            Bnd_Box bb;
+                            BRepBndLib::Add(hostBody, bb);
+                            double eps = 0.05;
+                            if (!bb.IsVoid()) {
+                                double x0, y0, z0, x1, y1, z1;
+                                bb.Get(x0, y0, z0, x1, y1, z1);
+                                eps = std::clamp(0.05 * std::min({x1 - x0, y1 - y0, z1 - z0}), 1e-3, 0.5);
+                            }
+                            gp_Pnt pOut(p.X() + nv.X() * eps, p.Y() + nv.Y() * eps, p.Z() + nv.Z() * eps);
+                            gp_Pnt pIn(p.X() - nv.X() * eps, p.Y() - nv.Y() * eps, p.Z() - nv.Z() * eps);
+                            BRepClass3d_SolidClassifier cOut(hostBody, pOut, 1e-6);
+                            BRepClass3d_SolidClassifier cIn(hostBody, pIn, 1e-6);
+                            if (cOut.State() == TopAbs_IN && cIn.State() != TopAbs_IN)
+                                outwardIsInside = true;
+                        }
+                        if (!outwardIsInside) standDir = -normal;
+                    }
+                }
+            } catch (...) {}
+        }
     }
 
     if (m_animateCamera) {
