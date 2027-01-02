@@ -52,6 +52,8 @@ private:
     int m_hoverAxis = -1;
     int m_dragAxis = -1;
     float m_dragAccum = 0.0f;
+    float m_rawDragAccum = 0.0f;
+    bool m_orientChecked = false;
 };
 
 } // namespace materializr

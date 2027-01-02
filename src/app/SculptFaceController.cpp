@@ -86,6 +86,8 @@ int SculptFaceController::onBegin(const IopContext& ctx) {
     m_hoverAxis = -1;
     m_dragAxis = -1;
     m_dragAccum = 0.0f;
+    m_rawDragAccum = 0.0f;
+    m_orientChecked = false;
 
     int body = -1;
     for (const auto& e : ctx.selection.getSelection()) {
@@ -134,12 +136,28 @@ void SculptFaceController::onCleanup() {
     m_hoverAxis = -1;
     m_dragAxis = -1;
     m_dragAccum = 0.0f;
+    m_rawDragAccum = 0.0f;
+    m_orientChecked = false;
     m_zebra = false;
     setDraggingHandle(false);
 }
 
 void SculptFaceController::onViewportInput(const IopViewport& vp, const IopContext& ctx) {
     if (!active() || !vp.toScreen) return;
+
+    // On open surface/skin bodies, orient the local normal arrow toward the
+    // side facing the camera (solids already have outward normals).
+    if (!m_orientChecked) {
+        m_orientChecked = true;
+        if (!m_origWasSolid && !m_selected.empty()) {
+            const glm::vec3 toCam = vp.camPos - gizmoOrigin();
+            if (glm::dot(m_grid.localFrame[2], toCam) < 0.0f) {
+                m_grid.localFrame[2] = -m_grid.localFrame[2];
+                m_grid.localFrame[1] = -m_grid.localFrame[1]; // keep right-handed
+            }
+        }
+    }
+
     const float sc = materializr::uiScale();
     const float arrowPickPx = (materializr::touchMode() ? 22.0f : 12.0f) * sc;
     const float dotPickPx   = (materializr::touchMode() ? 24.0f : 13.0f) * sc;
@@ -198,6 +216,7 @@ void SculptFaceController::onViewportInput(const IopViewport& vp, const IopConte
         if (ax >= 0) {
             m_dragAxis = ax;
             m_dragAccum = 0.0f;
+            m_rawDragAccum = 0.0f;
             setDraggingHandle(true);
             return;
         }
@@ -209,7 +228,7 @@ void SculptFaceController::onViewportInput(const IopViewport& vp, const IopConte
                 }
                 return;
             }
-            const bool multi = ImGui::GetIO().KeyShift;
+            const bool multi = ImGui::GetIO().KeyShift || ImGui::GetIO().KeyCtrl;
             if (multi) {
                 auto it = std::find(m_selected.begin(), m_selected.end(), dot);
                 if (it != m_selected.end()) m_selected.erase(it);
@@ -222,21 +241,24 @@ void SculptFaceController::onViewportInput(const IopViewport& vp, const IopConte
         }
     }
 
-    if (m_dragAxis >= 0 && vp.dragging && vp.dragAlongAxis) {
-        const glm::vec3 origin = gizmoOrigin();
-        const glm::vec3 axis = m_grid.localFrame[m_dragAxis];
-        float step = vp.dragAlongAxis(origin, axis, vp.mouseDelta);
-        if (ctx.snapToGrid && ctx.gridStep > 1e-4f) {
-            const float next = std::round((m_dragAccum + step) / ctx.gridStep) * ctx.gridStep;
-            step = next - m_dragAccum;
-        }
-        if (std::abs(step) > 1e-5f) {
-            m_dragAccum += step;
-            const float falloffRadius = (m_softFalloffPct / 100.0f) * 0.85f;
-            sculpt::applyDragDelta(m_grid, m_selected,
-                                   gp_Vec(axis.x * step, axis.y * step, axis.z * step),
-                                   falloffRadius);
-            update(ctx);
+    if (m_dragAxis >= 0 && vp.down && vp.dragAlongAxis) {
+        if (glm::length(vp.mouseDelta) > 1e-4f) {
+            const glm::vec3 origin = gizmoOrigin();
+            const glm::vec3 axis = m_grid.localFrame[m_dragAxis];
+            const float rawStep = vp.dragAlongAxis(origin, axis, vp.mouseDelta);
+            m_rawDragAccum += rawStep;
+            const float target = (ctx.snapToGrid && ctx.gridStep > 1e-4f)
+                ? std::round(m_rawDragAccum / ctx.gridStep) * ctx.gridStep
+                : m_rawDragAccum;
+            const float step = target - m_dragAccum;
+            if (std::abs(step) > 1e-5f) {
+                m_dragAccum = target;
+                const float falloffRadius = (m_softFalloffPct / 100.0f) * 0.85f;
+                sculpt::applyDragDelta(m_grid, m_selected,
+                                       gp_Vec(axis.x * step, axis.y * step, axis.z * step),
+                                       falloffRadius);
+                update(ctx);
+            }
         }
     } else if (m_dragAxis >= 0 && !vp.down) {
         m_dragAxis = -1;
