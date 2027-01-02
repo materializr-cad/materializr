@@ -6096,9 +6096,10 @@ void Application::renderShapeToolPanel() {
         ImGui::TextDisabled("%s", hint);
         ImGui::PopTextWrapPos();
 
-        // A length: field, then the -10 .. +10 row. 0 sets 0.00 (a negative is
-        // 0 too); a 0 size is refused at Place / click. Follow cursor gives the
-        // values back to the mouse. `cur` is what the cursor currently says.
+        // A length: field, then the -10 .. +10 row (no 0 button - zero is not
+        // a valid size, matching the primitive dialogs and sweep angles below).
+        // Typing or stepping to <= 0 clears the override back to Follow cursor
+        // instead of locking the tool at 0.00. `cur` is what the cursor says.
         auto lengthRow = [&](const char* id, const char* label, bool& has, double& val, double cur) {
             double v = has ? val : cur;
             bool edited = false;
@@ -6109,9 +6110,12 @@ void Application::renderShapeToolPanel() {
             else
                 edited = lengthField(label, &v).changed;
             edited |= lengthStepperRow("##step", &v, /*allowNegative=*/true,
-                                       0.0, 1.0e6, 0.0, /*showZero=*/true);
+                                       0.0, 1.0e6, 0.0, /*showZero=*/false);
             ImGui::PopID();
-            if (edited) { has = true; val = std::max(v, 0.0); }
+            if (edited) {
+                if (v <= 0.0) { has = false; val = 0.0; }
+                else          { has = true;  val = v;   }
+            }
         };
         // An angle in degrees: field, then -90 .. +90. `wrap` keeps it in 0..360
         // (a direction); off, the value is clamped by the caller (a sweep).
