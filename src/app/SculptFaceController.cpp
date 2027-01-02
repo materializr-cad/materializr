@@ -442,7 +442,7 @@ void SculptFaceController::panelBody(const IopContext& ctx, bool& changed) {
     ImGui::Spacing();
     ImGui::SetNextItemWidth(-1.0f);
     ImGui::SliderFloat("##sculptFalloff", &m_softFalloffPct, 0.0f, 100.0f,
-                       "Soft falloff: %.0f%%");
+                       materializr::tr("Soft falloff: %.0f%%"));
 
     ImGui::Checkbox(materializr::tr("Zebra stripes"), &m_zebra);
 
