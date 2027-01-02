@@ -10,8 +10,8 @@ classifier is heuristic; rows it cannot decide are pinned in the script's OVERRI
 - CONVERTED: 182
 - absolute-mm: 2
 - angle: 42
-- count: 1
-- percent: 20
+- count: 3
+- percent: 21
 - px/ui: 5
 - ratio: 7
 - seconds: 5
@@ -189,6 +189,9 @@ classifier is heuristic; rows it cannot decide are pinned in the script's OVERRI
 | CONVERTED | src/app/PushPullController.cpp | `if (materializr::parseLength(m_st.inputBuf, parsed) &&` |
 | CONVERTED | src/app/PushPullController.cpp | `if (materializr::lengthStepperRow("ppStep", &m_st.distance,` |
 | CONVERTED | src/app/PushPullController.cpp | `(void)materializr::parseLength(m_st.inputBuf, m_st.distance);` |
+| count | src/app/SculptFaceController.cpp | `ImGui::SliderInt("##sculptU", &newU, minPts, 12, "U points: %d");` |
+| count | src/app/SculptFaceController.cpp | `ImGui::SliderInt("##sculptV", &newV, minPts, 12, "V points: %d");` |
+| percent | src/app/SculptFaceController.cpp | `ImGui::SliderFloat("##sculptFalloff", &m_softFalloffPct, 0.0f, 100.0f,` |
 | CONVERTED | src/app/SplitController.cpp | `if (materializr::lengthStepperRow("splitOffset", &m_offset, /*allowNegative=*/true,` |
 | CONVERTED | src/app/SplitController.cpp | `materializr::amountLengthField("splitOffsetAmt", nullptr, &m_offset, /*allowSign=*/true, -lim, lim))` |
 | CONVERTED | src/app/SurfaceEditControllers.cpp | `if (materializr::amountLengthField("extendAmt", materializr::tr("Distance"),` |
@@ -794,7 +797,7 @@ classifier is heuristic; rows it cannot decide are pinned in the script's OVERRI
 ## `Operation::description()` captions
 
 - CONVERTED: 21
-- no-length: 26
+- no-length: 27
 - stored-string: 3
 
 | verdict | file | class |
@@ -837,6 +840,7 @@ classifier is heuristic; rows it cannot decide are pinned in the script's OVERRI
 | CONVERTED | src/modeling/ResizeCylindricalOp.cpp | `ResizeCylindricalOp` |
 | no-length | src/modeling/RevolveOp.cpp | `RevolveOp` |
 | CONVERTED | src/modeling/ScaleFaceOp.cpp | `ScaleFaceOp` |
+| no-length | src/modeling/SculptFaceOp.cpp | `SculptFaceOp` |
 | no-length | src/modeling/SeparateBodyOp.cpp | `SeparateBodyOp` |
 | no-length | src/modeling/SewOp.cpp | `SewOp` |
 | CONVERTED | src/modeling/ShellOp.cpp | `ShellOp` |

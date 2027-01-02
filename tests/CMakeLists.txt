@@ -93,6 +93,8 @@ add_library(materializr_core STATIC
     ${CMAKE_SOURCE_DIR}/src/modeling/DefeatureOp.cpp
     ${CMAKE_SOURCE_DIR}/src/modeling/OffsetFace.cpp
     ${CMAKE_SOURCE_DIR}/src/modeling/OffsetFaceOp.cpp
+    ${CMAKE_SOURCE_DIR}/src/modeling/NurbsSculpt.cpp
+    ${CMAKE_SOURCE_DIR}/src/modeling/SculptFaceOp.cpp
     ${CMAKE_SOURCE_DIR}/src/modeling/FitSpline.cpp
     ${CMAKE_SOURCE_DIR}/src/modeling/SurfaceOps.cpp
     ${CMAKE_SOURCE_DIR}/src/modeling/SurfaceEditOps.cpp
@@ -1001,6 +1003,11 @@ add_test(NAME test_surface_workflow COMMAND test_surface_workflow)
 add_executable(test_offset_face test_offset_face.cpp)
 target_link_libraries(test_offset_face PRIVATE materializr_core gtest gtest_main)
 add_test(NAME test_offset_face COMMAND test_offset_face)
+
+# test_sculpt_face - NURBS control-point face sculpting (G0/G1/Unlocked + reload)
+add_executable(test_sculpt_face test_sculpt_face.cpp)
+target_link_libraries(test_sculpt_face PRIVATE materializr_core gtest gtest_main)
+add_test(NAME test_sculpt_face COMMAND test_sculpt_face)
 
 # test_chamfer_at_limit - a setback exactly equal to the neighbouring face builds
 add_executable(test_chamfer_at_limit test_chamfer_at_limit.cpp)

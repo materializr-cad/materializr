@@ -250,6 +250,7 @@ add_executable(materializr
     src/app/InteractiveOpController.cpp
     src/app/FaceOpControllers.cpp
     src/app/SurfaceEditControllers.cpp
+    src/app/SculptFaceController.cpp
     src/app/TrimSurfaceController.cpp
     src/app/ExtrudeController.cpp
     src/app/PushPullController.cpp
@@ -369,6 +370,8 @@ add_executable(materializr
     src/modeling/DefeatureOp.cpp
     src/modeling/OffsetFace.cpp
     src/modeling/OffsetFaceOp.cpp
+    src/modeling/NurbsSculpt.cpp
+    src/modeling/SculptFaceOp.cpp
     src/modeling/FitSpline.cpp
     src/modeling/SurfaceOps.cpp
     src/modeling/SurfaceEditOps.cpp

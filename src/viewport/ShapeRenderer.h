@@ -110,6 +110,10 @@ public:
     void render(const glm::mat4& view, const glm::mat4& projection,
                 const glm::vec3& viewPos);
 
+    /// Toggle Zebra-stripe reflection shading (visual check for NURBS smoothness).
+    void setZebraMode(bool on) { m_zebraMode = on; }
+    bool zebraMode() const { return m_zebraMode; }
+
     /// Set the model matrix for a specific mesh.
     void setModelMatrix(int meshIndex, const glm::mat4& model);
 
@@ -283,6 +287,7 @@ private:
     int m_meshLoc_headlight = -1;
     int m_meshLoc_fillStrength = -1;
     int m_meshLoc_previewCut = -1;
+    int m_meshLoc_zebra = -1;
     int m_meshLoc_sectionEnabled = -1;
     int m_meshLoc_sectionPoint = -1;
     int m_meshLoc_sectionNormal = -1;
@@ -304,6 +309,7 @@ private:
     float m_outlineWidth = 0.02f;
 
     // Section view clip plane (see setSectionPlane)
+    bool m_zebraMode = false;
     bool m_sectionEnabled = false;
     glm::vec3 m_sectionPoint = glm::vec3(0.0f);
     glm::vec3 m_sectionNormal = glm::vec3(0.0f, 1.0f, 0.0f);

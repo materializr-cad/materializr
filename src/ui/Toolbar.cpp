@@ -532,6 +532,8 @@ std::vector<Toolbar::RailTool> Toolbar::railTools() const {
             "come off first when moving out.");
         add(MZ_ICON_OFFSET,   "Offset Surface", ToolAction::OffsetSurface, false,
             "Copy the picked face(s) along their normal into a new surface body.");
+        add(MZ_ICON_PATCH,    "Sculpt", ToolAction::SculptFace, false,
+            "Sculpt this face with a variable-density NURBS control-point grid.");
         add(MZ_ICON_PROJECT,  "Project", ToolAction::ProjectSketch, false,
             "Project a sketch onto this face along the sketch's normal, then "
             "engrave (cut in) or emboss (raise out) to a depth.");
@@ -1232,6 +1234,8 @@ ToolAction Toolbar::renderFaceTools() {
         "angle about a fixed neutral plane. Unlike Rotate it takes SEVERAL "
         "faces at one angle (all four walls of a box) and works on cylindrical "
         "and conical faces too - a cylinder drafts into a cone.");
+    btn(ToolAction::SculptFace, "Sculpt Face",
+        "Sculpt this face with a variable-density NURBS control-point grid.");
     btn(ToolAction::ProjectSketch, "Projection",
         "Project a sketch onto this face along the sketch's normal, then "
         "engrave (cut in) or emboss (raise out) to a depth - wrap a logo "
@@ -1306,7 +1310,7 @@ ToolAction Toolbar::renderFaceTools() {
             ToolAction::SketchOnFace, ToolAction::PushPull, ToolAction::ExtrudeSketch,
             ToolAction::Shell, ToolAction::ScaleFace, ToolAction::Taper,
             ToolAction::RemoveFace, ToolAction::OffsetFace, ToolAction::OffsetSurface,
-            ToolAction::MergeFaces, ToolAction::AddPlane,
+            ToolAction::SculptFace, ToolAction::MergeFaces, ToolAction::AddPlane,
             ToolAction::Fillet, ToolAction::Chamfer,
             ToolAction::ProjectSketch, ToolAction::EditDiameter,
             ToolAction::Thread, ToolAction::Unfold, ToolAction::EditFilletChamfer,

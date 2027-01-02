@@ -756,6 +756,10 @@ void Application::handleToolAction(int action) {
             beginIop(m_offsetFaceCtl);
             break;
         }
+        case ToolAction::SculptFace: {
+            beginIop(m_sculptFaceCtl);
+            break;
+        }
         case ToolAction::ExtendSurface: {
             beginIop(m_extendSurfCtl);
             break;

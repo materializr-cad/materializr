@@ -887,6 +887,7 @@ void Application::renderViewport() {
             if (!cancelled && m_sectionEnabled && m_sectionView)
                 m_sectionView->apply(std::move(r));
         }
+        m_shapeRenderer->setZebraMode(m_sculptFaceCtl.zebraEnabled());
         m_shapeRenderer->render(view, proj, cam.getPosition());
         // A throttled metal-reflection rebuild is waiting: draw again soon or
         // render-on-demand would leave the stale reflection up.

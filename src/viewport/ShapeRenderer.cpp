@@ -119,6 +119,7 @@ uniform float u_ambient;       // base illumination 0..1 (softens shadows)
 uniform bool u_headlight;      // key light tracks the camera when true
 uniform float u_fillStrength;  // fill light contribution (0 disables it)
 uniform bool u_previewCut;     // tint red: this volume will be subtracted
+uniform bool u_zebra;          // zebra-stripe reflection bands (smoothness check)
 uniform bool u_sectionEnabled; // section view: clip away one side of a plane
 uniform vec3 u_sectionPoint;   // a point on the section plane (world)
 uniform vec3 u_sectionNormal;  // plane normal; the normal side is removed
@@ -211,6 +212,14 @@ void main() {
                    + 0.8 * env * tint
                    + u_specStrength * spec * base;
         result = mix(result, metal, u_metallic);
+    }
+
+    if (u_zebra) {
+        // Parallel reflection stripes tilted slightly off-axis so horizontal
+        // and vertical faces alike show crisp moving bands as you orbit.
+        float stripe = sin((R.y * 0.85 + R.x * 0.35 + R.z * 0.35) * 34.0);
+        float band = smoothstep(-0.08, 0.08, stripe);
+        result = mix(vec3(0.08, 0.09, 0.11), vec3(0.95, 0.96, 0.98), band);
     }
 
     if (u_previewCut) {
@@ -420,6 +429,7 @@ bool ShapeRenderer::initialize()
     m_meshLoc_headlight = glGetUniformLocation(m_meshProgram, "u_headlight");
     m_meshLoc_fillStrength = glGetUniformLocation(m_meshProgram, "u_fillStrength");
     m_meshLoc_previewCut = glGetUniformLocation(m_meshProgram, "u_previewCut");
+    m_meshLoc_zebra = glGetUniformLocation(m_meshProgram, "u_zebra");
     m_meshLoc_sectionEnabled = glGetUniformLocation(m_meshProgram, "u_sectionEnabled");
     m_meshLoc_sectionPoint = glGetUniformLocation(m_meshProgram, "u_sectionPoint");
     m_meshLoc_sectionNormal = glGetUniformLocation(m_meshProgram, "u_sectionNormal");
@@ -945,6 +955,7 @@ void ShapeRenderer::render(const glm::mat4& view, const glm::mat4& projection,
     glActiveTexture(GL_TEXTURE0);
     glUniform1i(m_meshLoc_photoEnv, kPhotoTextureUnit);
     glUniform1i(m_meshLoc_usePhotoEnv, usePhotoEnvironment() ? 1 : 0);
+    glUniform1i(m_meshLoc_zebra, m_zebraMode ? 1 : 0);
 
     // Coincident-face tie-break, third generation. Overlapping bodies can
     // share exactly coplanar faces (Extrude From leaves the new body's base on

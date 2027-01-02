@@ -332,7 +332,8 @@ void Gizmo::buildArcMesh() {
 
 float Gizmo::handleScale(const glm::mat4& view, const glm::mat4& proj, float vpH) const {
     if (vpH <= 1.0f) vpH = 1.0f;
-    const float frac = gizmoUnitDp() * materializr::uiScale() / vpH;
+    const float mult = m_combined ? 1.9f : 1.0f;
+    const float frac = gizmoUnitDp() * mult * materializr::uiScale() / vpH;
     // Visible world height at the gizmo: ortho has none of the depth term.
     const bool ortho = std::abs(proj[2][3]) < 1e-6f;
     const float depth = std::max(1e-3f, -(view * glm::vec4(m_position, 1.0f)).z);
