@@ -981,6 +981,46 @@ TopoDS_Shape guidedTwoSectionLoft(const TopoDS_Wire& w0, const TopoDS_Wire& w1,
     }
 
     // 5. Synthesize a closed wire at every kept station and skin with ThruSections.
+    // For 2-guide lofts, map cross-section X using rail-anchored linear + cubic
+    // smoothstep excess distribution rather than multiplying linearly-interpolated
+    // normalized fractions by H(t): multiplying two linear interpolations created
+    // a fake quadratic bulge t*(1-t)*(H1-H0)*(u0-u1) that stretched constant-size
+    // leading/trailing-edge arcs 4-5x wider in the middle of a tapered wing.
+    const double H0 = frames.front().halfSpan;
+    const double H1 = frames.back().halfSpan;
+    const bool twoGuides = (guides.size() == 2);
+    auto blendLocalPoint = [&](const gp_XYZ& l0, const gp_XYZ& l1, double t,
+                               const StationFrame& F) -> gp_Pnt {
+        const double y = l0.Y() * (1.0 - t) + l1.Y() * t;
+        const double z = l0.Z() * (1.0 - t) + l1.Z() * t;
+        double xMm = 0.0;
+        if (twoGuides) {
+            const double x0 = l0.X() * H0;
+            const double x1 = l1.X() * H1;
+            const double hLin = H0 * (1.0 - t) + H1 * t;
+            const double xLin = x0 * (1.0 - t) + x1 * t;
+            const double H = F.halfSpan;
+            const double r = (hLin > 1e-9) ? (xLin + hLin) / (2.0 * hLin) : 0.5;
+            double w = 0.0;
+            if (r <= 0.0) {
+                w = 0.0;
+            } else if (r >= 1.0) {
+                w = 1.0;
+            } else {
+                const double ss = r * r * (3.0 - 2.0 * r);
+                double alpha = 1.0;
+                if (H < hLin) {
+                    alpha = std::min(1.0, std::max(0.0, 1.5 * H / (hLin - H)));
+                }
+                w = (1.0 - alpha) * r + alpha * ss;
+            }
+            xMm = xLin + (2.0 * w - 1.0) * (H - hLin);
+        } else {
+            xMm = (l0.X() * (1.0 - t) + l1.X() * t) * F.halfSpan;
+        }
+        return gp_Pnt(F.M.XYZ() + F.X.XYZ() * xMm + F.Y.XYZ() * y + F.Z.XYZ() * z);
+    };
+
     const size_t E = pair0.size();
     std::vector<TopoDS_Wire> stations;
     for (int i = 0; i <= K; ++i) {
@@ -989,8 +1029,7 @@ TopoDS_Shape guidedTwoSectionLoft(const TopoDS_Wire& w0, const TopoDS_Wire& w1,
         const StationFrame& F = frames[i];
         std::vector<gp_Pnt> corners(E);
         for (size_t e = 0; e < E; ++e) {
-            const gp_XYZ l = pair0[e].pts.front() * (1.0 - t) + pair1[e].pts.front() * t;
-            corners[e] = fromLocalCoord(l, F);
+            corners[e] = blendLocalPoint(pair0[e].pts.front(), pair1[e].pts.front(), t, F);
         }
         BRepBuilderAPI_MakeWire mw;
         for (size_t e = 0; e < E; ++e) {
@@ -999,8 +1038,7 @@ TopoDS_Shape guidedTwoSectionLoft(const TopoDS_Wire& w0, const TopoDS_Wire& w1,
             pts3d.reserve(n);
             pts3d.push_back(corners[e]);
             for (size_t k = 1; k + 1 < n; ++k) {
-                const gp_XYZ l = pair0[e].pts[k] * (1.0 - t) + pair1[e].pts[k] * t;
-                pts3d.push_back(fromLocalCoord(l, F));
+                pts3d.push_back(blendLocalPoint(pair0[e].pts[k], pair1[e].pts[k], t, F));
             }
             pts3d.push_back(corners[(e + 1) % E]);
             const TopoDS_Edge edge = buildSmoothOrLineEdge(pts3d);

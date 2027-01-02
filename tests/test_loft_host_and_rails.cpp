@@ -11,6 +11,7 @@
 #include "modeling/LoftOp.h"
 #include "modeling/Sketch.h"
 
+#include <BRepAdaptor_Curve.hxx>
 #include <BRepBndLib.hxx>
 #include <BRepCheck_Analyzer.hxx>
 #include <BRepGProp.hxx>
@@ -420,4 +421,78 @@ TEST(LoftGuides, SingleGuideQuarterArcAndShellMode) {
         EXPECT_GT(x1, 21.0) << "solid=" << solid;
         EXPECT_GT(y1, 21.0) << "solid=" << solid;
     }
+}
+
+TEST(LoftGuides, RoundedEdgeWingPreservesEndArcRadiusWithoutPinching) {
+    // Wing root: 60 mm wide x 2 mm thick stadium (1 mm radius end arcs).
+    // Wing tip:   6 mm wide x 2 mm thick stadium (same 1 mm radius end arcs).
+    // Curved guides bulge outward to width ~48 mm at y = 25.
+    // The 1 mm leading/trailing arcs must stay ~1 mm wide along the wing
+    // instead of stretching to 4-5 mm and pinching the edges.
+    auto makeStadium = [](double yPos, double halfW, double r) {
+        auto sk = std::make_shared<Sketch>();
+        sk->setPlane(gp_Pln(gp_Ax3(gp_Pnt(0, yPos, 0), gp_Dir(0, 1, 0), gp_Dir(1, 0, 0))));
+        const float fw = static_cast<float>(halfW - r);
+        const float fr = static_cast<float>(r);
+        const int tl = sk->addPoint({-fw,  fr}), tr = sk->addPoint({ fw,  fr});
+        const int br = sk->addPoint({ fw, -fr}), bl = sk->addPoint({-fw, -fr});
+        const int cl = sk->addPoint({-fw, 0.0f}), cr = sk->addPoint({ fw, 0.0f});
+        sk->addLine(tl, tr);
+        sk->addArc(cr, br, tr, r);
+        sk->addLine(br, bl);
+        sk->addArc(cl, tl, bl, r);
+        return sk;
+    };
+
+    auto sk0 = makeStadium(0.0, 30.0, 1.0);
+    auto sk1 = makeStadium(50.0, 3.0, 1.0);
+
+    auto ground = std::make_shared<Sketch>();
+    ground->setPlane(gp_Pln(gp_Ax3(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1), gp_Dir(1, 0, 0))));
+    const int l0 = ground->addPoint({-30.0f, 0.0f}), lm = ground->addPoint({-24.0f, 25.0f}), l1 = ground->addPoint({-3.0f, 50.0f});
+    const int r0 = ground->addPoint({ 30.0f, 0.0f}), rm = ground->addPoint({ 24.0f, 25.0f}), r1 = ground->addPoint({ 3.0f, 50.0f});
+    const int eL = ground->addSpline({l0, lm, l1});
+    const int eR = ground->addSpline({r0, rm, r1});
+
+    std::vector<TopoDS_Wire> h0, h1;
+    bool c0 = false, c1 = false;
+    TopoDS_Wire w0 = LoftOp::sectionFromSketch(sk0.get(), h0, &c0);
+    TopoDS_Wire w1 = LoftOp::sectionFromSketch(sk1.get(), h1, &c1);
+    ASSERT_TRUE(c0 && c1);
+
+    Document doc;
+    LoftOp op;
+    op.addProfile(w0, h0, -1, false);
+    op.addProfile(w1, h1, -1, false);
+    op.addGuide(ground->buildCurveWire(eL));
+    op.addGuide(ground->buildCurveWire(eR));
+    op.setSolid(true);
+    ASSERT_TRUE(op.execute(doc));
+    ASSERT_EQ(1u, doc.getAllBodyIds().size());
+    const TopoDS_Shape body = doc.getBody(doc.getAllBodyIds().front());
+    EXPECT_TRUE(BRepCheck_Analyzer(body).IsValid());
+
+    // Slice at y = 25 (x spans ~-24..+24) and check the thickness just 1.5 mm
+    // inside the leading edge (x in [-22.5, -22.0]): it must already be at full
+    // 2.0 mm thickness (the old formula stretched the 1 mm arc to ~4.8 mm wide
+    // and pinched this region down well below 1.6 mm).
+    BRepAlgoAPI_Section sec(body, gp_Pln(gp_Pnt(0.0, 25.0, 0.0), gp_Dir(0, 1, 0)), Standard_False);
+    sec.Build();
+    double zMinNearEdge = 1e9, zMaxNearEdge = -1e9;
+    int hits = 0;
+    for (TopExp_Explorer ex(sec.Shape(), TopAbs_EDGE); ex.More(); ex.Next()) {
+        BRepAdaptor_Curve ac(TopoDS::Edge(ex.Current()));
+        const double u0 = ac.FirstParameter(), u1 = ac.LastParameter();
+        for (int i = 0; i <= 40; ++i) {
+            const gp_Pnt p = ac.Value(u0 + (u1 - u0) * (static_cast<double>(i) / 40.0));
+            if (p.X() >= -22.6 && p.X() <= -21.8) {
+                zMinNearEdge = std::min(zMinNearEdge, p.Z());
+                zMaxNearEdge = std::max(zMaxNearEdge, p.Z());
+                ++hits;
+            }
+        }
+    }
+    ASSERT_GT(hits, 0);
+    EXPECT_NEAR(zMaxNearEdge - zMinNearEdge, 2.0, 0.05)
+        << "leading edge arc stretched and pinched the wing edge";
 }
