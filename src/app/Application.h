@@ -2187,12 +2187,16 @@ private:
     // selected - beginLoft auto-detects and the panel switches to the rails
     // variant driving a GuidedLoftOp instead of a section LoftOp.
     bool m_loftRailsMode = false;
+    bool m_loftPickGuide = false;      // live viewport guide-edge picking while Loft dialog is open
+    std::string m_loftFailure;         // inline error shown in the Loft panel
     gp_Pln m_loftBasePlane;
     struct LoftRail {
         int sketchId = -1;
+        int curveId = -1;              // >= 0 for a picked SketchCurve; -1 for whole open sketch
         TopoDS_Wire wire;
     };
     std::vector<LoftRail> m_loftRails;
+    int m_hoveredSketchCurveId = -1;
 
     // ── Sweep: closed profile sketch swept along a path sketch ──
     // beginSweep sorts the selected sketches into profile and path, then one

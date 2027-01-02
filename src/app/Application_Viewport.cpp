@@ -1406,6 +1406,30 @@ void Application::renderViewport() {
                 }
             }
         }
+        // Highlight active Loft guide curves (bright cyan) and hovered guide
+        // curve candidate while picking guides inside the Loft dialog.
+        if (m_loftActive && !m_loftRailsMode && m_document && m_sketchRenderer) {
+            for (const auto& r : m_loftRails) {
+                auto sk = m_document->getSketch(r.sketchId);
+                if (!sk) continue;
+                if (r.curveId >= 0) {
+                    m_sketchRenderer->renderCurveHighlight(
+                        sk.get(), r.curveId, glm::vec3(0.15f, 0.95f, 0.85f),
+                        5.5f, view, proj);
+                } else {
+                    m_sketchRenderer->renderSketchHighlight(
+                        sk.get(), glm::vec3(0.15f, 0.95f, 0.85f),
+                        4.5f, view, proj);
+                }
+            }
+            if (m_loftPickGuide && m_hoveredSketchId >= 0 && m_hoveredSketchCurveId >= 0) {
+                if (auto sk = m_document->getSketch(m_hoveredSketchId)) {
+                    m_sketchRenderer->renderCurveHighlight(
+                        sk.get(), m_hoveredSketchCurveId, glm::vec3(1.0f, 0.95f, 0.35f),
+                        6.0f, view, proj);
+                }
+            }
+        }
         // Highlight the geometry a history step touches - hovering a step
         // previews it, selecting (pinning) a step keeps it. Lets the user see
         // WHAT each step made before editing it. Hover wins over the pinned
@@ -6085,7 +6109,11 @@ void Application::renderViewport() {
                         const bool faceStrictlyNearer =
                             bodyD < sketchD - tol;
                         bool pickRegion;
-                        if (dbl) {
+                        if (m_loftActive && m_loftPickGuide) {
+                            // While picking a guide edge inside the Loft dialog,
+                            // let sketch edges punch through the live preview body.
+                            pickRegion = true;
+                        } else if (dbl) {
                             // Fast double-click is for the BODY - the region
                             // (even an on-host one) must step aside so the
                             // body-select branch below fires.
@@ -6105,10 +6133,12 @@ void Application::renderViewport() {
                                 sketchDblId = -1;
                             regionHit.sketchId = -1;
                             regionHit.regionIndex = -1;
+                            regionHit.curveId = -1;
                         }
                     }
                     m_hoveredSketchId = regionHit.sketchId;
                     m_hoveredRegionIndex = regionHit.regionIndex;
+                    m_hoveredSketchCurveId = regionHit.curveId;
 
                     // Selection clicks are OFF while a legacy history-churn
                     // preview is live (push/pull, extrude, pattern, resize,
@@ -6150,19 +6180,53 @@ void Application::renderViewport() {
                             : ImGui::IsMouseClicked(ImGuiMouseButton_Left);
                     (void)_tapSelX; (void)_tapSelY;
                     bool regionConsumedClick = false;
+                    // Live guide-curve picking while the Loft dialog is open.
+                    if (m_loftActive && m_loftPickGuide && !m_inSketchMode &&
+                        clickSelectionAllowed && selectClicked) {
+                        if (regionHit.sketchId >= 0 && m_document) {
+                            if (auto sk = m_document->getSketch(regionHit.sketchId)) {
+                                const int cid = regionHit.curveId;
+                                TopoDS_Wire gw = cid >= 0 ? sk->buildCurveWire(cid)
+                                                          : sk->buildOpenWire();
+                                if (!gw.IsNull()) {
+                                    bool dup = false;
+                                    for (const auto& r : m_loftRails)
+                                        if (r.sketchId == regionHit.sketchId && r.curveId == cid) {
+                                            dup = true;
+                                            break;
+                                        }
+                                    if (!dup && m_loftRails.size() < 2) {
+                                        m_loftRails.push_back({regionHit.sketchId, cid, gw});
+                                        if (m_loftRails.size() >= 2) m_loftPickGuide = false;
+                                        updateLoft();
+                                    }
+                                } else {
+                                    showToast(materializr::tr("Click a curved edge of the sketch (or an open sketch) to use as a guide."));
+                                }
+                            }
+                        }
+                        regionConsumedClick = true;
+                    }
                     // Outside Sketch edit mode, double-clicking anywhere on a
                     // sketch (curve or region) selects the whole sketch, matching
                     // how double-clicking a body face selects the whole body.
                     const bool sketchDoubleClick =
+                        !regionConsumedClick &&
                         !m_inSketchMode && clickSelectionAllowed &&
                         !materializr::touchMode() &&
                         ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) &&
                         sketchDblId >= 0;
-                    if (sketchDoubleClick) {
+                    if (regionConsumedClick) {
+                        // Already handled by live guide picking above.
+                    } else if (sketchDoubleClick) {
                         SelectionEntry entry;
                         entry.type = SelectionType::Sketch;
                         entry.sketchId = sketchDblId;
-                        m_selection->select(entry);
+                        if (io.KeyCtrl) {
+                            m_selection->toggleSelection(entry);
+                        } else {
+                            m_selection->select(entry);
+                        }
                         regionConsumedClick = true;
                     } else if (clickSelectionAllowed && !m_inSketchMode &&
                                regionHit.sketchId >= 0 && regionHit.curveId >= 0 &&

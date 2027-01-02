@@ -1,9 +1,14 @@
 #include "LoftOp.h"
 #include "Sketch.h"
+#include <algorithm>
 #include <cctype>
+#include <cmath>
+#include <functional>
+#include <BRepAdaptor_Curve.hxx>
 #include <BRepCheck_Analyzer.hxx>
 #include <BRepGProp.hxx>
 #include <BRepOffsetAPI_ThruSections.hxx>
+#include <GeomAbs_CurveType.hxx>
 #include <GProp_GProps.hxx>
 #include <Standard_ErrorHandler.hxx> // OCC_CATCH_SIGNALS
 #include <BRepAlgoAPI_Cut.hxx>
@@ -407,6 +412,631 @@ void describeSections(const std::vector<TopoDS_Wire>& profiles) {
     }
 }
 
+// ─── 2-section loft guided by 1 or 2 open curves ────────────────────────────
+//
+// Plain ThruSections skins sections straight across. When the user supplies 1
+// or 2 guide curves (e.g. curved sketch edges connecting two end profiles on
+// tilted planes), we build compatible intermediate sections locked to the
+// guide curve(s) in a smooth twist-free frame and skin the resulting stack.
+struct SampledGuide {
+    std::vector<gp_Pnt> pts;
+    std::vector<double> cum;
+    double length = 0.0;
+    bool reversed = false;
+
+    bool build(const TopoDS_Wire& wire) {
+        pts.clear();
+        cum.clear();
+        length = 0.0;
+        if (wire.IsNull()) return false;
+        try {
+            BRepAdaptor_CompCurve cc(wire);
+            const double u0 = cc.FirstParameter(), u1 = cc.LastParameter();
+            if (!(u1 > u0)) return false;
+            const int N = 200;
+            pts.reserve(N + 1);
+            cum.reserve(N + 1);
+            for (int i = 0; i <= N; ++i) {
+                const double u = u0 + (u1 - u0) * (static_cast<double>(i) / N);
+                const gp_Pnt p = cc.Value(u);
+                if (i == 0) {
+                    pts.push_back(p);
+                    cum.push_back(0.0);
+                } else {
+                    const double d = pts.back().Distance(p);
+                    pts.push_back(p);
+                    cum.push_back(cum.back() + d);
+                }
+            }
+            length = cum.back();
+            return length > 1e-6;
+        } catch (...) {
+            return false;
+        }
+    }
+
+    void eval(double t, gp_Pnt& posOut, gp_Vec& tanOut) const {
+        const double tr = std::clamp(reversed ? (1.0 - t) : t, 0.0, 1.0);
+        const double s = tr * length;
+        auto it = std::lower_bound(cum.begin(), cum.end(), s);
+        size_t i = static_cast<size_t>(it - cum.begin());
+        if (i == 0) i = 1;
+        if (i >= pts.size()) i = pts.size() - 1;
+        const double s0 = cum[i - 1], s1 = cum[i];
+        const double f = (s1 > s0 + 1e-12) ? (s - s0) / (s1 - s0) : 0.0;
+        const gp_XYZ a = pts[i - 1].XYZ(), b = pts[i].XYZ();
+        posOut = gp_Pnt(a + (b - a) * f);
+
+        // Central difference tangent over ~1% of length for stability near ends.
+        const double ds = std::max(length * 0.005, 1e-5);
+        auto ptAtS = [&](double sq) -> gp_Pnt {
+            sq = std::clamp(sq, 0.0, length);
+            auto jt = std::lower_bound(cum.begin(), cum.end(), sq);
+            size_t j = static_cast<size_t>(jt - cum.begin());
+            if (j == 0) j = 1;
+            if (j >= pts.size()) j = pts.size() - 1;
+            const double a0 = cum[j - 1], a1 = cum[j];
+            const double g = (a1 > a0 + 1e-12) ? (sq - a0) / (a1 - a0) : 0.0;
+            return gp_Pnt(pts[j - 1].XYZ() + (pts[j].XYZ() - pts[j - 1].XYZ()) * g);
+        };
+        gp_Vec tv(ptAtS(s - ds), ptAtS(s + ds));
+        if (tv.Magnitude() < 1e-12) tv = gp_Vec(pts[i - 1], pts[i]);
+        if (tv.Magnitude() > 1e-12) tv.Normalize();
+        if (reversed) tv.Reverse();
+        tanOut = tv;
+    }
+};
+
+double minDistPointToWire(const gp_Pnt& q, const TopoDS_Wire& wire) {
+    double best = 1e300;
+    try {
+        BRepAdaptor_CompCurve cc(wire);
+        const double u0 = cc.FirstParameter(), u1 = cc.LastParameter();
+        if (!(u1 > u0)) return best;
+        const int N = 64;
+        for (int i = 0; i <= N; ++i) {
+            const double d = q.Distance(cc.Value(u0 + (u1 - u0) * (static_cast<double>(i) / N)));
+            if (d < best) best = d;
+        }
+    } catch (...) {}
+    return best;
+}
+
+gp_Pnt wireCentroid(const TopoDS_Wire& wire) {
+    GProp_GProps lp;
+    BRepGProp::LinearProperties(wire, lp);
+    return lp.CentreOfMass();
+}
+
+gp_Vec rotateAroundAxis(const gp_Vec& v, const gp_Vec& axisUnit, double angle) {
+    const double c = std::cos(angle), s = std::sin(angle);
+    return v * c + axisUnit.Crossed(v) * s + axisUnit * (axisUnit.Dot(v) * (1.0 - c));
+}
+
+gp_Vec parallelTransportVec(const gp_Vec& v, const gp_Vec& fromUnit, const gp_Vec& toUnit) {
+    const double d = std::clamp(fromUnit.Dot(toUnit), -1.0, 1.0);
+    if (d > 1.0 - 1e-12) return v;
+    gp_Vec axis = fromUnit.Crossed(toUnit);
+    if (axis.Magnitude() < 1e-12) {
+        // 180-degree flip: project orthogonal to toUnit.
+        gp_Vec r = v - toUnit * v.Dot(toUnit);
+        return r.Magnitude() > 1e-12 ? r.Normalized() : v;
+    }
+    axis.Normalize();
+    gp_Vec r = rotateAroundAxis(v, axis, std::acos(d));
+    // Re-orthogonalize against toUnit to eliminate drift.
+    r = r - toUnit * r.Dot(toUnit);
+    return r.Magnitude() > 1e-12 ? r.Normalized() : v;
+}
+
+gp_Vec anyOrthogonalUnit(const gp_Vec& u) {
+    gp_Vec ref = (std::fabs(u.Z()) < 0.9) ? gp_Vec(0, 0, 1) : gp_Vec(1, 0, 0);
+    gp_Vec o = u.Crossed(ref);
+    if (o.Magnitude() > 1e-12) o.Normalize();
+    return o;
+}
+
+struct StationFrame {
+    gp_Pnt M;
+    gp_Vec X, Y, Z;
+    double halfSpan = 1.0;
+};
+
+gp_XYZ toLocalCoord(const gp_Pnt& q, const StationFrame& f) {
+    const gp_Vec d(f.M, q);
+    return gp_XYZ(d.Dot(f.X) / f.halfSpan, d.Dot(f.Y), d.Dot(f.Z));
+}
+
+gp_Pnt fromLocalCoord(const gp_XYZ& l, const StationFrame& f) {
+    return gp_Pnt(f.M.XYZ() +
+                  f.X.XYZ() * (l.X() * f.halfSpan) +
+                  f.Y.XYZ() * l.Y() +
+                  f.Z.XYZ() * l.Z());
+}
+
+struct LocalEdgeRun {
+    bool straight = false;
+    std::vector<gp_XYZ> pts; // 2 points if straight, K points if curved
+};
+
+bool extractWireLocalEdges(const TopoDS_Wire& wire, const StationFrame& f,
+                           std::vector<LocalEdgeRun>& out) {
+    out.clear();
+    try {
+        for (BRepTools_WireExplorer ex(wire); ex.More(); ex.Next()) {
+            const TopoDS_Edge& e = ex.Current();
+            BRepAdaptor_Curve ac(e);
+            const double u0 = ac.FirstParameter(), u1 = ac.LastParameter();
+            if (!(u1 > u0)) continue;
+            const bool rev = (e.Orientation() == TopAbs_REVERSED);
+            LocalEdgeRun run;
+            run.straight = (ac.GetType() == GeomAbs_Line);
+            const int nPts = run.straight ? 2 : 12;
+            run.pts.reserve(nPts);
+            for (int i = 0; i < nPts; ++i) {
+                const double frac = static_cast<double>(i) / (nPts - 1);
+                const double u = rev ? (u1 - (u1 - u0) * frac) : (u0 + (u1 - u0) * frac);
+                run.pts.push_back(toLocalCoord(ac.Value(u), f));
+            }
+            out.push_back(std::move(run));
+        }
+    } catch (...) {
+        return false;
+    }
+    return !out.empty();
+}
+
+double localRunsSignedArea(const std::vector<LocalEdgeRun>& runs) {
+    std::vector<gp_XYZ> poly;
+    for (const auto& r : runs) {
+        for (size_t i = 0; i + 1 < r.pts.size(); ++i) poly.push_back(r.pts[i]);
+    }
+    if (poly.size() < 3) return 0.0;
+    double area2 = 0.0;
+    for (size_t i = 0; i < poly.size(); ++i) {
+        const gp_XYZ& a = poly[i];
+        const gp_XYZ& b = poly[(i + 1) % poly.size()];
+        area2 += a.X() * b.Y() - b.X() * a.Y();
+    }
+    return 0.5 * area2;
+}
+
+void reverseLocalRuns(std::vector<LocalEdgeRun>& runs) {
+    std::reverse(runs.begin(), runs.end());
+    for (auto& r : runs) std::reverse(r.pts.begin(), r.pts.end());
+}
+
+TopoDS_Edge buildSmoothOrLineEdge(const std::vector<gp_Pnt>& pts) {
+    if (pts.size() < 2) return TopoDS_Edge();
+    const gp_Pnt& a = pts.front();
+    const gp_Pnt& b = pts.back();
+    if (a.Distance(b) < 1e-7 && pts.size() == 2) return TopoDS_Edge();
+    if (pts.size() == 2) {
+        try { return BRepBuilderAPI_MakeEdge(a, b).Edge(); } catch (...) { return TopoDS_Edge(); }
+    }
+    // Check collinearity: straight edges stay analytic lines.
+    const double chord = a.Distance(b);
+    bool collinear = (chord > 1e-7);
+    if (collinear) {
+        gp_Vec dir(a, b);
+        dir.Normalize();
+        for (size_t i = 1; i + 1 < pts.size(); ++i) {
+            gp_Vec v(a, pts[i]);
+            const double proj = v.Dot(dir);
+            const gp_Vec perp = v - dir * proj;
+            if (perp.Magnitude() > 1e-5 * std::max(1.0, chord) ||
+                proj < -1e-5 || proj > chord + 1e-5) {
+                collinear = false;
+                break;
+            }
+        }
+    }
+    if (collinear) {
+        try { return BRepBuilderAPI_MakeEdge(a, b).Edge(); } catch (...) { return TopoDS_Edge(); }
+    }
+    // Deduplicate near-coincident consecutive samples before GeomAPI_Interpolate.
+    std::vector<gp_Pnt> clean;
+    clean.reserve(pts.size());
+    clean.push_back(pts.front());
+    for (size_t i = 1; i + 1 < pts.size(); ++i) {
+        if (clean.back().Distance(pts[i]) > 1e-6) clean.push_back(pts[i]);
+    }
+    if (clean.back().Distance(pts.back()) > 1e-6) clean.push_back(pts.back());
+    else clean.back() = pts.back();
+    if (clean.size() < 2) return TopoDS_Edge();
+    if (clean.size() == 2) {
+        try { return BRepBuilderAPI_MakeEdge(clean[0], clean[1]).Edge(); } catch (...) { return TopoDS_Edge(); }
+    }
+    return interpolatedEdge(clean);
+}
+
+// Dense local-coordinate loop sampler (used when the two end profiles have
+// different edge counts or are single-edge closed loops like circles/splines).
+struct DenseLocalLoop {
+    std::vector<gp_XYZ> pts; // periodic: pts.back() == pts.front()
+    std::vector<double> s;   // normalized cumulative arc-length in [0, 1]
+    std::vector<double> corners; // sharp corner s-values in [0, 1)
+
+    bool build(const std::vector<LocalEdgeRun>& runs) {
+        pts.clear();
+        s.clear();
+        corners.clear();
+        std::vector<size_t> boundaryIdx;
+        for (const auto& r : runs) {
+            boundaryIdx.push_back(pts.size());
+            const int sub = r.straight ? 16 : 24;
+            for (int k = 0; k < sub; ++k) {
+                const double f = static_cast<double>(k) / sub;
+                const double pos = f * static_cast<double>(r.pts.size() - 1);
+                const size_t i0 = std::min(static_cast<size_t>(pos), r.pts.size() - 2);
+                const double frac = pos - static_cast<double>(i0);
+                pts.push_back(r.pts[i0] + (r.pts[i0 + 1] - r.pts[i0]) * frac);
+            }
+        }
+        if (pts.size() < 4) return false;
+        pts.push_back(pts.front());
+        s.resize(pts.size(), 0.0);
+        for (size_t i = 1; i < pts.size(); ++i) {
+            const gp_XYZ d = pts[i] - pts[i - 1];
+            // Arc-length weight in (u, v, w) space.
+            s[i] = s[i - 1] + std::sqrt(d.X() * d.X() + d.Y() * d.Y() + d.Z() * d.Z());
+        }
+        const double total = s.back();
+        if (total < 1e-9) return false;
+        for (double& sv : s) sv /= total;
+        s.back() = 1.0;
+
+        // Detect sharp corners at original edge boundaries (> 15 deg turn).
+        const size_t n = pts.size() - 1;
+        for (size_t idx : boundaryIdx) {
+            const gp_XYZ prev = pts[(idx + n - 1) % n];
+            const gp_XYZ cur  = pts[idx];
+            const gp_XYZ next = pts[(idx + 1) % n];
+            gp_Vec v1(cur.X() - prev.X(), cur.Y() - prev.Y(), cur.Z() - prev.Z());
+            gp_Vec v2(next.X() - cur.X(), next.Y() - cur.Y(), next.Z() - cur.Z());
+            if (v1.Magnitude() > 1e-9 && v2.Magnitude() > 1e-9) {
+                v1.Normalize();
+                v2.Normalize();
+                if (v1.Dot(v2) < std::cos(15.0 * M_PI / 180.0)) {
+                    corners.push_back(s[idx]);
+                }
+            }
+        }
+        return true;
+    }
+
+    gp_XYZ eval(double sq) const {
+        sq = sq - std::floor(sq);
+        auto it = std::lower_bound(s.begin(), s.end(), sq);
+        size_t i = static_cast<size_t>(it - s.begin());
+        if (i == 0) return pts.front();
+        if (i >= pts.size()) return pts.back();
+        const double s0 = s[i - 1], s1 = s[i];
+        const double f = (s1 > s0 + 1e-12) ? (sq - s0) / (s1 - s0) : 0.0;
+        return pts[i - 1] + (pts[i] - pts[i - 1]) * f;
+    }
+};
+
+TopoDS_Shape guidedTwoSectionLoft(const TopoDS_Wire& w0, const TopoDS_Wire& w1,
+                                  const std::vector<TopoDS_Wire>& guideWires,
+                                  bool userFlipped, bool solid, bool ruled) {
+    if (w0.IsNull() || w1.IsNull() || guideWires.empty() || guideWires.size() > 2)
+        return TopoDS_Shape();
+
+    // 1. Sample and orient each guide so t = 0 sits near w0 and t = 1 near w1.
+    std::vector<SampledGuide> guides(guideWires.size());
+    double maxGuideLen = 0.0;
+    for (size_t i = 0; i < guideWires.size(); ++i) {
+        if (!guides[i].build(guideWires[i])) return TopoDS_Shape();
+        const double dStart0 = minDistPointToWire(guides[i].pts.front(), w0);
+        const double dEnd0   = minDistPointToWire(guides[i].pts.back(),  w0);
+        const double dStart1 = minDistPointToWire(guides[i].pts.front(), w1);
+        const double dEnd1   = minDistPointToWire(guides[i].pts.back(),  w1);
+        if (dStart1 + dEnd0 < dStart0 + dEnd1) guides[i].reversed = true;
+        maxGuideLen = std::max(maxGuideLen, guides[i].length);
+    }
+
+    // 2. Build smooth orthonormal station frames along the guide(s).
+    const int K = 24;
+    std::vector<StationFrame> frames(K + 1);
+    double maxSpan = 1.0;
+
+    if (guides.size() == 2) {
+        std::vector<gp_Vec> tans(K + 1);
+        for (int i = 0; i <= K; ++i) {
+            const double t = static_cast<double>(i) / K;
+            gp_Pnt p0, p1;
+            gp_Vec t0, t1;
+            guides[0].eval(t, p0, t0);
+            guides[1].eval(t, p1, t1);
+            gp_Vec span(p0, p1);
+            const double dist = span.Magnitude();
+            if (dist < 1e-5) return TopoDS_Shape();
+            frames[i].M = gp_Pnt((p0.XYZ() + p1.XYZ()) * 0.5);
+            frames[i].halfSpan = 0.5 * dist;
+            frames[i].X = span / dist;
+            maxSpan = std::max(maxSpan, dist);
+            gp_Vec tAvg = t0 + t1;
+            if (tAvg.Magnitude() > 1e-9) tAvg.Normalize();
+            tans[i] = tAvg;
+        }
+        gp_Vec fallbackDir(frames.front().M, frames.back().M);
+        if (fallbackDir.Magnitude() > 1e-9) fallbackDir.Normalize();
+        gp_Vec tStart = tans.front().Magnitude() > 1e-9 ? tans.front() : fallbackDir;
+        gp_Vec tEnd   = tans.back().Magnitude()  > 1e-9 ? tans.back()  : fallbackDir;
+
+        gp_Vec n0 = wireWinding(w0);
+        if (n0.Magnitude() > 1e-9 && n0.Dot(tStart) < 0.0) n0.Reverse();
+        gp_Vec n1 = wireWinding(w1);
+        if (n1.Magnitude() > 1e-9 && n1.Dot(tEnd) < 0.0) n1.Reverse();
+
+        auto uprightFor = [](const gp_Vec& n, const gp_Vec& x, const gp_Vec& tan) {
+            gp_Vec y = n.Crossed(x);
+            if (y.Magnitude() < 1e-4) y = tan.Crossed(x);
+            if (y.Magnitude() < 1e-4) y = anyOrthogonalUnit(x);
+            else y.Normalize();
+            return y;
+        };
+        const gp_Vec y0 = uprightFor(n0, frames.front().X, tStart);
+        gp_Vec y1 = uprightFor(n1, frames.back().X, tEnd);
+
+        // Parallel-transport y0 along X[0..K], align y1's sign to avoid 180-deg
+        // flips, then distribute the residual roll angle smoothly over t.
+        std::vector<gp_Vec> yPt(K + 1);
+        yPt[0] = y0;
+        for (int i = 1; i <= K; ++i) {
+            yPt[i] = parallelTransportVec(yPt[i - 1], frames[i - 1].X, frames[i].X);
+        }
+        if (y1.Dot(yPt[K]) < 0.0) y1.Reverse();
+        const double roll = std::atan2(frames[K].X.Crossed(yPt[K]).Dot(y1), yPt[K].Dot(y1));
+        for (int i = 0; i <= K; ++i) {
+            const double t = static_cast<double>(i) / K;
+            frames[i].Y = rotateAroundAxis(yPt[i], frames[i].X, roll * t);
+            frames[i].Y = frames[i].Y - frames[i].X * frames[i].Y.Dot(frames[i].X);
+            if (frames[i].Y.Magnitude() > 1e-12) frames[i].Y.Normalize();
+            frames[i].Z = frames[i].X.Crossed(frames[i].Y);
+            if (frames[i].Z.Magnitude() > 1e-12) frames[i].Z.Normalize();
+        }
+    } else {
+        // 1 guide: rotation-minimizing frame along the guide curve.
+        for (int i = 0; i <= K; ++i) {
+            const double t = static_cast<double>(i) / K;
+            gp_Pnt p;
+            gp_Vec tv;
+            guides[0].eval(t, p, tv);
+            if (tv.Magnitude() < 1e-9) return TopoDS_Shape();
+            frames[i].M = p;
+            frames[i].Z = tv;
+            frames[i].halfSpan = 1.0;
+        }
+        const gp_Pnt c0 = wireCentroid(w0);
+        gp_Vec x0(frames[0].M, c0);
+        x0 = x0 - frames[0].Z * x0.Dot(frames[0].Z);
+        if (x0.Magnitude() > 1e-5) x0.Normalize();
+        else x0 = anyOrthogonalUnit(frames[0].Z);
+        frames[0].X = x0;
+        frames[0].Y = frames[0].Z.Crossed(frames[0].X);
+        if (frames[0].Y.Magnitude() > 1e-12) frames[0].Y.Normalize();
+        for (int i = 1; i <= K; ++i) {
+            frames[i].X = parallelTransportVec(frames[i - 1].X, frames[i - 1].Z, frames[i].Z);
+            frames[i].Y = frames[i].Z.Crossed(frames[i].X);
+            if (frames[i].Y.Magnitude() > 1e-12) frames[i].Y.Normalize();
+        }
+        Bnd_Box bb;
+        try { BRepBndLib::Add(w0, bb); BRepBndLib::Add(w1, bb); } catch (...) {}
+        if (!bb.IsVoid()) {
+            double x0b, y0b, z0b, x1b, y1b, z1b;
+            bb.Get(x0b, y0b, z0b, x1b, y1b, z1b);
+            maxSpan = std::max(1.0, std::sqrt((x1b-x0b)*(x1b-x0b) + (y1b-y0b)*(y1b-y0b) + (z1b-z0b)*(z1b-z0b)));
+        }
+    }
+
+    // 3. Prune redundant stations via Douglas-Peucker so straight guides stay
+    // lean while curved guides keep smooth fidelity without heavy meshing.
+    std::vector<char> keep(K + 1, 0);
+    keep.front() = keep.back() = 1;
+    const double dpTol = std::max(1e-3, 0.002 * std::max(maxGuideLen, maxSpan));
+    std::function<void(int, int)> dp = [&](int a, int b) {
+        if (b <= a + 1) return;
+        double worst = -1.0;
+        int wi = a;
+        for (int i = a + 1; i < b; ++i) {
+            const double f = static_cast<double>(i - a) / static_cast<double>(b - a);
+            const gp_XYZ mLerp = frames[a].M.XYZ() + (frames[b].M.XYZ() - frames[a].M.XYZ()) * f;
+            const double errM = frames[i].M.Distance(gp_Pnt(mLerp));
+            const double hLerp = frames[a].halfSpan + (frames[b].halfSpan - frames[a].halfSpan) * f;
+            const double errH = std::fabs(frames[i].halfSpan - hLerp);
+            const gp_XYZ xLerp = frames[a].X.XYZ() + (frames[b].X.XYZ() - frames[a].X.XYZ()) * f;
+            const gp_XYZ yLerp = frames[a].Y.XYZ() + (frames[b].Y.XYZ() - frames[a].Y.XYZ()) * f;
+            const double errX = maxSpan * (frames[i].X.XYZ() - xLerp).Modulus();
+            const double errY = maxSpan * (frames[i].Y.XYZ() - yLerp).Modulus();
+            const double err = std::max(std::max(errM, errH), std::max(errX, errY));
+            if (err > worst) { worst = err; wi = i; }
+        }
+        if (worst > dpTol) {
+            keep[wi] = 1;
+            dp(a, wi);
+            dp(wi, b);
+        }
+    };
+    dp(0, K);
+
+    // 4. Express both end profiles in their local frames and pair edges.
+    std::vector<LocalEdgeRun> runs0, runs1;
+    if (!extractWireLocalEdges(w0, frames.front(), runs0)) return TopoDS_Shape();
+    if (!extractWireLocalEdges(w1, frames.back(),  runs1)) return TopoDS_Shape();
+
+    const double area0 = localRunsSignedArea(runs0);
+    const double area1 = localRunsSignedArea(runs1);
+    const bool oppositeArea = (area0 * area1 < 0.0);
+    if ((!userFlipped && oppositeArea) || (userFlipped && !oppositeArea)) {
+        reverseLocalRuns(runs1);
+    }
+
+    // Build matched per-edge local point tables `pair0` and `pair1`.
+    std::vector<LocalEdgeRun> pair0, pair1;
+    if (runs0.size() == runs1.size() && runs0.size() >= 2) {
+        const size_t E = runs0.size();
+        size_t bestShift = 0;
+        double bestCost = 1e300;
+        for (size_t sh = 0; sh < E; ++sh) {
+            double cost = 0.0;
+            for (size_t e = 0; e < E; ++e) {
+                const auto& a = runs0[e].pts;
+                const auto& b = runs1[(e + sh) % E].pts;
+                auto d2 = [](const gp_XYZ& p, const gp_XYZ& q) {
+                    const double dx = p.X() - q.X(), dy = p.Y() - q.Y();
+                    return dx * dx + dy * dy;
+                };
+                cost += d2(a.front(), b.front()) + d2(a[a.size() / 2], b[b.size() / 2]);
+            }
+            if (cost < bestCost) { bestCost = cost; bestShift = sh; }
+        }
+        pair0.reserve(E);
+        pair1.reserve(E);
+        auto resampleStraight = [](const gp_XYZ& a, const gp_XYZ& b, size_t n) {
+            std::vector<gp_XYZ> pts;
+            pts.reserve(n);
+            for (size_t i = 0; i < n; ++i) {
+                const double f = static_cast<double>(i) / static_cast<double>(n - 1);
+                pts.push_back(a + (b - a) * f);
+            }
+            return pts;
+        };
+        for (size_t e = 0; e < E; ++e) {
+            LocalEdgeRun r0 = runs0[e];
+            LocalEdgeRun r1 = runs1[(e + bestShift) % E];
+            if (r0.pts.size() != r1.pts.size()) {
+                const size_t n = std::max(r0.pts.size(), r1.pts.size());
+                if (r0.straight) r0.pts = resampleStraight(r0.pts.front(), r0.pts.back(), n);
+                if (r1.straight) r1.pts = resampleStraight(r1.pts.front(), r1.pts.back(), n);
+                r0.straight = false;
+                r1.straight = false;
+            }
+            pair0.push_back(std::move(r0));
+            pair1.push_back(std::move(r1));
+        }
+    } else {
+        // Different edge counts or 1-edge loops: match by dense arc-length with
+        // best seam shift and union of sharp corners.
+        DenseLocalLoop loop0, loop1;
+        if (!loop0.build(runs0) || !loop1.build(runs1)) return TopoDS_Shape();
+        double bestShift = 0.0;
+        double bestCost = 1e300;
+        const int nCand = 64;
+        for (int c = 0; c < nCand; ++c) {
+            const double sh = static_cast<double>(c) / nCand;
+            double cost = 0.0;
+            for (int i = 0; i < nCand; ++i) {
+                const double s = static_cast<double>(i) / nCand;
+                const gp_XYZ a = loop0.eval(s);
+                const gp_XYZ b = loop1.eval(s + sh);
+                const double dx = a.X() - b.X(), dy = a.Y() - b.Y();
+                cost += dx * dx + dy * dy;
+            }
+            if (cost < bestCost) { bestCost = cost; bestShift = sh; }
+        }
+        std::vector<double> rawBreaks;
+        for (double c : loop0.corners) rawBreaks.push_back(c);
+        for (double c : loop1.corners) {
+            double sc = c - bestShift;
+            sc = sc - std::floor(sc);
+            rawBreaks.push_back(sc);
+        }
+        std::sort(rawBreaks.begin(), rawBreaks.end());
+        std::vector<double> breaks;
+        for (double b : rawBreaks) {
+            if (breaks.empty() || (b - breaks.back() > 0.02 && (1.0 - b + breaks.front()) > 0.02)) {
+                breaks.push_back(b);
+            }
+        }
+        if (breaks.empty()) {
+            breaks = {0.0, 0.5};
+        } else if (breaks.size() == 1) {
+            double b2 = breaks[0] + 0.5;
+            if (b2 >= 1.0) b2 -= 1.0;
+            breaks.push_back(b2);
+            std::sort(breaks.begin(), breaks.end());
+        }
+        const size_t M = breaks.size();
+        const int nSub = 16;
+        pair0.reserve(M);
+        pair1.reserve(M);
+        for (size_t m = 0; m < M; ++m) {
+            const double sA = breaks[m];
+            const double sB = (m + 1 < M) ? breaks[m + 1] : (breaks[0] + 1.0);
+            LocalEdgeRun r0, r1;
+            r0.straight = false;
+            r1.straight = false;
+            r0.pts.reserve(nSub);
+            r1.pts.reserve(nSub);
+            for (int k = 0; k < nSub; ++k) {
+                const double s = sA + (sB - sA) * (static_cast<double>(k) / (nSub - 1));
+                r0.pts.push_back(loop0.eval(s));
+                r1.pts.push_back(loop1.eval(s + bestShift));
+            }
+            pair0.push_back(std::move(r0));
+            pair1.push_back(std::move(r1));
+        }
+    }
+
+    // 5. Synthesize a closed wire at every kept station and skin with ThruSections.
+    const size_t E = pair0.size();
+    std::vector<TopoDS_Wire> stations;
+    for (int i = 0; i <= K; ++i) {
+        if (!keep[i]) continue;
+        const double t = static_cast<double>(i) / K;
+        const StationFrame& F = frames[i];
+        std::vector<gp_Pnt> corners(E);
+        for (size_t e = 0; e < E; ++e) {
+            const gp_XYZ l = pair0[e].pts.front() * (1.0 - t) + pair1[e].pts.front() * t;
+            corners[e] = fromLocalCoord(l, F);
+        }
+        BRepBuilderAPI_MakeWire mw;
+        for (size_t e = 0; e < E; ++e) {
+            const size_t n = pair0[e].pts.size();
+            std::vector<gp_Pnt> pts3d;
+            pts3d.reserve(n);
+            pts3d.push_back(corners[e]);
+            for (size_t k = 1; k + 1 < n; ++k) {
+                const gp_XYZ l = pair0[e].pts[k] * (1.0 - t) + pair1[e].pts[k] * t;
+                pts3d.push_back(fromLocalCoord(l, F));
+            }
+            pts3d.push_back(corners[(e + 1) % E]);
+            const TopoDS_Edge edge = buildSmoothOrLineEdge(pts3d);
+            if (edge.IsNull()) return TopoDS_Shape();
+            mw.Add(edge);
+        }
+        if (!mw.IsDone()) return TopoDS_Shape();
+        stations.push_back(mw.Wire());
+    }
+    if (stations.size() < 2) return TopoDS_Shape();
+
+    auto runThru = [&](bool useRuled) -> TopoDS_Shape {
+        try {
+            BRepOffsetAPI_ThruSections thru(solid ? Standard_True : Standard_False,
+                                            useRuled ? Standard_True : Standard_False);
+            for (const auto& sw : stations) thru.AddWire(sw);
+            thru.Build();
+            if (!thru.IsDone() || thru.Shape().IsNull()) return TopoDS_Shape();
+            const TopoDS_Shape s = thru.Shape();
+            if (solid) {
+                GProp_GProps gp;
+                BRepGProp::VolumeProperties(s, gp);
+                if (gp.Mass() < 1e-6) return TopoDS_Shape();
+            }
+            if (!BRepCheck_Analyzer(s).IsValid()) return TopoDS_Shape();
+            return s;
+        } catch (...) {
+            return TopoDS_Shape();
+        }
+    };
+
+    TopoDS_Shape shape = runThru(ruled);
+    if (shape.IsNull() && !ruled) shape = runThru(true);
+    return shape;
+}
+
 } // namespace
 
 LoftOp::LoftOp() = default;
@@ -432,6 +1062,19 @@ void LoftOp::clearProfiles() {
     m_holeProfiles.clear();
     m_profileSketchIds.clear();
     m_profileReversed.clear();
+}
+
+void LoftOp::addGuide(const TopoDS_Wire& wire, int sketchId, int curveId) {
+    if (wire.IsNull()) return;
+    m_guides.push_back(wire);
+    m_guideSketchIds.push_back(sketchId);
+    m_guideCurveIds.push_back(curveId);
+}
+
+void LoftOp::clearGuides() {
+    m_guides.clear();
+    m_guideSketchIds.clear();
+    m_guideCurveIds.clear();
 }
 
 TopoDS_Wire LoftOp::sectionFromSketch(materializr::Sketch* sk,
@@ -477,6 +1120,8 @@ TopoDS_Wire LoftOp::sectionFromSketch(materializr::Sketch* sk,
 bool LoftOp::usesSketch(int sketchId) const {
     for (int id : m_profileSketchIds)
         if (id >= 0 && id == sketchId) return true;
+    for (int id : m_guideSketchIds)
+        if (id >= 0 && id == sketchId) return true;
     return false;
 }
 
@@ -503,9 +1148,23 @@ bool LoftOp::rebuildFromSketches(Document& doc) {
         holes[i] = std::move(h);
         any = true;
     }
+    std::vector<TopoDS_Wire> guides = m_guides;
+    for (size_t i = 0; i < m_guides.size(); ++i) {
+        const int sid = i < m_guideSketchIds.size() ? m_guideSketchIds[i] : -1;
+        if (sid < 0) continue;
+        std::shared_ptr<materializr::Sketch> sk = doc.cascadeSketchOverride(sid);
+        if (!sk) sk = doc.getSketch(sid);
+        if (!sk) return false;
+        const int cid = i < m_guideCurveIds.size() ? m_guideCurveIds[i] : -1;
+        TopoDS_Wire gw = cid >= 0 ? sk->buildCurveWire(cid) : sk->buildOpenWire();
+        if (gw.IsNull()) return false;
+        guides[i] = gw;
+        any = true;
+    }
     if (!any) return false;
     m_profiles = std::move(outers);
     m_holeProfiles = std::move(holes);
+    m_guides = std::move(guides);
     return true;
 }
 
@@ -535,6 +1194,21 @@ bool LoftOp::execute(Document& doc) {
         // the app dies (crash reproduced by repeated preview/cancel on a
         // weaving 3-section loft).
         OCC_CATCH_SIGNALS
+
+        // Guided 2-section loft: when 1 or 2 guide curves are attached to a
+        // 2-profile loft, synthesize compatible sections locked to the guides.
+        if (m_profiles.size() == 2 && !m_guides.empty()) {
+            const bool rev0 = !m_profileReversed.empty() && m_profileReversed[0] != 0;
+            const bool rev1 = m_profileReversed.size() > 1 && m_profileReversed[1] != 0;
+            TopoDS_Shape guided = guidedTwoSectionLoft(
+                m_profiles[0], m_profiles[1], m_guides,
+                rev0 != rev1, m_solid, m_ruled);
+            if (guided.IsNull()) return false;
+            m_bridged = false;
+            doc.addOrPutBody(m_createdBodyId, guided, "Loft");
+            return true;
+        }
+
         BRepOffsetAPI_ThruSections thruSections(m_solid ? Standard_True : Standard_False,
                                                  m_ruled ? Standard_True : Standard_False);
 
@@ -671,6 +1345,9 @@ bool LoftOp::undo(Document& doc) {
 
 std::string LoftOp::description() const {
     std::string desc = "Loft through " + std::to_string(m_profiles.size()) + " profiles";
+    if (!m_guides.empty()) {
+        desc += " with " + std::to_string(m_guides.size()) + " guide(s)";
+    }
     if (m_solid) {
         desc += " (Solid)";
     } else {
@@ -733,6 +1410,14 @@ std::string LoftOp::serializeParams() const {
         }
         blob += ";psk=" + ids + ";prev=" + rev;
     }
+    if (!m_guides.empty()) {
+        std::string gids, gcids;
+        for (size_t i = 0; i < m_guides.size(); ++i) {
+            gids  += (i ? "," : "") + std::to_string(i < m_guideSketchIds.size() ? m_guideSketchIds[i] : -1);
+            gcids += (i ? "," : "") + std::to_string(i < m_guideCurveIds.size()  ? m_guideCurveIds[i]  : -1);
+        }
+        blob += ";ng=" + std::to_string(m_guides.size()) + ";gsk=" + gids + ";gcv=" + gcids;
+    }
     BRep_Builder bb;
     TopoDS_Compound comp;
     bb.MakeCompound(comp);
@@ -742,6 +1427,7 @@ std::string LoftOp::serializeParams() const {
         bb.Add(comp, m_profiles[i]);
         for (size_t j = 0; j < nh; ++j) bb.Add(comp, m_holeProfiles[i][j]);
     }
+    for (const auto& gw : m_guides) bb.Add(comp, gw);
     std::ostringstream os;
     BRepTools::Write(comp, os);
     const std::string brep = os.str();
@@ -754,10 +1440,16 @@ bool LoftOp::deserializeParams(const std::string& blob) {
     m_holeProfiles.clear();
     m_profileSketchIds.clear();
     m_profileReversed.clear();
+    m_guides.clear();
+    m_guideSketchIds.clear();
+    m_guideCurveIds.clear();
     std::vector<int> srcIds;
     std::vector<char> srcRev;
+    std::vector<int> guideSkIds;
+    std::vector<int> guideCvIds;
     materializr::HoleCountReader holeReader;
     int np = 0;
+    int ng = 0;
     bool any = false;
     size_t pos = 0;
     while (pos < blob.size()) {
@@ -800,6 +1492,10 @@ bool LoftOp::deserializeParams(const std::string& blob) {
                 }
                 m_holeProfiles.push_back(std::move(holes));
             }
+            for (int i = 0; i < ng && it.More(); ++i, it.Next()) {
+                if (it.Value().ShapeType() != TopAbs_WIRE) return false;
+                m_guides.push_back(TopoDS::Wire(it.Value()));
+            }
             any = true;
             break;
         }
@@ -810,12 +1506,15 @@ bool LoftOp::deserializeParams(const std::string& blob) {
         else if (key == "ruled")   { m_ruled = val == "1"; any = true; }
         else if (key == "created") { m_createdBodyId = std::atoi(val.c_str()); any = true; }
         else if (key == "np")      { np = std::atoi(val.c_str()); any = true; }
-        else if (key == "psk" || key == "prev") {
+        else if (key == "ng")      { ng = std::atoi(val.c_str()); }
+        else if (key == "psk" || key == "prev" || key == "gsk" || key == "gcv") {
             std::istringstream ls(val);
             std::string tok;
             while (std::getline(ls, tok, ',')) {
-                if (key == "psk") srcIds.push_back(std::atoi(tok.c_str()));
-                else              srcRev.push_back(tok == "1" ? 1 : 0);
+                if      (key == "psk") srcIds.push_back(std::atoi(tok.c_str()));
+                else if (key == "prev") srcRev.push_back(tok == "1" ? 1 : 0);
+                else if (key == "gsk") guideSkIds.push_back(std::atoi(tok.c_str()));
+                else                   guideCvIds.push_back(std::atoi(tok.c_str()));
             }
         }
         // h<N>: N comes from the file and SIZES the vector below, so it is bounded
@@ -833,9 +1532,14 @@ bool LoftOp::deserializeParams(const std::string& blob) {
     // Older saves carry no sources: every section is then self-contained.
     srcIds.resize(m_profiles.size(), -1);
     srcRev.resize(m_profiles.size(), 0);
+    guideSkIds.resize(m_guides.size(), -1);
+    guideCvIds.resize(m_guides.size(), -1);
     m_profileSketchIds = std::move(srcIds);
     m_profileReversed = std::move(srcRev);
-    return any && static_cast<int>(m_profiles.size()) == np && np >= 2;
+    m_guideSketchIds = std::move(guideSkIds);
+    m_guideCurveIds = std::move(guideCvIds);
+    return any && static_cast<int>(m_profiles.size()) == np && np >= 2 &&
+           static_cast<int>(m_guides.size()) == ng;
 }
 
 bool LoftOp::rehydrateFromReload(const ReloadState& state, Document& doc) {

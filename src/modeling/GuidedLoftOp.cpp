@@ -210,13 +210,15 @@ void GuidedLoftOp::setBase(const TopoDS_Wire& wire, const gp_Pln& plane) {
     m_basePlane = plane;
 }
 
-void GuidedLoftOp::addRail(const TopoDS_Wire& wire, int sketchId) {
+void GuidedLoftOp::addRail(const TopoDS_Wire& wire, int sketchId, int curveId) {
     m_rails.push_back(wire);
     m_railSketchIds.push_back(sketchId);
+    m_railCurveIds.push_back(curveId);
 }
 void GuidedLoftOp::clearRails() {
     m_rails.clear();
     m_railSketchIds.clear();
+    m_railCurveIds.clear();
 }
 
 bool GuidedLoftOp::usesSketch(int sketchId) const {
@@ -244,7 +246,8 @@ bool GuidedLoftOp::rebuildFromSketches(Document& doc) {
         if (sid < 0) continue;
         auto rsk = pick(sid);
         if (!rsk) return false;
-        TopoDS_Wire open = rsk->buildOpenWire();
+        const int cid = i < m_railCurveIds.size() ? m_railCurveIds[i] : -1;
+        TopoDS_Wire open = cid >= 0 ? rsk->buildCurveWire(cid) : rsk->buildOpenWire();
         if (open.IsNull()) return false;
         rails[i] = open;
     }
@@ -594,6 +597,13 @@ std::string GuidedLoftOp::serializeParams() const {
          << ";rsk=";
     for (size_t i = 0; i < m_rails.size(); ++i)
         head << (i ? "," : "") << (i < m_railSketchIds.size() ? m_railSketchIds[i] : -1);
+    bool anyCurve = false;
+    for (int cid : m_railCurveIds) if (cid >= 0) { anyCurve = true; break; }
+    if (anyCurve) {
+        head << ";rcv=";
+        for (size_t i = 0; i < m_rails.size(); ++i)
+            head << (i ? "," : "") << (i < m_railCurveIds.size() ? m_railCurveIds[i] : -1);
+    }
     head
          << ";plane=" << o.X() << "," << o.Y() << "," << o.Z() << ","
          << x.X() << "," << x.Y() << "," << x.Z() << ","
@@ -612,8 +622,10 @@ std::string GuidedLoftOp::serializeParams() const {
 bool GuidedLoftOp::deserializeParams(const std::string& blob) {
     m_rails.clear();
     m_railSketchIds.clear();
+    m_railCurveIds.clear();
     m_baseSketchId = -1;
     std::vector<int> srcRails;
+    std::vector<int> srcCurves;
     int nrails = 0;
     bool any = false;
     size_t pos = 0;
@@ -657,6 +669,11 @@ bool GuidedLoftOp::deserializeParams(const std::string& blob) {
             std::string tok;
             while (std::getline(ls, tok, ',')) srcRails.push_back(std::atoi(tok.c_str()));
         }
+        else if (key == "rcv") {
+            std::istringstream ls(val);
+            std::string tok;
+            while (std::getline(ls, tok, ',')) srcCurves.push_back(std::atoi(tok.c_str()));
+        }
         else if (key == "plane") {
             double v[9] = {0, 0, 0, 1, 0, 0, 0, 1, 0};
             std::istringstream ps(val);
@@ -680,7 +697,9 @@ bool GuidedLoftOp::deserializeParams(const std::string& blob) {
         pos = end + 1;
     }
     srcRails.resize(m_rails.size(), -1);
+    srcCurves.resize(m_rails.size(), -1);
     m_railSketchIds = std::move(srcRails);
+    m_railCurveIds = std::move(srcCurves);
     return any && !m_base.IsNull() &&
            static_cast<int>(m_rails.size()) == nrails && nrails >= 1;
 }

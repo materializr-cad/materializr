@@ -48,11 +48,20 @@ REGISTER_PLUGIN(Loft, [](materializr::PluginContext& ctx) {
         // through to the "pick another profile" hint and never opened the
         // popup, even though the button was offered for it.
         int faceCount = 0;
+        int curveCount = 0;
         std::vector<TopoDS_Shape> seenFaces;
+        struct CurveKey { int sid; int cid; };
+        std::vector<CurveKey> seenCurves;
         for (const auto& e : sel) {
             if ((e.type == SelectionType::Sketch ||
                  e.type == SelectionType::SketchRegion) && e.sketchId >= 0) {
                 add(e.sketchId);
+            } else if (e.type == SelectionType::SketchCurve &&
+                       e.sketchId >= 0 && e.subShapeIndex >= 0) {
+                bool dup = false;
+                for (const auto& c : seenCurves)
+                    if (c.sid == e.sketchId && c.cid == e.subShapeIndex) { dup = true; break; }
+                if (!dup) { seenCurves.push_back({e.sketchId, e.subShapeIndex}); ++curveCount; }
             } else if (e.type == SelectionType::Face && !e.shape.IsNull() &&
                        e.shape.ShapeType() == TopAbs_FACE) {
                 bool dup = false;
@@ -61,7 +70,7 @@ REGISTER_PLUGIN(Loft, [](materializr::PluginContext& ctx) {
             }
         }
 
-        if (static_cast<int>(sketchIds.size()) + faceCount < 2) {
+        if (static_cast<int>(sketchIds.size()) + faceCount + curveCount < 2) {
             ctx.requestInteractiveOp(materializr::InteractiveOp::LoftPickSecond);
             return;
         }
@@ -77,18 +86,15 @@ REGISTER_PLUGIN(Loft, [](materializr::PluginContext& ctx) {
         "Loft a solid through two or more sketch profiles. Ctrl-click each "
         "sketch (or region) in order - first to last is the skinning order - "
         "then click Loft. With one selected, you'll be prompted to pick more.\n\n"
+        "GUIDE CURVES: for a 2-profile loft, you can also Ctrl-click 1-2 curved "
+        "sketch edges (or pick them inside the Loft popup) and the loft will "
+        "follow those curves from one end profile to the other.\n\n"
         "GUIDED MODE: select ONE closed profile plus 1-2 OPEN curves and the "
         "profile is swept up along them - draw each curve as a side "
         "silhouette rising from the base (a slanted line = straight taper, "
         "an arc = rounded side). Strokes past the peak are ignored. The shape "
         "grows and shrinks to the curve but stays centred over its base - it "
         "does not travel along it. To make a shape FOLLOW a path, use Sweep.\n\n"
-        "Best results when the profiles sit on PARALLEL planes with similar "
-        "topology (all rectangles, all circles, etc.). Profiles on "
-        "perpendicular planes or with very different vertex counts produce a "
-        "tent / pyramid surface - that's the loft algorithm being honest, not "
-        "a bug. For floor-to-vertical transitions, Sweep along a guide curve "
-        "is usually what you want instead.\n\n"
         "Sections can be SKETCHES or FACES -- pick two faces to loft straight "
         "between them, which avoids the profile-building step entirely.";
 

@@ -27,6 +27,20 @@ public:
                     int sketchId, bool reversed);
     void clearProfiles();
 
+    // Optional guide curves (1 or 2 open wires) for a 2-section loft: the loft
+    // starts exact on section 0, ends exact on section 1, and follows the guide
+    // curve(s) in between. `sketchId`/`curveId` track the source sketch/curve
+    // so rebuildFromSketches() follows sketch edits (-1 = standalone wire).
+    void addGuide(const TopoDS_Wire& wire, int sketchId = -1, int curveId = -1);
+    void clearGuides();
+    int guideCount() const { return static_cast<int>(m_guides.size()); }
+    int getGuideSketchId(int i) const {
+        return i >= 0 && i < static_cast<int>(m_guideSketchIds.size()) ? m_guideSketchIds[i] : -1;
+    }
+    int getGuideCurveId(int i) const {
+        return i >= 0 && i < static_cast<int>(m_guideCurveIds.size()) ? m_guideCurveIds[i] : -1;
+    }
+
     // The section a sketch contributes: its outermost closed region's outer wire,
     // plus that region's holes (concentric profiles decompose into several
     // regions; taking the outermost keeps the inner loops as channels). Falls
@@ -85,6 +99,10 @@ private:
     // and whether Flip reversed it.
     std::vector<int> m_profileSketchIds;
     std::vector<char> m_profileReversed;
+    // Optional guide wires (1 or 2) and their source sketch/curve ids.
+    std::vector<TopoDS_Wire> m_guides;
+    std::vector<int> m_guideSketchIds;
+    std::vector<int> m_guideCurveIds;
     bool m_solid = true;
     bool m_ruled = false;
     // Bridge mode (see setBridge). previousShape backs undo.

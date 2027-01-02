@@ -964,12 +964,20 @@ void Application::beginLoft() {
         sketchIds.push_back(id);
     };
     // Selected FACES are sections too, in click order alongside sketches.
+    // Selected SketchCurves are guide/rail candidates (single edges from any sketch).
     std::vector<TopoDS_Shape> faceShapes;
     std::vector<int> faceBodyIds;
+    std::vector<std::pair<int, int>> pickedCurves;
     for (const auto& e : m_selection->getSelection()) {
         if ((e.type == SelectionType::Sketch ||
              e.type == SelectionType::SketchRegion) && e.sketchId >= 0) {
             addId(e.sketchId);
+        } else if (e.type == SelectionType::SketchCurve &&
+                   e.sketchId >= 0 && e.subShapeIndex >= 0) {
+            bool dup = false;
+            for (const auto& c : pickedCurves)
+                if (c.first == e.sketchId && c.second == e.subShapeIndex) { dup = true; break; }
+            if (!dup) pickedCurves.push_back({e.sketchId, e.subShapeIndex});
         } else if (e.type == SelectionType::Face && !e.shape.IsNull() &&
                    e.shape.ShapeType() == TopAbs_FACE) {
             bool dup = false;
@@ -981,11 +989,12 @@ void Application::beginLoft() {
         // What the selection actually held when Loft was pressed. Without this
         // a face selection that quietly fails is indistinguishable from one
         // that was never seen.
-        int nSketch=0, nRegion=0, nFace=0, nBody=0, nEdge=0, nOther=0;
+        int nSketch=0, nRegion=0, nCurve=0, nFace=0, nBody=0, nEdge=0, nOther=0;
         for (const auto& e : m_selection->getSelection()) {
             switch (e.type) {
                 case SelectionType::Sketch:       ++nSketch; break;
                 case SelectionType::SketchRegion: ++nRegion; break;
+                case SelectionType::SketchCurve:  ++nCurve;  break;
                 case SelectionType::Face:         ++nFace;   break;
                 case SelectionType::Body:         ++nBody;   break;
                 case SelectionType::Edge:         ++nEdge;   break;
@@ -993,13 +1002,13 @@ void Application::beginLoft() {
             }
         }
         std::fprintf(stderr,
-            "[Loft] beginLoft: selection has %d sketch, %d region, %d face, "
-            "%d body, %d edge, %d other -> %zu sketch id(s), %zu face shape(s)\n",
-            nSketch, nRegion, nFace, nBody, nEdge, nOther,
-            sketchIds.size(), faceShapes.size());
+            "[Loft] beginLoft: selection has %d sketch, %d region, %d curve, %d face, "
+            "%d body, %d edge, %d other -> %zu sketch id(s), %zu curve(s), %zu face shape(s)\n",
+            nSketch, nRegion, nCurve, nFace, nBody, nEdge, nOther,
+            sketchIds.size(), pickedCurves.size(), faceShapes.size());
     }
-    if (sketchIds.size() + faceShapes.size() < 2) {
-        std::fprintf(stderr, "[Loft] beginLoft: fewer than 2 sections, giving up.\n");
+    if (sketchIds.size() + faceShapes.size() + pickedCurves.size() < 2) {
+        std::fprintf(stderr, "[Loft] beginLoft: fewer than 2 sections/curves, giving up.\n");
         return;
     }
 
@@ -1061,26 +1070,43 @@ void Application::beginLoft() {
         if (auto sk = m_document->getSketch(id)) {
             TopoDS_Wire open = sk->buildOpenWire();
             if (!open.IsNull()) {
-                m_loftRails.push_back({id, open});
+                m_loftRails.push_back({id, -1, open});
                 continue;
             }
         }
         std::fprintf(stderr, "[Loft] sketch %d has no usable geometry.\n", id);
         ++unusable;
     }
+    for (const auto& [sid, cid] : pickedCurves) {
+        if (auto sk = m_document->getSketch(sid)) {
+            TopoDS_Wire cw = sk->buildCurveWire(cid);
+            if (!cw.IsNull()) {
+                m_loftRails.push_back({sid, cid, cw});
+                continue;
+            }
+        }
+        std::fprintf(stderr, "[Loft] sketch %d curve %d has no usable geometry.\n", sid, cid);
+        ++unusable;
+    }
 
     if (m_loftSections.size() == 1 && !m_loftRails.empty() &&
         m_loftRails.size() <= 2) {
         // Guided mode: the single closed profile is the base, the open
-        // sketches are its rails.
+        // sketches / picked curves are its rails.
         if (auto sk = m_document->getSketch(m_loftSections[0].sketchId))
             m_loftBasePlane = sk->getPlane();
         m_loftRailsMode = true;
+    } else if (m_loftSections.size() == 2 && !m_loftRails.empty()) {
+        // 2-section loft guided by 1-2 open curves or picked sketch edges.
+        if (m_loftRails.size() > 2) {
+            showToast(materializr::tr("Using the first 2 guide curves (at most 2 guides supported)."));
+            m_loftRails.resize(2);
+        }
     } else if (m_loftSections.size() >= 2) {
-        // Plain section loft; open sketches (if any) don't participate.
+        // Plain N-section loft (3+ sections do not use guide curves).
         if (!m_loftRails.empty())
             showToast(materializr::trFormat(
-                "%d open sketch(es) ignored - rails need exactly ONE closed base profile.",
+                "%d guide curve(s) ignored - guides apply to 1-profile or 2-profile lofts.",
                 static_cast<int>(m_loftRails.size())));
         m_loftRails.clear();
     } else {
@@ -1094,8 +1120,8 @@ void Application::beginLoft() {
             ? std::string(materializr::tr("Guided loft takes at most two rail curves - "
                                           "deselect the extras."))
             : materializr::trFormat("Selected %d closed profile(s) + %d open curve(s). "
-                                    "Loft needs 2+ closed profiles (sections), or exactly "
-                                    "1 closed + 1-2 open (rails).", nClosed, nOpen));
+                                    "Loft needs 2+ closed profiles (sections), or 1-2 "
+                                    "closed profiles + 1-2 guide curves.", nClosed, nOpen));
         return;
     }
     if (unusable > 0)
@@ -1103,6 +1129,8 @@ void Application::beginLoft() {
 
     m_loftSolid = true;
     m_loftRuled = false;
+    m_loftPickGuide = false;
+    m_loftFailure.clear();
     m_loftPreview.clear(*m_document);
     m_loftActive = true;
 
@@ -1131,7 +1159,7 @@ void Application::updateLoft() {
         }
         held->setBase(m_loftSections[0].outer, m_loftBasePlane);
         held->clearRails();
-        for (const LoftRail& r : m_loftRails) held->addRail(r.wire, r.sketchId);
+        for (const LoftRail& r : m_loftRails) held->addRail(r.wire, r.sketchId, r.curveId);
         held->setBaseSketch(m_loftSections[0].sketchId);
         held->setSolid(m_loftSolid);
         if (!m_loftPreview.apply(*m_document))
@@ -1147,6 +1175,7 @@ void Application::updateLoft() {
     }
     LoftOp* op = held;
     op->clearProfiles();
+    op->clearGuides();
     for (const LoftSection& sec : m_loftSections) {
         // Flip reverses the wire's vertex order so it pairs differently
         // against its neighbours - the standard remedy for the "apex pinch /
@@ -1162,11 +1191,21 @@ void Application::updateLoft() {
             op->addProfile(sec.outer, sec.holes, sec.sketchId, false);
         }
     }
+    if (m_loftSections.size() == 2) {
+        for (const LoftRail& r : m_loftRails)
+            op->addGuide(r.wire, r.sketchId, r.curveId);
+    }
     op->setSolid(m_loftSolid);
     op->setRuled(m_loftRuled);
-    if (m_loftBridgeBodyId >= 0)
+    if (m_loftBridgeBodyId >= 0 && m_loftRails.empty())
         op->setBridge(m_loftBridgeBodyId, m_loftBridgeFaces);
-    m_loftPreview.apply(*m_document);
+    if (!m_loftPreview.apply(*m_document)) {
+        m_loftFailure = m_loftRails.empty()
+            ? materializr::tr("Loft failed - try flipping a section or toggling Ruled.")
+            : materializr::tr("Guided loft failed - make sure guide curves connect the two end profiles.");
+    } else {
+        m_loftFailure.clear();
+    }
 }
 
 void Application::commitLoft() {
@@ -1177,6 +1216,8 @@ void Application::commitLoft() {
     m_loftSections.clear();
     m_loftRails.clear();
     m_loftRailsMode = false;
+    m_loftPickGuide = false;
+    m_loftFailure.clear();
 }
 
 // ─── Sweep (interactive popup) ──────────────────────────────────────────────
@@ -1718,6 +1759,8 @@ void Application::cancelLoft() {
     m_loftSections.clear();
     m_loftRails.clear();
     m_loftRailsMode = false;
+    m_loftPickGuide = false;
+    m_loftFailure.clear();
 }
 
 

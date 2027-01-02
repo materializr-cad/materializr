@@ -35,8 +35,9 @@ public:
     ~GuidedLoftOp() override = default;
 
     void setBase(const TopoDS_Wire& wire, const gp_Pln& plane);
-    // `sketchId` = the sketch the rail was taken from (-1 = none).
-    void addRail(const TopoDS_Wire& wire, int sketchId = -1);
+    // `sketchId` = the sketch the rail was taken from (-1 = none), `curveId` =
+    // single sketch curve element id (-1 = whole open wire of the sketch).
+    void addRail(const TopoDS_Wire& wire, int sketchId = -1, int curveId = -1);
     void clearRails();
     // The sketch the base profile came from, so the loft can follow it.
     void setBaseSketch(int sketchId) { m_baseSketchId = sketchId; }
@@ -75,6 +76,7 @@ private:
     std::vector<TopoDS_Wire> m_rails;
     int m_baseSketchId = -1;
     std::vector<int> m_railSketchIds;   // parallel to m_rails
+    std::vector<int> m_railCurveIds;    // parallel to m_rails (-1 = whole open wire)
     bool m_solid = true;
     int m_samples = 24;
 

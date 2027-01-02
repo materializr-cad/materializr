@@ -2563,12 +2563,51 @@ void Application::renderLoftPanel() {
         ImGui::PopID();
     }
 
-    // Warn when the sections don't sit on (roughly) parallel planes: the loft
-    // skins them in list order, so perpendicular "wall" profiles make the
-    // surface double back through itself - the boundary-fill / guide-rails
-    // feature that case wants doesn't exist yet, and the weave otherwise looks
-    // like a bug rather than a modelling-intent mismatch.
-    if (m_document && m_loftSections.size() >= 2) {
+    // ── Optional guide curves (2-section loft) ──
+    if (m_loftSections.size() == 2) {
+        ImGui::Separator();
+        ImGui::TextColored(materializr::accentText(), materializr::tr("Guide curves (%d/2)"),
+                           static_cast<int>(m_loftRails.size()));
+        if (m_loftRails.empty() && !m_loftPickGuide) {
+            ImGui::PushTextWrapPos(ImGui::GetCursorPos().x + uiSz(260, 0).x);
+            ImGui::TextDisabled("%s", materializr::tr("Optional: pick 1-2 curved sketch edges for the loft to follow."));
+            ImGui::PopTextWrapPos();
+        }
+        int removeGuideIdx = -1;
+        for (int i = 0; i < static_cast<int>(m_loftRails.size()); ++i) {
+            const LoftRail& r = m_loftRails[i];
+            ImGui::PushID(1000 + i);
+            std::string gLabel = sketchLabel(r.sketchId);
+            if (r.curveId >= 0) gLabel += " (edge)";
+            ImGui::TextUnformatted(gLabel.c_str());
+            ImGui::SameLine(ImGui::GetContentRegionAvail().x - uiSz(28, 0).x);
+            if (ImGui::SmallButton("X")) removeGuideIdx = i;
+            ImGui::PopID();
+        }
+        if (removeGuideIdx >= 0) {
+            m_loftRails.erase(m_loftRails.begin() + removeGuideIdx);
+            changed = true;
+        }
+        if (m_loftRails.size() < 2) {
+            if (m_loftPickGuide) {
+                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.15f, 0.55f, 0.55f, 1.0f));
+                if (ImGui::Button(materializr::tr("Click a sketch edge... (Done)"), ImVec2(-1, 0))) {
+                    m_loftPickGuide = false;
+                }
+                ImGui::PopStyleColor();
+            } else {
+                if (ImGui::Button(materializr::tr("+ Pick guide edge"), ImVec2(-1, 0))) {
+                    m_loftPickGuide = true;
+                }
+            }
+        } else {
+            m_loftPickGuide = false;
+        }
+    }
+
+    // Warn when the sections don't sit on (roughly) parallel planes and no
+    // guide curves are driving the path between them.
+    if (m_document && m_loftSections.size() >= 2 && m_loftRails.empty()) {
         gp_Dir n0;
         bool have0 = false, skewed = false;
         for (const LoftSection& sec : m_loftSections) {
@@ -2576,13 +2615,19 @@ void Application::renderLoftPanel() {
             if (!sk) continue;
             gp_Dir n = sk->getPlane().Axis().Direction();
             if (!have0) { n0 = n; have0 = true; continue; }
-            if (std::abs(n.Dot(n0)) < 0.85) { skewed = true; break; }  // >~32°
+            if (std::abs(n.Dot(n0)) < 0.85) { skewed = true; break; }  // >~32 deg
         }
         if (skewed) {
             ImGui::PushTextWrapPos(ImGui::GetCursorPos().x + uiSz(260, 0).x);
-            ImGui::TextColored(ImVec4(1.0f, 0.72f, 0.3f, 1.0f), "%s", materializr::tr("Sections sit on very different planes. Loft skins them in list order (a stack of cross-sections), so this will likely fold through itself. For a base + side-wall shape, draw the side silhouettes as OPEN curves instead - one closed profile plus open curves lofts guided by them as rails."));
+            ImGui::TextColored(ImVec4(1.0f, 0.72f, 0.3f, 1.0f), "%s", materializr::tr("Sections sit on very different planes. Plain Loft skins straight between them and may fold - try adding 1-2 guide edges above so the loft follows the curve between them."));
             ImGui::PopTextWrapPos();
         }
+    }
+
+    if (!m_loftFailure.empty()) {
+        ImGui::PushTextWrapPos(ImGui::GetCursorPos().x + uiSz(260, 0).x);
+        ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.35f, 1.0f), "%s", m_loftFailure.c_str());
+        ImGui::PopTextWrapPos();
     }
 
     ImGui::Separator();
@@ -2600,6 +2645,8 @@ void Application::renderLoftPanel() {
     if (changed) updateLoft();
     if (applyClicked) {
         commitLoft();
+    } else if (escPressed && m_loftPickGuide) {
+        m_loftPickGuide = false;
     } else if (cancelClicked || escPressed) {
         cancelLoft();
     }

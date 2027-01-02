@@ -283,6 +283,8 @@ inline std::set<int> opSourceSketches(const Operation* op) {
     } else if (auto* lf = dynamic_cast<const LoftOp*>(op)) {
         for (int k = 0; k < lf->profileCount(); ++k)
             if (lf->getProfileSketchId(k) >= 0) src.insert(lf->getProfileSketchId(k));
+        for (int k = 0; k < lf->guideCount(); ++k)
+            if (lf->getGuideSketchId(k) >= 0) src.insert(lf->getGuideSketchId(k));
     } else if (auto* gl = dynamic_cast<const GuidedLoftOp*>(op)) {
         if (gl->getBaseSketchId() >= 0) src.insert(gl->getBaseSketchId());
         for (int k = 0; k < gl->railSketchCount(); ++k)
