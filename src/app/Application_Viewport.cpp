@@ -6000,6 +6000,7 @@ void Application::renderViewport() {
                     // sketch's source face (i.e. the sketch was drawn on this
                     // exact face), the sketch is intentionally "on top" and
                     // must never be rejected.
+                    int sketchDblId = regionHit.sketchId;
                     if (regionHit.sketchId >= 0 && result.hit) {
                         glm::vec3 camPos = cam.getPosition();
                         float bodyD = glm::length(result.hitPoint - camPos);
@@ -6100,6 +6101,8 @@ void Application::renderViewport() {
                             pickRegion = onHostFace || !faceStrictlyNearer;
                         }
                         if (!pickRegion) {
+                            if (!dbl || !(onHostFace || !faceStrictlyNearer))
+                                sketchDblId = -1;
                             regionHit.sketchId = -1;
                             regionHit.regionIndex = -1;
                         }
@@ -6147,18 +6150,18 @@ void Application::renderViewport() {
                             : ImGui::IsMouseClicked(ImGuiMouseButton_Left);
                     (void)_tapSelX; (void)_tapSelY;
                     bool regionConsumedClick = false;
-                    // Outside Sketch edit mode, double-clicking a sketch curve
-                    // escalates to the whole sketch (matching inside-sketch
-                    // chain double-click and body double-click).
-                    const bool curveDoubleClick =
+                    // Outside Sketch edit mode, double-clicking anywhere on a
+                    // sketch (curve or region) selects the whole sketch, matching
+                    // how double-clicking a body face selects the whole body.
+                    const bool sketchDoubleClick =
                         !m_inSketchMode && clickSelectionAllowed &&
                         !materializr::touchMode() &&
                         ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) &&
-                        regionHit.sketchId >= 0 && regionHit.curveId >= 0;
-                    if (curveDoubleClick) {
+                        sketchDblId >= 0;
+                    if (sketchDoubleClick) {
                         SelectionEntry entry;
                         entry.type = SelectionType::Sketch;
-                        entry.sketchId = regionHit.sketchId;
+                        entry.sketchId = sketchDblId;
                         m_selection->select(entry);
                         regionConsumedClick = true;
                     } else if (clickSelectionAllowed && !m_inSketchMode &&
@@ -6376,13 +6379,24 @@ void Application::renderViewport() {
                         // face the taps already selected (robust to a stale pick on
                         // the lift frame).
                         int dbid = -1;
+                        int dskid = -1;
                         if (touchDbl) {
-                            for (const auto& e : m_selection->getSelection())
+                            for (const auto& e : m_selection->getSelection()) {
                                 if (e.type == SelectionType::Face && e.bodyId >= 0) dbid = e.bodyId;
+                                else if ((e.type == SelectionType::SketchRegion ||
+                                          e.type == SelectionType::SketchCurve) &&
+                                         e.sketchId >= 0 && dskid < 0) dskid = e.sketchId;
+                            }
                         } else if (result.hit) {
                             dbid = result.bodyId;
                         }
-                      if (dbid >= 0) {
+                      if (dbid < 0 && dskid >= 0 && !m_inSketchMode) {
+                        // Touch double-tap on a selected sketch region/curve -> whole sketch.
+                        SelectionEntry entry;
+                        entry.type = SelectionType::Sketch;
+                        entry.sketchId = dskid;
+                        m_selection->select(entry);
+                      } else if (dbid >= 0) {
                         SelectionEntry entry;
                         entry.type = SelectionType::Body;
                         entry.bodyId = dbid;

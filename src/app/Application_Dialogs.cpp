@@ -6257,8 +6257,8 @@ void Application::renderCurvePlaneDialog() {
     if (toolDialogBegin(tr("Plane from Curve"), &open,
                         ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings)) {
         toolDialogRemember(uiScale());
-        ImGui::RadioButton(tr("Normal to curve"), &m_curvePlaneMode, 0);
-        ImGui::RadioButton(tr("90 deg off (through curve)"), &m_curvePlaneMode, 1);
+        ImGui::RadioButton(tr("Across curve (perpendicular)"), &m_curvePlaneMode, 0);
+        ImGui::RadioButton(tr("Along curve (contains curve)"), &m_curvePlaneMode, 1);
         ImGui::Separator();
         ImGui::TextDisabled("%s", tr("Anchor point"));
         ImGui::RadioButton(tr("Midpoint"), &m_curvePlaneAnchor, 0);
@@ -6272,8 +6272,8 @@ void Application::renderCurvePlaneDialog() {
             const gp_Pnt anchor = (m_curvePlaneAnchor == 1) ? cf.start
                                 : (m_curvePlaneAnchor == 2) ? cf.end
                                 : cf.mid;
-            // Mode 0: normal along curve tangent.
-            // Mode 1: 90 deg off (plane contains the curve and stands perpendicular to the sketch).
+            // Mode 0 (NormalToAxis): plane cuts across the curve at 90 deg (normal = tangent).
+            // Mode 1 (ThroughAxis): plane contains the curve and stands perpendicular to the sketch.
             gp_Dir plnNormal = cf.tangent;
             if (m_curvePlaneMode == 1) {
                 const gp_Vec cross = gp_Vec(cf.tangent).Crossed(gp_Vec(cf.sketchNormal));
@@ -6284,8 +6284,9 @@ void Application::renderCurvePlaneDialog() {
             op->setType(m_curvePlaneMode == 0 ? PlaneCreationType::NormalToAxis
                                               : PlaneCreationType::ThroughAxis);
             op->setBasePlane(gp_Pln(origin, plnNormal));
+            op->setPoints(origin, origin, origin); // computePlane() reads m_p1 as the through-point
             op->setOffset(0.0);
-            op->setName(m_curvePlaneMode == 0 ? "Plane (Normal)" : "Plane (Through)");
+            op->setName(m_curvePlaneMode == 0 ? "Plane (Across)" : "Plane (Along)");
             if (m_history->pushOperation(std::move(op), *m_document)) {
                 markDirty();
                 showToast(tr("Created construction plane."), 2.5);

@@ -81,12 +81,13 @@ TEST(SketchCurve, CurveFrameSupportsNormalAnd90DegPlanesAndAxis) {
     EXPECT_NEAR(cf.mid.Y(), 0.0, 1e-6);
     EXPECT_NEAR(std::abs(cf.tangent.X()), 1.0, 1e-6);
 
-    // Plane normal to curve (tangent = +X)
+    // Plane normal to curve (tangent = +X), passing through midpoint (10, 0, 0)
     Document doc;
     {
         auto op = std::make_unique<ConstructionPlaneOp>();
         op->setType(PlaneCreationType::NormalToAxis);
         op->setBasePlane(gp_Pln(cf.mid, cf.tangent));
+        op->setPoints(cf.mid, cf.mid, cf.mid);
         op->setOffset(0.0);
         ASSERT_TRUE(op->execute(doc));
     }
@@ -100,6 +101,7 @@ TEST(SketchCurve, CurveFrameSupportsNormalAnd90DegPlanesAndAxis) {
         auto op = std::make_unique<ConstructionPlaneOp>();
         op->setType(PlaneCreationType::ThroughAxis);
         op->setBasePlane(gp_Pln(cf.mid, throughN));
+        op->setPoints(cf.mid, cf.mid, cf.mid);
         op->setOffset(0.0);
         ASSERT_TRUE(op->execute(doc));
     }
@@ -111,7 +113,16 @@ TEST(SketchCurve, CurveFrameSupportsNormalAnd90DegPlanesAndAxis) {
         op->setDirection(cf.tangent);
         ASSERT_TRUE(op->execute(doc));
     }
-    EXPECT_EQ(doc.getAllPlaneIds().size(), 2u);
+    const auto pids = doc.getAllPlaneIds();
+    EXPECT_EQ(pids.size(), 2u);
+    for (int pid : pids) {
+        const auto* pe = doc.getPlane(pid);
+        ASSERT_NE(pe, nullptr);
+        const gp_Pnt loc = pe->plane.Location();
+        EXPECT_NEAR(loc.X(), 10.0, 1e-6);
+        EXPECT_NEAR(loc.Y(), 0.0, 1e-6);
+        EXPECT_NEAR(loc.Z(), 0.0, 1e-6);
+    }
     EXPECT_EQ(doc.getAllAxisIds().size(), 1u);
 
     // Curved element reports isStraight == false.
