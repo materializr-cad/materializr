@@ -156,11 +156,19 @@ TEST(Sweep, ABendTighterThanTheSectionIsRefusedWithAReason) {
     EXPECT_FALSE(why.empty());
 }
 
-TEST(Sweep, AnOpenWireProfileHasNoVolume) {
+TEST(Sweep, AnOpenWireProfileBuildsASurface) {
+    // Open-wire profiles now sweep into open surfaces (shells, zero solids)
+    // as part of the surface modelling ops (Batch 5).
     std::string why;
     TopoDS_Shape s = SweepOp::build(line({0, -5, 0}, {0, 5, 0}), line({0, 0, 0}, {40, 0, 0}), true, &why);
-    EXPECT_TRUE(s.IsNull());
-    EXPECT_FALSE(why.empty());
+    ASSERT_FALSE(s.IsNull()) << why;
+    EXPECT_TRUE(why.empty());
+    EXPECT_TRUE(BRepCheck_Analyzer(s).IsValid());
+    int solids = 0, faces = 0;
+    for (TopExp_Explorer ex(s, TopAbs_SOLID); ex.More(); ex.Next()) ++solids;
+    for (TopExp_Explorer ex(s, TopAbs_FACE); ex.More(); ex.Next()) ++faces;
+    EXPECT_EQ(solids, 0);
+    EXPECT_GE(faces, 1);
 }
 
 TEST(Sweep, OpExecutesUndoesRedoesUnderTheSameId) {

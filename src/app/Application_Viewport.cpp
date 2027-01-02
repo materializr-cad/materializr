@@ -3338,67 +3338,90 @@ void Application::renderViewport() {
                 glm::vec3 dY(dax.YDirection().X(), dax.YDirection().Y(), dax.YDirection().Z());
                 auto dim2world = [&](glm::vec2 p) { return dO + p.x * dX + p.y * dY; };
                 // Spline curvature comb (Settings > Sketch or touch "Comb" toggle).
-                // Teeth point toward the centre of curvature; longest tooth scales
-                // to 60 dp on screen times m_combScale.
+                // Teeth point toward the centre of curvature; compute world-space
+                // tips directly (no tiny-eps screen subtraction / float cancellation)
+                // so the comb stays steady when zooming and orbiting.
                 if (m_showCurvatureComb && !m_activeSketch->getSplines().empty()) {
                     const float dp = uiScale();
                     constexpr int kCombSamplesPerSpan = 16;
                     constexpr int kToothEvery = 2;
-                    struct CombScreen {
-                        std::vector<ImVec2> base;
-                        std::vector<ImVec2> unit;
-                    };
-                    std::vector<CombScreen> combs;
-                    float maxTooth = 0.0f;
+                    std::vector<std::vector<CurvatureCombSample>> allCombs;
+                    allCombs.reserve(m_activeSketch->getSplines().size());
+                    glm::dvec2 lo(0.0), hi(0.0);
+                    bool haveBounds = false;
+                    double maxAbsK = 0.0;
                     for (const auto& sp : m_activeSketch->getSplines()) {
-                        const std::vector<CurvatureCombSample> comb =
+                        std::vector<CurvatureCombSample> comb =
                             m_activeSketch->curvatureComb(sp, kCombSamplesPerSpan);
                         if (comb.size() < 2) continue;
-                        glm::dvec2 lo = comb.front().point, hi = lo;
                         for (const auto& c : comb) {
-                            lo = glm::min(lo, c.point);
-                            hi = glm::max(hi, c.point);
+                            if (!std::isfinite(c.point.x) || !std::isfinite(c.point.y) ||
+                                !std::isfinite(c.normal.x) || !std::isfinite(c.normal.y) ||
+                                !std::isfinite(c.curvature))
+                                continue;
+                            if (!haveBounds) { lo = hi = c.point; haveBounds = true; }
+                            else { lo = glm::min(lo, c.point); hi = glm::max(hi, c.point); }
+                            maxAbsK = std::max(maxAbsK, std::abs(c.curvature));
                         }
-                        const double eps = std::max(glm::length(hi - lo) * 1e-3, 1e-6);
-                        CombScreen cs;
-                        cs.base.reserve(comb.size());
-                        cs.unit.reserve(comb.size());
-                        bool ok = true;
-                        for (const auto& c : comb) {
-                            ImVec2 a, b;
-                            const glm::dvec2 q = c.point + c.normal * eps;
-                            if (!toImg(dim2world(glm::vec2(c.point)), a) ||
-                                !toImg(dim2world(glm::vec2(q)), b)) {
-                                ok = false;
-                                break;
-                            }
-                            const float f = static_cast<float>(c.curvature / eps);
-                            const ImVec2 u((b.x - a.x) * f, (b.y - a.y) * f);
-                            maxTooth = std::max(maxTooth, std::sqrt(u.x * u.x + u.y * u.y));
-                            cs.base.push_back(a);
-                            cs.unit.push_back(u);
-                        }
-                        if (ok) combs.push_back(std::move(cs));
+                        allCombs.push_back(std::move(comb));
                     }
-                    if (maxTooth > 1e-6f) {
-                        const float scale = 60.0f * dp * m_combScale / maxTooth;
-                        const ImU32 toothCol = IM_COL32(200, 90, 220, 170);
-                        const ImU32 envCol = IM_COL32(225, 110, 245, 235);
-                        const float toothThk = std::max(1.0f, 1.0f * dp);
-                        const float envThk = std::max(1.0f, 1.5f * dp);
-                        std::vector<ImVec2> tips;
-                        for (const CombScreen& cs : combs) {
-                            tips.resize(cs.base.size());
-                            for (size_t i = 0; i < cs.base.size(); ++i)
-                                tips[i] = ImVec2(cs.base[i].x + cs.unit[i].x * scale,
-                                                 cs.base[i].y + cs.unit[i].y * scale);
-                            for (size_t i = 0; i < cs.base.size(); ++i) {
-                                if (i % kToothEvery != 0 && i + 1 != cs.base.size())
-                                    continue;
-                                dl->AddLine(cs.base[i], tips[i], toothCol, toothThk);
+                    if (haveBounds && maxAbsK > 1e-6) {
+                        const glm::dvec2 mid = (lo + hi) * 0.5;
+                        const double diag = glm::length(hi - lo);
+                        const double refMm = std::max(diag * 0.25, 1.0);
+                        // Measure pixels/mm with a full-size reference segment so
+                        // float32 projection rounding cannot blow up when zoomed.
+                        auto pxPerMmAlong = [&](const glm::vec3& dir) -> double {
+                            ImVec2 p0, p1;
+                            const glm::vec3 cW = dim2world(glm::vec2(mid));
+                            if (!toImg(cW - dir * static_cast<float>(refMm), p0) ||
+                                !toImg(cW + dir * static_cast<float>(refMm), p1))
+                                return 0.0;
+                            const double dx = static_cast<double>(p1.x - p0.x);
+                            const double dy = static_cast<double>(p1.y - p0.y);
+                            return std::hypot(dx, dy) / (2.0 * refMm);
+                        };
+                        const double pxPerMm = std::max(pxPerMmAlong(dX), pxPerMmAlong(dY));
+                        if (pxPerMm > 1e-6) {
+                            const double targetPx = 60.0 * static_cast<double>(dp) *
+                                                    static_cast<double>(m_combScale);
+                            const double worldScale = (targetPx / pxPerMm) / maxAbsK;
+                            const ImU32 toothCol = IM_COL32(200, 90, 220, 170);
+                            const ImU32 envCol = IM_COL32(225, 110, 245, 235);
+                            const float toothThk = std::max(1.0f, 1.0f * dp);
+                            const float envThk = std::max(1.0f, 1.5f * dp);
+                            std::vector<ImVec2> run;
+                            auto flushRun = [&]() {
+                                if (run.size() >= 2)
+                                    dl->AddPolyline(run.data(), static_cast<int>(run.size()),
+                                                    envCol, 0, envThk);
+                                run.clear();
+                            };
+                            for (const auto& comb : allCombs) {
+                                run.clear();
+                                run.reserve(comb.size());
+                                for (size_t i = 0; i < comb.size(); ++i) {
+                                    const CurvatureCombSample& c = comb[i];
+                                    if (!std::isfinite(c.point.x) || !std::isfinite(c.point.y) ||
+                                        !std::isfinite(c.normal.x) || !std::isfinite(c.normal.y) ||
+                                        !std::isfinite(c.curvature)) {
+                                        flushRun();
+                                        continue;
+                                    }
+                                    const glm::dvec2 tip2 =
+                                        c.point + c.normal * (c.curvature * worldScale);
+                                    ImVec2 a, b;
+                                    if (!toImg(dim2world(glm::vec2(c.point)), a) ||
+                                        !toImg(dim2world(glm::vec2(tip2)), b)) {
+                                        flushRun();
+                                        continue;
+                                    }
+                                    if (i % kToothEvery == 0 || i + 1 == comb.size())
+                                        dl->AddLine(a, b, toothCol, toothThk);
+                                    run.push_back(b);
+                                }
+                                flushRun();
                             }
-                            dl->AddPolyline(tips.data(), static_cast<int>(tips.size()),
-                                            envCol, 0, envThk);
                         }
                     }
                 }

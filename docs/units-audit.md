@@ -297,7 +297,7 @@ classifier is heuristic; rows it cannot decide are pinned in the script's OVERRI
 
 - CONVERTED: 1
 - allowed-by-hand: 93
-- comment: 362
+- comment: 363
 - diagnostic: 13
 - identifier/other: 16
 
@@ -467,6 +467,7 @@ classifier is heuristic; rows it cannot decide are pinned in the script's OVERRI
 | identifier/other | src/app/Application_Viewport.cpp | `double mm = 0.0;   // "2in" honoured; bare = display unit` |
 | identifier/other | src/app/Application_Viewport.cpp | `if (!materializr::parseLength(m_sketchShapeDimBuf, mm) \|\| mm <= 0.0) return false;` |
 | identifier/other | src/app/Application_Viewport.cpp | `v = static_cast<float>(mm);` |
+| comment | src/app/Application_Viewport.cpp | `// Measure pixels/mm with a full-size reference segment so` |
 | comment | src/app/Application_Viewport.cpp | `// Cursor in sketch mm - the space labelOffX/Y lives in, so a` |
 | identifier/other | src/app/Application_Viewport.cpp | `double mm = 0.0;` |
 | identifier/other | src/app/Application_Viewport.cpp | `if (!materializr::parseLength(m_dimEditingBuf, mm)) mm = 0.0;` |
