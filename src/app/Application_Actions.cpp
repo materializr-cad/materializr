@@ -60,6 +60,7 @@
 #include "modeling/DuplicateSketchOp.h"
 #include "modeling/DeleteSketchOp.h"
 #include "modeling/DeleteConstructionOp.h"
+#include "modeling/ConstructionAxisOp.h"
 #include "modeling/TransformOp.h"
 #include "core/Units.h"
 #include "modeling/MirrorOp.h"
@@ -769,20 +770,77 @@ void Application::handleToolAction(int action) {
         }
         case ToolAction::SurfaceExtrude: {
             int sketchId = -1;
+            int curveId = -1;
             for (const auto& entry : m_selection->getSelection()) {
                 if ((entry.type == SelectionType::Sketch ||
-                     entry.type == SelectionType::SketchRegion) &&
+                     entry.type == SelectionType::SketchRegion ||
+                     entry.type == SelectionType::SketchCurve) &&
                     entry.sketchId >= 0) {
                     sketchId = entry.sketchId;
+                    curveId = (entry.type == SelectionType::SketchCurve)
+                        ? entry.subShapeIndex : -1;
                     break;
                 }
             }
             if (sketchId < 0) {
-                showToast(materializr::tr("Select a sketch to extrude as a surface first."));
+                showToast(materializr::tr("Select a sketch or curve to extrude as a surface first."));
                 break;
             }
             cancelAllInteractivePreviews();
-            m_extrudeCtl.beginSurfaceExtrude(iopContext(), sketchId);
+            m_extrudeCtl.beginSurfaceExtrude(iopContext(), sketchId, curveId);
+            break;
+        }
+        case ToolAction::PlaneFromCurve: {
+            int sketchId = -1, curveId = -1;
+            for (const auto& entry : m_selection->getSelection()) {
+                if (entry.type == SelectionType::SketchCurve &&
+                    entry.sketchId >= 0 && entry.subShapeIndex >= 0) {
+                    sketchId = entry.sketchId;
+                    curveId = entry.subShapeIndex;
+                    break;
+                }
+            }
+            if (sketchId < 0 || curveId < 0) {
+                showToast(materializr::tr("Select a sketch curve first."));
+                break;
+            }
+            m_curvePlaneOpen = true;
+            m_curvePlaneSketchId = sketchId;
+            m_curvePlaneCurveId = curveId;
+            m_curvePlaneMode = 0;
+            m_curvePlaneAnchor = 0;
+            m_curvePlaneOffset = 0.0;
+            break;
+        }
+        case ToolAction::AxisFromCurve: {
+            int sketchId = -1, curveId = -1;
+            for (const auto& entry : m_selection->getSelection()) {
+                if (entry.type == SelectionType::SketchCurve &&
+                    entry.sketchId >= 0 && entry.subShapeIndex >= 0) {
+                    sketchId = entry.sketchId;
+                    curveId = entry.subShapeIndex;
+                    break;
+                }
+            }
+            auto sk = (sketchId >= 0 && m_document) ? m_document->getSketch(sketchId) : nullptr;
+            if (!sk || curveId < 0) {
+                showToast(materializr::tr("Select a straight sketch line first."));
+                break;
+            }
+            const Sketch::CurveFrame cf = sk->curveFrame(curveId);
+            if (!cf.valid || !cf.isStraight) {
+                showToast(materializr::tr("Axis from curve needs a straight sketch line."));
+                break;
+            }
+            auto op = std::make_unique<ConstructionAxisOp>();
+            op->setType(AxisCreationType::AlongEdge);
+            op->setOrigin(cf.mid);
+            op->setDirection(cf.tangent);
+            op->setName("Axis (Curve)");
+            if (m_history && m_history->pushOperation(std::move(op), *m_document)) {
+                markDirty();
+                showToast(materializr::tr("Created construction axis along line."), 2.5);
+            }
             break;
         }
 

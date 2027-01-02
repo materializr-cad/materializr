@@ -15,8 +15,11 @@
 class TrimSurfaceOp : public OperationOf<TrimSurfaceOp> {
 public:
     void setTarget(int bodyId) { m_targetId = bodyId; }
-    void setToolBody(int bodyId) { m_toolBodyId = bodyId; m_toolSketchId = -1; }
-    void setToolSketch(int sketchId) { m_toolSketchId = sketchId; m_toolBodyId = -1; }
+    void setToolBody(int bodyId) { m_toolBodyId = bodyId; m_toolSketchId = -1; m_toolCurveId = -1; }
+    void setToolSketch(int sketchId, int curveId = -1) {
+        m_toolSketchId = sketchId; m_toolCurveId = curveId; m_toolBodyId = -1;
+    }
+    int toolCurveId() const { return m_toolCurveId; }
     void setRemovePoints(const std::vector<gp_Pnt>& pts) { m_removeAt = pts; }
     int targetId() const { return m_targetId; }
 
@@ -40,6 +43,7 @@ private:
     int m_targetId = -1;
     int m_toolBodyId = -1;
     int m_toolSketchId = -1;
+    int m_toolCurveId = -1;
     std::vector<gp_Pnt> m_removeAt;
     TopoDS_Shape m_previous;
 };

@@ -60,7 +60,9 @@ enum class ToolAction {
     // selection: flat face -> parallel to it, cylinder -> tangent). Appended, no shift.
     AddPlane,
     // Surface ops (appended, no shift).
-    ExtendSurface, OffsetSurface, SurfaceExtrude, TrimSurface
+    ExtendSurface, OffsetSurface, SurfaceExtrude, TrimSurface,
+    // Construction geometry from a selected sketch curve (appended, no shift).
+    PlaneFromCurve, AxisFromCurve
 };
 
 class Toolbar {

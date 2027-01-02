@@ -7,7 +7,7 @@ classifier is heuristic; rows it cannot decide are pinned in the script's OVERRI
 
 ## Controls by dimension
 
-- CONVERTED: 181
+- CONVERTED: 182
 - absolute-mm: 2
 - angle: 42
 - count: 1
@@ -99,6 +99,7 @@ classifier is heuristic; rows it cannot decide are pinned in the script's OVERRI
 | CONVERTED | src/app/Application_Dialogs.cpp | `edited = lengthField(label, &v).changed;` |
 | CONVERTED | src/app/Application_Dialogs.cpp | `edited \|= lengthStepperRow("##step", &v, /*allowNegative=*/true,` |
 | angle | src/app/Application_Dialogs.cpp | `edited = ImGui::InputDouble(label, &a, 0.0, 0.0, "%.2f");` |
+| CONVERTED | src/app/Application_Dialogs.cpp | `lengthField(tr("Offset"), &m_curvePlaneOffset);` |
 | CONVERTED | src/app/Application_Dialogs.cpp | `materializr::amountLengthField("cornerSize", label, &size);` |
 | CONVERTED | src/app/Application_Dialogs.cpp | `materializr::lengthField(label, &size);` |
 | CONVERTED | src/app/Application_Dialogs.cpp | `materializr::lengthStepperRow("##cornerStep", &size, /*allowNegative=*/true,` |

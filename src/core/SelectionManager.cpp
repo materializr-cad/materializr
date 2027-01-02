@@ -149,6 +149,16 @@ int SelectionManager::selectedSketchRegionCount() const {
     return count;
 }
 
+int SelectionManager::selectedSketchCurveCount() const {
+    int count = 0;
+    for (const auto& entry : m_selection) {
+        if (entry.type == SelectionType::SketchCurve) {
+            count++;
+        }
+    }
+    return count;
+}
+
 int SelectionManager::distinctSelectedBodyCount() const {
     std::vector<int> ids;
     for (const auto& entry : m_selection) {

@@ -1462,6 +1462,11 @@ ToolResult getSelection(PluginContext& ctx) {
                 msg += "  an ORIGIN PLANE (id " + std::to_string(e.planeId) +
                        ") - no AI tool targets origin planes yet\n";
                 break;
+            case SelectionType::SketchCurve:
+                msg += "  a SKETCH CURVE (sketch id " + std::to_string(e.sketchId) +
+                       ", element " + std::to_string(e.subShapeIndex) +
+                       ") - no AI tool edits sketch curves yet\n";
+                break;
             case SelectionType::None:
                 break;
         }

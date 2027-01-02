@@ -4128,6 +4128,7 @@ void Application::run() {
             renderCornerToolPanel();
             renderPolygonToolPanel();
             renderShapeToolPanel();
+            renderCurvePlaneDialog();
             renderLoftPanel();
             renderSweepPanel();
             renderBoundaryFillPanel();

@@ -503,6 +503,7 @@ Application::SketchRegionHit Application::pickSketchRegion(float screenX, float 
             bestT = t;
             hit.sketchId = sketchId;
             hit.regionIndex = bestIdx;
+            hit.curveId = sketch.pickCurve2D(p2d, tol);
             hit.worldPoint = rayOrigin + rayDir * t;
             return;
         }
@@ -527,7 +528,8 @@ Application::SketchRegionHit Application::pickSketchRegion(float screenX, float 
             return glm::length(p - (a + u * ab));
         };
 
-        bool nearEdge = false;
+        const int hitCurve = sketch.pickCurve2D(p2d, tol);
+        bool nearEdge = (hitCurve >= 0);
         for (const auto& ln : sketch.getLines()) {
             if (distPointToSegment(p2d, getPoint2D(ln.startPointId),
                                         getPoint2D(ln.endPointId)) <= tol) {
@@ -598,7 +600,8 @@ Application::SketchRegionHit Application::pickSketchRegion(float screenX, float 
         if (nearEdge && (hit.regionIndex < 0 || t < bestT)) {
             bestT = t;
             hit.sketchId = sketchId;
-            hit.regionIndex = -1; // edge-only hit; caller emits SelectionType::Sketch
+            hit.regionIndex = -1; // edge-only hit; caller emits SketchCurve or Sketch
+            hit.curveId = hitCurve;
             hit.worldPoint = rayOrigin + rayDir * t;
         }
     };
@@ -1188,38 +1191,50 @@ void Application::beginSweep() {
     if (refuseMeshSelection("Sweep")) return;
     if (!m_selection || !m_document) return;
 
-    std::vector<int> sketchIds;
+    std::vector<std::pair<int, int>> sketchPicks; // (sketchId, curveId or -1)
     for (const auto& e : m_selection->getSelection()) {
-        if ((e.type == SelectionType::Sketch || e.type == SelectionType::SketchRegion) &&
-            e.sketchId >= 0 &&
-            std::find(sketchIds.begin(), sketchIds.end(), e.sketchId) == sketchIds.end())
-            sketchIds.push_back(e.sketchId);
+        if ((e.type == SelectionType::Sketch ||
+             e.type == SelectionType::SketchRegion ||
+             e.type == SelectionType::SketchCurve) && e.sketchId >= 0) {
+            const int cid = (e.type == SelectionType::SketchCurve) ? e.subShapeIndex : -1;
+            const auto key = std::make_pair(e.sketchId, cid);
+            if (std::find(sketchPicks.begin(), sketchPicks.end(), key) == sketchPicks.end())
+                sketchPicks.push_back(key);
+        }
     }
-    if (sketchIds.size() != 2) {
-        showToast(materializr::tr("Sweep needs exactly two sketches: a closed profile and the "
+    if (sketchPicks.size() != 2) {
+        showToast(materializr::tr("Sweep needs two sketches or curves: a profile and the "
                                   "path it follows. Ctrl-click both, then click Sweep."), 6.0);
         return;
     }
-    // Closed = it has a region to sweep; open = it has a chain to follow.
-    auto isClosed = [&](int id) {
-        auto sk = m_document->getSketch(id);
-        return sk && !RevolveOp::profileFromSketch(*sk).IsNull();
+    // Closed = it has a region to sweep (or a closed curve wire); open = a wire path.
+    auto isClosed = [&](const std::pair<int, int>& p) {
+        auto sk = m_document->getSketch(p.first);
+        if (!sk) return false;
+        if (p.second >= 0) {
+            const TopoDS_Wire w = sk->buildCurveWire(p.second);
+            return !w.IsNull() && w.Closed() == Standard_True;
+        }
+        return !RevolveOp::profileFromSketch(*sk).IsNull();
     };
-    auto isOpen = [&](int id) {
-        auto sk = m_document->getSketch(id);
-        return sk && !sk->buildOpenWire(true).IsNull();
+    auto isOpen = [&](const std::pair<int, int>& p) {
+        auto sk = m_document->getSketch(p.first);
+        if (!sk) return false;
+        if (p.second >= 0) return !sk->buildCurveWire(p.second).IsNull();
+        return !sk->buildOpenWire(true).IsNull();
     };
-    int profile = sketchIds[0], path = sketchIds[1];
-    const bool c0 = isClosed(sketchIds[0]), c1 = isClosed(sketchIds[1]);
-    if (c0 && !c1 && isOpen(sketchIds[1])) { profile = sketchIds[0]; path = sketchIds[1]; }
-    else if (c1 && !c0 && isOpen(sketchIds[0])) { profile = sketchIds[1]; path = sketchIds[0]; }
-    else if (!c0 && !c1) {
-        showToast(materializr::tr("Neither sketch is a closed shape - the profile has to be a "
-                                  "closed loop such as a circle."), 6.0);
+    auto profile = sketchPicks[0], path = sketchPicks[1];
+    const bool c0 = isClosed(sketchPicks[0]), c1 = isClosed(sketchPicks[1]);
+    if (c0 && !c1 && isOpen(sketchPicks[1])) { profile = sketchPicks[0]; path = sketchPicks[1]; }
+    else if (c1 && !c0 && isOpen(sketchPicks[0])) { profile = sketchPicks[1]; path = sketchPicks[0]; }
+    else if (!c0 && !c1 && (!isOpen(sketchPicks[0]) || !isOpen(sketchPicks[1]))) {
+        showToast(materializr::tr("Sweep needs a closed profile or an open curve profile and a path."), 6.0);
         return;
     }
-    m_sweepProfileSketch = profile;
-    m_sweepPathSketch = path;
+    m_sweepProfileSketch = profile.first;
+    m_sweepProfileCurve = profile.second;
+    m_sweepPathSketch = path.first;
+    m_sweepPathCurve = path.second;
     m_sweepPerpendicular = true;
     m_sweepFailure.clear();
     m_sweepPreview.clear(*m_document);
@@ -1237,7 +1252,8 @@ void Application::updateSweep() {
         m_sweepPreview.hold(std::make_unique<SweepOp>(), *m_document);
         held = static_cast<SweepOp*>(m_sweepPreview.op());
     }
-    held->setSketchSources(m_sweepProfileSketch, m_sweepPathSketch);
+    held->setSketchSources(m_sweepProfileSketch, m_sweepPathSketch,
+                           m_sweepProfileCurve, m_sweepPathCurve);
     held->setKeepPerpendicular(m_sweepPerpendicular);
     if (!held->rebuildFromSketches(*m_document)) {
         m_sweepFailure = materializr::tr("The first sketch has to be a closed shape and the "

@@ -1394,6 +1394,16 @@ void Application::renderViewport() {
                     m_sketchRenderer->renderSketchHighlight(
                         sk.get(), glm::vec3(1.0f, 0.85f, 0.1f), 4.0f, view, proj);
                 }
+            } else if (e.type == SelectionType::SketchCurve && e.sketchId >= 0 &&
+                       e.subShapeIndex >= 0) {
+                std::shared_ptr<Sketch> sk;
+                if (e.sketchId == m_activeSketchId && m_activeSketch) sk = m_activeSketch;
+                else sk = m_document->getSketch(e.sketchId);
+                if (sk) {
+                    m_sketchRenderer->renderCurveHighlight(
+                        sk.get(), e.subShapeIndex, glm::vec3(1.0f, 0.85f, 0.1f),
+                        5.0f, view, proj);
+                }
             }
         }
         // Highlight the geometry a history step touches - hovering a step
@@ -6137,8 +6147,41 @@ void Application::renderViewport() {
                             : ImGui::IsMouseClicked(ImGuiMouseButton_Left);
                     (void)_tapSelX; (void)_tapSelY;
                     bool regionConsumedClick = false;
-                    if (clickSelectionAllowed && regionHit.regionIndex >= 0 &&
-                        selectClicked) {
+                    // Outside Sketch edit mode, double-clicking a sketch curve
+                    // escalates to the whole sketch (matching inside-sketch
+                    // chain double-click and body double-click).
+                    const bool curveDoubleClick =
+                        !m_inSketchMode && clickSelectionAllowed &&
+                        !materializr::touchMode() &&
+                        ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) &&
+                        regionHit.sketchId >= 0 && regionHit.curveId >= 0;
+                    if (curveDoubleClick) {
+                        SelectionEntry entry;
+                        entry.type = SelectionType::Sketch;
+                        entry.sketchId = regionHit.sketchId;
+                        m_selection->select(entry);
+                        regionConsumedClick = true;
+                    } else if (clickSelectionAllowed && !m_inSketchMode &&
+                               regionHit.sketchId >= 0 && regionHit.curveId >= 0 &&
+                               !m_projectSketchCtl.active() && selectClicked) {
+                        SelectionEntry entry;
+                        entry.type = SelectionType::SketchCurve;
+                        entry.sketchId = regionHit.sketchId;
+                        entry.subShapeIndex = regionHit.curveId;
+                        if (io.KeyCtrl) {
+                            m_selection->toggleSelection(entry);
+                        } else {
+                            m_selection->select(entry);
+                        }
+                        {
+                            ImVec2 mp2 = ImGui::GetMousePos();
+                            m_pickCyclePos = glm::vec2(mp2.x, mp2.y);
+                        }
+                        m_pickCycleTick = ImGui::GetTime();
+                        m_pickCycleLast = 1;
+                        regionConsumedClick = true;
+                    } else if (clickSelectionAllowed && regionHit.regionIndex >= 0 &&
+                               selectClicked) {
                         SelectionEntry entry;
                         entry.type = SelectionType::SketchRegion;
                         entry.sketchId = regionHit.sketchId;

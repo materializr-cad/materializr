@@ -175,6 +175,10 @@ ToolAction Toolbar::render() {
         action = renderPlaneSelectedTools();
     } else if (m_selection->primaryType() == SelectionType::Axis) {
         action = renderAxisSelectedTools();
+    } else if (m_selection->primaryType() == SelectionType::SketchCurve) {
+        ImGui::TextColored(materializr::accentText(), "%s", materializr::tr("Sketch Curve"));
+        ImGui::Separator();
+        action = renderCatalogRemainder({});
     } else if (m_selection->hasSelectedSketches()) {
         action = renderSketchSelectedTools();
     } else if (m_selection->hasSelectedFaces()) {
@@ -438,6 +442,19 @@ std::vector<Toolbar::RailTool> Toolbar::railTools() const {
     } else if (m_selection->primaryType() == SelectionType::Axis) {
         add(MZ_ICON_MOVE, "Move", ToolAction::Move, false,
             "Move the construction axis.");
+    } else if (m_selection->primaryType() == SelectionType::SketchCurve) {
+        add(MZ_ICON_EXTRUDE, "Surface", ToolAction::SurfaceExtrude, false,
+            "Extrude this curve alone into a surface body.");
+        if (m_selection->hasSelectedBodies())
+            add(MZ_ICON_TRIM, "Trim", ToolAction::TrimSurface, false,
+                "Split the selected body with this curve and tap pieces to remove.");
+        add(MZ_ICON_PLANE, "Plane", ToolAction::PlaneFromCurve, false,
+            "Create a construction plane normal to or 90 deg off (through) this curve.");
+        add(MZ_ICON_CONSTRUCTION, "Axis", ToolAction::AxisFromCurve, false,
+            "Create a construction axis along a straight sketch line.");
+        add(MZ_ICON_EDIT,  "Edit",  ToolAction::EditSketch, false,
+            "Reopen the sketch this curve belongs to.");
+        addPlugins(1 << static_cast<int>(SelectionContext::HasSketches));
     } else if (m_selection->hasSelectedSketches()) {
         add(MZ_ICON_EDIT,     "Edit",     ToolAction::EditSketch, false,
             "Reopen the selected sketch for editing.");

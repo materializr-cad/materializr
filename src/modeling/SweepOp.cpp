@@ -205,11 +205,18 @@ bool SweepOp::rebuildFromSketches(Document& doc) {
     auto psk = doc.getSketch(m_profileSketchId);
     auto wsk = doc.getSketch(m_pathSketchId);
     if (!psk || !wsk) return false;
-    const TopoDS_Shape profile = RevolveOp::profileFromSketch(*psk);
-    TopoDS_Wire path = wsk->buildOpenWire(/*exact=*/true);
-    if (path.IsNull()) {
-        const auto wires = wsk->buildWires();
-        if (!wires.empty()) path = wires.front();
+    const TopoDS_Shape profile = (m_profileCurveId >= 0)
+        ? TopoDS_Shape(psk->buildCurveWire(m_profileCurveId))
+        : RevolveOp::profileFromSketch(*psk);
+    TopoDS_Wire path;
+    if (m_pathCurveId >= 0) {
+        path = wsk->buildCurveWire(m_pathCurveId);
+    } else {
+        path = wsk->buildOpenWire(/*exact=*/true);
+        if (path.IsNull()) {
+            const auto wires = wsk->buildWires();
+            if (!wires.empty()) path = wires.front();
+        }
     }
     if (profile.IsNull() || path.IsNull()) return false;
     m_profile = profile;
@@ -292,6 +299,8 @@ std::string SweepOp::serializeParams() const {
                        ";perp=" + (m_perpendicular ? "1" : "0") +
                        ";ps=" + std::to_string(m_profileSketchId) +
                        ";ws=" + std::to_string(m_pathSketchId);
+    if (m_profileCurveId >= 0) blob += ";pc=" + std::to_string(m_profileCurveId);
+    if (m_pathCurveId >= 0)    blob += ";wc=" + std::to_string(m_pathCurveId);
     BRep_Builder bb;
     TopoDS_Compound comp;
     bb.MakeCompound(comp);
@@ -306,6 +315,8 @@ std::string SweepOp::serializeParams() const {
 
 bool SweepOp::deserializeParams(const std::string& blob) {
     bool any = false;
+    m_profileCurveId = -1;
+    m_pathCurveId = -1;
     size_t pos = 0;
     while (pos < blob.size()) {
         size_t eq = blob.find('=', pos);
@@ -339,6 +350,8 @@ bool SweepOp::deserializeParams(const std::string& blob) {
         else if (key == "perp") m_perpendicular = std::atoi(val.c_str()) != 0;
         else if (key == "ps") m_profileSketchId = std::atoi(val.c_str());
         else if (key == "ws") m_pathSketchId = std::atoi(val.c_str());
+        else if (key == "pc") m_profileCurveId = std::atoi(val.c_str());
+        else if (key == "wc") m_pathCurveId = std::atoi(val.c_str());
         pos = end + 1;
     }
     return any && !m_profile.IsNull() && !m_path.IsNull();

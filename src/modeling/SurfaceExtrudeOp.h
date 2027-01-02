@@ -11,6 +11,10 @@ class SurfaceExtrudeOp : public ExtrudeOp {
 public:
     SurfaceExtrudeOp() = default;
 
+    // Optional single curve element id within m_sketchId (-1 = every curve).
+    void setCurveId(int elementId) { m_curveId = elementId; }
+    int curveId() const { return m_curveId; }
+
     bool execute(Document& doc) override;
     bool undo(Document& doc) override;
     std::string name() const override { return "Surface Extrude"; }
@@ -28,4 +32,7 @@ public:
     void copyFrom(const Operation& other) override {
         *this = static_cast<const SurfaceExtrudeOp&>(other);
     }
+
+private:
+    int m_curveId = -1;
 };

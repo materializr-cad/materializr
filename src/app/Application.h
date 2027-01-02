@@ -177,6 +177,7 @@ private:
     void renderCornerToolPanel(); // sketch fillet / chamfer: kind + size (floating)
     void renderPolygonToolPanel(); // polygon: radius/diameter, in/circumscribed, exact size + angle
     void renderShapeToolPanel();   // line / circle / rectangle / arc: typed length, angle, size + Place
+    void renderCurvePlaneDialog(); // Normal vs 90 deg off plane from a selected sketch curve
     // Camera-upright default rotation for Text/SVG placement.
     void seedUprightPlacementAngle();
     void initRenderers();
@@ -894,6 +895,7 @@ private:
     // frames pass true and build as before.
     struct SketchRegionHit {
         int sketchId = -1; int regionIndex = -1; glm::vec3 worldPoint{0.0f};
+        int curveId = -1; // non-construction curve id when click is right on an edge
         // The point lies over a sketch whose regions are still being built
         // off-thread, so it could not be matched to a region yet.
         bool regionsPending = false;
@@ -2198,8 +2200,17 @@ private:
     bool m_sweepActive = false;
     int  m_sweepProfileSketch = -1;
     int  m_sweepPathSketch = -1;
+    int  m_sweepProfileCurve = -1;
+    int  m_sweepPathCurve = -1;
     bool m_sweepPerpendicular = true;
     std::string m_sweepFailure;               // why the preview could not be built
+    // "Plane from Sketch Curve" dialog (Normal vs 90 deg off / Through).
+    bool   m_curvePlaneOpen = false;
+    int    m_curvePlaneSketchId = -1;
+    int    m_curvePlaneCurveId = -1;
+    int    m_curvePlaneMode = 0;    // 0 = Normal to curve, 1 = 90 deg off (through curve)
+    int    m_curvePlaneAnchor = 0;  // 0 = Midpoint, 1 = Start, 2 = End
+    double m_curvePlaneOffset = 0.0;
     materializr::LiveOpPreview m_sweepPreview;
     void beginSweep();
     void updateSweep();

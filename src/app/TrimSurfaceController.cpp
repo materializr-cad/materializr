@@ -12,18 +12,22 @@ namespace materializr {
 int TrimSurfaceController::onBegin(const IopContext& ctx) {
     // First body = the one to trim; a second body or any sketch = the tool.
     int target = -1;
-    m_toolBody = m_toolSketch = -1;
+    m_toolBody = m_toolSketch = m_toolCurve = -1;
     m_removeAt.clear();
     for (const auto& e : ctx.selection.getSelection()) {
         if (e.type == SelectionType::Body && e.bodyId >= 0) {
             if (target < 0) target = e.bodyId;
             else if (m_toolBody < 0 && e.bodyId != target) m_toolBody = e.bodyId;
         } else if ((e.type == SelectionType::Sketch ||
-                    e.type == SelectionType::SketchRegion) && e.sketchId >= 0) {
-            if (m_toolSketch < 0) m_toolSketch = e.sketchId;
+                    e.type == SelectionType::SketchRegion ||
+                    e.type == SelectionType::SketchCurve) && e.sketchId >= 0) {
+            if (m_toolSketch < 0) {
+                m_toolSketch = e.sketchId;
+                m_toolCurve = (e.type == SelectionType::SketchCurve) ? e.subShapeIndex : -1;
+            }
         }
     }
-    if (m_toolBody >= 0) m_toolSketch = -1;   // a body tool wins
+    if (m_toolBody >= 0) { m_toolSketch = -1; m_toolCurve = -1; }   // a body tool wins
     if (target < 0 || (m_toolBody < 0 && m_toolSketch < 0)) {
         if (ctx.toast)
             ctx.toast(materializr::tr("Trim needs the body to trim and a tool: another body or a sketch."));
@@ -37,7 +41,7 @@ std::unique_ptr<Operation> TrimSurfaceController::buildOp(const IopContext&) {
     auto op = std::make_unique<TrimSurfaceOp>();
     op->setTarget(bodyId());
     if (m_toolBody >= 0) op->setToolBody(m_toolBody);
-    else op->setToolSketch(m_toolSketch);
+    else op->setToolSketch(m_toolSketch, m_toolCurve);
     // Nothing tapped yet: the preview is the split itself, so the pieces'
     // borders show where to tap.
     op->setRemovePoints(m_removeAt);
@@ -98,7 +102,7 @@ void TrimSurfaceController::drawOverlay(const IopOverlay& ov) const {
 }
 
 void TrimSurfaceController::onCleanup() {
-    m_toolBody = m_toolSketch = -1;
+    m_toolBody = m_toolSketch = m_toolCurve = -1;
     m_removeAt.clear();
     m_pressed = m_moved = false;
 }

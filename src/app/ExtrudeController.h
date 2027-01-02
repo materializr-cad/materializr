@@ -35,9 +35,9 @@ public:
     bool beginExtrude(const IopContext& ctx, const TopoDS_Shape& profile,
                       ExtrudeMode mode, int targetBody, int sourceSketchId,
                       SketchScope scope = SketchScope::Whole);
-    // Surface Extrude: sweep every curve wire in a sketch along its normal into
-    // an open surface body using the same arrow/panel UX as solid Extrude.
-    bool beginSurfaceExtrude(const IopContext& ctx, int sketchId);
+    // Surface Extrude: sweep every curve wire (or one picked curveId >= 0) in
+    // a sketch along its normal into an open surface body.
+    bool beginSurfaceExtrude(const IopContext& ctx, int sketchId, int curveId = -1);
 
     // The arrow's frame - Application still DRAWS the dimension arrow (it
     // shares the extrude/push-pull/edge-op arrow renderer).
@@ -113,6 +113,7 @@ private:
     // surprise. Per-gesture, not persisted.
     bool m_cutAllBodies = false;
     int m_sketchId = -1;
+    int m_surfaceCurveId = -1;
     SketchScope m_scope = SketchScope::Whole;
     bool m_surface = false;
     glm::vec3 m_normal{0, 0, 1};

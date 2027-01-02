@@ -1856,6 +1856,41 @@ void SketchRenderer::renderElementsHighlight(const Sketch* sketch,
     glDisable(GL_BLEND);
 }
 
+void SketchRenderer::renderCurveHighlight(const Sketch* sketch, int elementId,
+                                          const glm::vec3& color, float lineWidth,
+                                          const glm::mat4& view,
+                                          const glm::mat4& projection) {
+    if (!sketch || !m_program || elementId < 0) return;
+    std::set<int> lineIds, circleIds, arcIds;
+    for (const auto& l : sketch->getLines())   if (l.id == elementId) { lineIds.insert(elementId); break; }
+    for (const auto& c : sketch->getCircles()) if (c.id == elementId) { circleIds.insert(elementId); break; }
+    for (const auto& a : sketch->getArcs())    if (a.id == elementId) { arcIds.insert(elementId); break; }
+    if (!lineIds.empty() || !circleIds.empty() || !arcIds.empty()) {
+        renderElementsHighlight(sketch, lineIds, circleIds, arcIds, color, lineWidth, view, projection);
+        return;
+    }
+    glm::mat4 vp = projection * view;
+    std::vector<float> verts;
+    for (const auto& sp : sketch->getSplines()) {
+        if (sp.id != elementId) continue;
+        const std::vector<glm::vec2> pts = sketch->sampleSpline2D(sp, 12);
+        for (size_t i = 0; i + 1 < pts.size(); ++i) {
+            const glm::vec3 a = toWorld(sketch, pts[i]);
+            const glm::vec3 b = toWorld(sketch, pts[i + 1]);
+            verts.push_back(a.x); verts.push_back(a.y); verts.push_back(a.z);
+            verts.push_back(b.x); verts.push_back(b.y); verts.push_back(b.z);
+        }
+        break;
+    }
+    if (verts.empty()) return;
+    glDisable(GL_DEPTH_TEST);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    uploadAndDraw(verts, GL_LINES, color, vp, lineWidth);
+    glEnable(GL_DEPTH_TEST);
+    glDisable(GL_BLEND);
+}
+
 void SketchRenderer::renderFaceGrid(const Sketch* sketch, float faceExtent, float gridStep,
                                     const glm::mat4& view, const glm::mat4& projection) {
     if (!sketch || !m_program) return;

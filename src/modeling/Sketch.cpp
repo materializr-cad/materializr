@@ -2734,6 +2734,216 @@ std::vector<TopoDS_Wire> Sketch::buildCurveWires() const {
     return out;
 }
 
+TopoDS_Wire Sketch::buildCurveWire(int elementId) const {
+    if (elementId < 0) return TopoDS_Wire();
+    try {
+        for (const auto& l : m_lines) {
+            if (l.id != elementId || l.isConstruction) continue;
+            const SketchPoint* a = getPoint(l.startPointId);
+            const SketchPoint* b = getPoint(l.endPointId);
+            if (!a || !b) return TopoDS_Wire();
+            const gp_Pnt p1 = sketchToWorld(a->pos), p2 = sketchToWorld(b->pos);
+            if (p1.Distance(p2) < 1e-6) return TopoDS_Wire();
+            BRepBuilderAPI_MakeEdge me(p1, p2);
+            if (!me.IsDone()) return TopoDS_Wire();
+            BRepBuilderAPI_MakeWire mw(me.Edge());
+            return mw.IsDone() ? mw.Wire() : TopoDS_Wire();
+        }
+        const gp_Dir normal = m_plane.Position().Direction();
+        const gp_Ax3& ax = m_plane.Position();
+        for (const auto& c : m_circles) {
+            if (c.id != elementId || c.isConstruction || c.radius < 1e-6) continue;
+            const SketchPoint* ctr = getPoint(c.centerPointId);
+            if (!ctr) return TopoDS_Wire();
+            BRepBuilderAPI_MakeEdge me(gp_Circ(gp_Ax2(sketchToWorld(ctr->pos), normal), c.radius));
+            if (!me.IsDone()) return TopoDS_Wire();
+            BRepBuilderAPI_MakeWire mw(me.Edge());
+            return mw.IsDone() ? mw.Wire() : TopoDS_Wire();
+        }
+        for (const auto& a : m_arcs) {
+            if (a.id != elementId || a.isConstruction || a.radius < 1e-6) continue;
+            const SketchPoint* ctr = getPoint(a.centerPointId);
+            const SketchPoint* s = getPoint(a.startPointId);
+            const SketchPoint* e = getPoint(a.endPointId);
+            if (!ctr || !s || !e) return TopoDS_Wire();
+            double a0 = std::atan2(s->pos.y - ctr->pos.y, s->pos.x - ctr->pos.x);
+            double a1 = std::atan2(e->pos.y - ctr->pos.y, e->pos.x - ctr->pos.x);
+            if (a1 <= a0) a1 += 2.0 * M_PI;
+            gp_Ax2 ax2(sketchToWorld(ctr->pos), normal, ax.XDirection());
+            BRepBuilderAPI_MakeEdge me(gp_Circ(ax2, a.radius), a0, a1);
+            if (!me.IsDone()) return TopoDS_Wire();
+            BRepBuilderAPI_MakeWire mw(me.Edge());
+            return mw.IsDone() ? mw.Wire() : TopoDS_Wire();
+        }
+        for (const auto& sp : m_splines) {
+            if (sp.id != elementId || sp.isConstruction) continue;
+            const auto& ids = sp.controlPointIds;
+            const bool closedSp = ids.size() > 2 && ids.front() == ids.back();
+            std::vector<glm::vec2> ctrl;
+            const size_t nCtrl = ids.size() - (closedSp ? 1 : 0);
+            for (size_t k = 0; k < nCtrl; ++k) {
+                const SketchPoint* cp = getPoint(ids[k]);
+                if (cp) ctrl.push_back(cp->pos);
+            }
+            if (ctrl.size() < 2) return TopoDS_Wire();
+            SplineEndCondition sc, ec;
+            splineEndConditions(sp, sc, ec);
+            Handle(Geom_BSplineCurve) curve;
+            if (sp.isC2 || (!closedSp && (sc.active || ec.active))) {
+                std::vector<glm::dvec3> pts3;
+                pts3.reserve(ctrl.size());
+                for (const glm::vec2& p : ctrl) {
+                    const gp_Pnt w = sketchToWorld(p);
+                    pts3.emplace_back(w.X(), w.Y(), w.Z());
+                }
+                const std::vector<fitspline::Constraint> conds =
+                    closedSp ? std::vector<fitspline::Constraint>{}
+                             : worldSplineEndConditions(sp, pts3);
+                std::vector<double> params;
+                curve = exactSplineInterpolant(
+                    pts3, closedSp, params, conds.empty() ? nullptr : &conds);
+                if (!curve.IsNull())
+                    curve = Handle(Geom_BSplineCurve)::DownCast(curve->Copy());
+            } else {
+                std::vector<glm::vec2> pts = interpolate2D(ctrl, 16, closedSp);
+                curve = splineCurve(pts);
+            }
+            if (curve.IsNull()) return TopoDS_Wire();
+            BRepBuilderAPI_MakeEdge me(curve);
+            if (!me.IsDone()) return TopoDS_Wire();
+            BRepBuilderAPI_MakeWire mw(me.Edge());
+            return mw.IsDone() ? mw.Wire() : TopoDS_Wire();
+        }
+    } catch (...) {}
+    return TopoDS_Wire();
+}
+
+int Sketch::pickCurve2D(const glm::vec2& p, float tolMm) const {
+    float bestD = tolMm;
+    int bestId = -1;
+    auto segDist = [&](glm::vec2 a, glm::vec2 b) {
+        const glm::vec2 ab = b - a;
+        const float l2 = glm::dot(ab, ab);
+        if (l2 < 1e-12f) return glm::length(p - a);
+        const float t = std::clamp(glm::dot(p - a, ab) / l2, 0.0f, 1.0f);
+        return glm::length(p - (a + ab * t));
+    };
+    for (const auto& l : m_lines) {
+        if (l.isConstruction) continue;
+        const SketchPoint* a = getPoint(l.startPointId);
+        const SketchPoint* b = getPoint(l.endPointId);
+        if (!a || !b) continue;
+        const float d = segDist(a->pos, b->pos);
+        if (d < bestD) { bestD = d; bestId = l.id; }
+    }
+    for (const auto& c : m_circles) {
+        if (c.isConstruction || c.radius < 1e-6) continue;
+        const SketchPoint* ctr = getPoint(c.centerPointId);
+        if (!ctr) continue;
+        const float d = std::abs(glm::length(p - ctr->pos) - static_cast<float>(c.radius));
+        if (d < bestD) { bestD = d; bestId = c.id; }
+    }
+    for (const auto& a : m_arcs) {
+        if (a.isConstruction || a.radius < 1e-6) continue;
+        const SketchPoint* ctr = getPoint(a.centerPointId);
+        const SketchPoint* s = getPoint(a.startPointId);
+        const SketchPoint* e = getPoint(a.endPointId);
+        if (!ctr || !s || !e) continue;
+        const float a0 = std::atan2(s->pos.y - ctr->pos.y, s->pos.x - ctr->pos.x);
+        float a1 = std::atan2(e->pos.y - ctr->pos.y, e->pos.x - ctr->pos.x);
+        if (a1 <= a0) a1 += 2.0f * static_cast<float>(M_PI);
+        float ap = std::atan2(p.y - ctr->pos.y, p.x - ctr->pos.x);
+        while (ap < a0) ap += 2.0f * static_cast<float>(M_PI);
+        float d = (ap <= a1)
+            ? std::abs(glm::length(p - ctr->pos) - static_cast<float>(a.radius))
+            : std::min(glm::length(p - s->pos), glm::length(p - e->pos));
+        if (d < bestD) { bestD = d; bestId = a.id; }
+    }
+    for (const auto& sp : m_splines) {
+        if (sp.isConstruction) continue;
+        const std::vector<glm::vec2> samp = sampleSpline2D(sp, 12);
+        for (size_t i = 0; i + 1 < samp.size(); ++i) {
+            const float d = segDist(samp[i], samp[i + 1]);
+            if (d < bestD) { bestD = d; bestId = sp.id; }
+        }
+    }
+    return bestId;
+}
+
+Sketch::CurveFrame Sketch::curveFrame(int elementId) const {
+    CurveFrame f;
+    if (elementId < 0) return f;
+    const gp_Dir sn = m_plane.Position().Direction();
+    f.sketchNormal = sn;
+    auto worldDir = [&](const glm::vec2& d) -> gp_Dir {
+        const gp_Pnt o = sketchToWorld(glm::vec2(0.0f));
+        const gp_Pnt p = sketchToWorld(d);
+        return gp_Dir(gp_Vec(o, p));
+    };
+    for (const auto& l : m_lines) {
+        if (l.id != elementId || l.isConstruction) continue;
+        const SketchPoint* a = getPoint(l.startPointId);
+        const SketchPoint* b = getPoint(l.endPointId);
+        if (!a || !b) return f;
+        const glm::vec2 d = b->pos - a->pos;
+        if (glm::length(d) < 1e-6f) return f;
+        f.start = sketchToWorld(a->pos);
+        f.end = sketchToWorld(b->pos);
+        f.mid = sketchToWorld((a->pos + b->pos) * 0.5f);
+        f.tangent = worldDir(d);
+        f.isStraight = true;
+        f.valid = true;
+        return f;
+    }
+    for (const auto& c : m_circles) {
+        if (c.id != elementId || c.isConstruction || c.radius < 1e-6) continue;
+        const SketchPoint* ctr = getPoint(c.centerPointId);
+        if (!ctr) return f;
+        const float r = static_cast<float>(c.radius);
+        f.start = sketchToWorld(ctr->pos + glm::vec2(r, 0.0f));
+        f.mid = sketchToWorld(ctr->pos + glm::vec2(0.0f, r));
+        f.end = sketchToWorld(ctr->pos + glm::vec2(-r, 0.0f));
+        f.tangent = worldDir(glm::vec2(-1.0f, 0.0f));
+        f.valid = true;
+        return f;
+    }
+    for (const auto& a : m_arcs) {
+        if (a.id != elementId || a.isConstruction || a.radius < 1e-6) continue;
+        const SketchPoint* ctr = getPoint(a.centerPointId);
+        const SketchPoint* s = getPoint(a.startPointId);
+        const SketchPoint* e = getPoint(a.endPointId);
+        if (!ctr || !s || !e) return f;
+        const float a0 = std::atan2(s->pos.y - ctr->pos.y, s->pos.x - ctr->pos.x);
+        float a1 = std::atan2(e->pos.y - ctr->pos.y, e->pos.x - ctr->pos.x);
+        if (a1 <= a0) a1 += 2.0f * static_cast<float>(M_PI);
+        const float am = 0.5f * (a0 + a1);
+        const float r = static_cast<float>(a.radius);
+        f.start = sketchToWorld(s->pos);
+        f.end = sketchToWorld(e->pos);
+        f.mid = sketchToWorld(ctr->pos + glm::vec2(r * std::cos(am), r * std::sin(am)));
+        f.tangent = worldDir(glm::vec2(-std::sin(am), std::cos(am)));
+        f.valid = true;
+        return f;
+    }
+    for (const auto& sp : m_splines) {
+        if (sp.id != elementId || sp.isConstruction) continue;
+        const std::vector<glm::vec2> samp = sampleSpline2D(sp, 12);
+        if (samp.size() < 2) return f;
+        const size_t mi = samp.size() / 2;
+        const size_t i0 = mi > 0 ? mi - 1 : 0;
+        const size_t i1 = std::min(mi + 1, samp.size() - 1);
+        const glm::vec2 d = samp[i1] - samp[i0];
+        if (glm::length(d) < 1e-6f) return f;
+        f.start = sketchToWorld(samp.front());
+        f.mid = sketchToWorld(samp[mi]);
+        f.end = sketchToWorld(samp.back());
+        f.tangent = worldDir(d);
+        f.valid = true;
+        return f;
+    }
+    return f;
+}
+
 TopoDS_Wire Sketch::buildOpenWire(bool exact) const {
     if (hasConstructionGeometry()) return withoutConstruction().buildOpenWire(exact);
     struct ChainEdge {

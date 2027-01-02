@@ -567,15 +567,21 @@ void PropertiesPanel::renderContent() {
                 break;
             case SelectionType::Sketch:
             case SelectionType::SketchRegion:
-                typeName = (m_selection->primaryType() == SelectionType::SketchRegion)
-                            ? "Region" : "Sketch";
-                count = (m_selection->primaryType() == SelectionType::SketchRegion)
-                            ? m_selection->selectedSketchRegionCount()
-                            : m_selection->selectedSketchCount();
+            case SelectionType::SketchCurve:
+                typeName = (m_selection->primaryType() == SelectionType::SketchCurve)
+                            ? "Curve"
+                            : (m_selection->primaryType() == SelectionType::SketchRegion)
+                                ? "Region" : "Sketch";
+                count = (m_selection->primaryType() == SelectionType::SketchCurve)
+                            ? m_selection->selectedSketchCurveCount()
+                            : (m_selection->primaryType() == SelectionType::SketchRegion)
+                                ? m_selection->selectedSketchRegionCount()
+                                : m_selection->selectedSketchCount();
                 sketchLike = true;
                 for (const auto& e : m_selection->getSelection()) {
                     if ((e.type == SelectionType::Sketch ||
-                         e.type == SelectionType::SketchRegion) && e.sketchId >= 0) {
+                         e.type == SelectionType::SketchRegion ||
+                         e.type == SelectionType::SketchCurve) && e.sketchId >= 0) {
                         parentSketchId = e.sketchId; break;
                     }
                 }

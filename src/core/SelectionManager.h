@@ -14,7 +14,8 @@ enum class SelectionType {
     SketchRegion,
     Plane,
     Axis,
-    OriginPlane // subShapeIndex: 0 = XY (top), 1 = XZ (front), 2 = YZ (right)
+    OriginPlane, // subShapeIndex: 0 = XY (top), 1 = XZ (front), 2 = YZ (right)
+    SketchCurve  // sketchId = sketch id, subShapeIndex = element id (line/circle/arc/spline)
 };
 
 struct SelectionEntry {
@@ -47,6 +48,7 @@ public:
     int selectedEdgeCount() const;
     int selectedSketchCount() const;
     int selectedSketchRegionCount() const;
+    int selectedSketchCurveCount() const;
 
     // Distinct bodies touched by the selection, counting a Body OR a Face/Edge
     // pick on that body once each - e.g. one face selected on each of two

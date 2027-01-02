@@ -982,6 +982,11 @@ add_executable(test_spline_tangent test_spline_tangent.cpp)
 target_link_libraries(test_spline_tangent PRIVATE materializr_core gtest gtest_main)
 add_test(NAME test_spline_tangent COMMAND test_spline_tangent)
 
+# test_sketch_curve - single-curve selection, surface extrude/trim/sweep, plane/axis
+add_executable(test_sketch_curve test_sketch_curve.cpp)
+target_link_libraries(test_sketch_curve PRIVATE materializr_core gtest gtest_main)
+add_test(NAME test_sketch_curve COMMAND test_sketch_curve)
+
 # test_surface_workflow - save/reopen round-trips + interactive controllers
 add_executable(test_surface_workflow
     test_surface_workflow.cpp

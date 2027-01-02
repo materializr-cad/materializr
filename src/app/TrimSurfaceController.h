@@ -24,6 +24,7 @@ protected:
 private:
     int m_toolBody = -1;
     int m_toolSketch = -1;
+    int m_toolCurve = -1;
     std::vector<gp_Pnt> m_removeAt;
     glm::vec2 m_pressAt{0.0f};
     bool m_pressed = false;

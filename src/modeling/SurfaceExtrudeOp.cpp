@@ -15,7 +15,13 @@ bool SurfaceExtrudeOp::execute(Document& doc) {
     auto sk = doc.getSketch(m_sketchId);
     if (!sk) return false;
     try {
-        const std::vector<TopoDS_Wire> wires = sk->buildCurveWires();
+        std::vector<TopoDS_Wire> wires;
+        if (m_curveId >= 0) {
+            const TopoDS_Wire w = sk->buildCurveWire(m_curveId);
+            if (!w.IsNull()) wires.push_back(w);
+        } else {
+            wires = sk->buildCurveWires();
+        }
         if (wires.empty()) return false;
         // The profile is the curve set itself (the interactive tool reads it
         // for its arrow); rebuilt every run so a sketch edit flows through.
@@ -63,13 +69,19 @@ OperationDiff SurfaceExtrudeOp::captureDiff() const {
 }
 
 std::string SurfaceExtrudeOp::serializeParams() const {
-    char buf[96];
-    std::snprintf(buf, sizeof(buf), "sketch=%d;dist=%.6f", m_sketchId, m_distance);
+    char buf[128];
+    if (m_curveId >= 0)
+        std::snprintf(buf, sizeof(buf), "sketch=%d;dist=%.6f;curve=%d",
+                      m_sketchId, m_distance, m_curveId);
+    else
+        std::snprintf(buf, sizeof(buf), "sketch=%d;dist=%.6f",
+                      m_sketchId, m_distance);
     return buf;
 }
 
 bool SurfaceExtrudeOp::deserializeParams(const std::string& blob) {
     bool any = false;
+    m_curveId = -1;
     size_t pos = 0;
     while (pos < blob.size()) {
         const size_t eq = blob.find('=', pos);
@@ -78,8 +90,9 @@ bool SurfaceExtrudeOp::deserializeParams(const std::string& blob) {
         if (end == std::string::npos) end = blob.size();
         const std::string key = blob.substr(pos, eq - pos);
         const std::string val = blob.substr(eq + 1, end - eq - 1);
-        if (key == "sketch")    { m_sketchId = std::atoi(val.c_str()); any = true; }
-        else if (key == "dist") { m_distance = std::atof(val.c_str()); any = true; }
+        if (key == "sketch")     { m_sketchId = std::atoi(val.c_str()); any = true; }
+        else if (key == "dist")  { m_distance = std::atof(val.c_str()); any = true; }
+        else if (key == "curve") { m_curveId = std::atoi(val.c_str()); }
         pos = end + 1;
     }
     return any;

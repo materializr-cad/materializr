@@ -13,6 +13,8 @@
 #include <TopoDS_Face.hxx>
 #include <gp_Pln.hxx>
 #include <gp_Pnt.hxx>
+#include <gp_Dir.hxx>
+#include <gp_Pnt.hxx>
 #include <Geom_BSplineCurve.hxx>
 
 // Forward-declared on purpose. Message_ProgressRange.hxx reaches Standard_Mutex.hxx
@@ -370,6 +372,27 @@ public:
     // (lines, circles, arcs, splines) chained into open or closed wires.
     // Ported from NiCAD (2228d78).
     std::vector<TopoDS_Wire> buildCurveWires() const;
+
+    // A single non-construction curve element (line, circle, arc, spline) as an
+    // exact world-space wire. Null wire when `elementId` is missing/construction.
+    TopoDS_Wire buildCurveWire(int elementId) const;
+
+    // Nearest non-construction curve element id (line/circle/arc/spline) to
+    // sketch-2D point `p` within `tolMm`, or -1 on miss.
+    int pickCurve2D(const glm::vec2& p, float tolMm) const;
+
+    // World-space anchor points and tangent direction for a single sketch curve
+    // (used to build Construction Axis / Plane Normal vs 90 deg off).
+    struct CurveFrame {
+        bool valid = false;
+        bool isStraight = false;
+        gp_Pnt start{0, 0, 0};
+        gp_Pnt mid{0, 0, 0};
+        gp_Pnt end{0, 0, 0};
+        gp_Dir tangent{1, 0, 0};
+        gp_Dir sketchNormal{0, 0, 1};
+    };
+    CurveFrame curveFrame(int elementId) const;
 
     // Whole-profile shape for "extrude everything this sketch encloses":
     // closed wires grouped even-odd by containment depth - every

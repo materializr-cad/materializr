@@ -24,6 +24,7 @@
 #endif
 
 #include "app/Application.h"
+#include "modeling/ConstructionPlaneOp.h"
 #include "app/Window.h"
 #include "core/Verbose.h"
 #include "core/NumParse.h"
@@ -6237,6 +6238,67 @@ void Application::renderShapeToolPanel() {
     }
     ImGui::End();
     if (!open) m_sketchTool->setMode(SketchToolMode::Select);
+}
+
+void Application::renderCurvePlaneDialog() {
+    if (!m_curvePlaneOpen || !m_document || !m_history) return;
+    auto sk = m_document->getSketch(m_curvePlaneSketchId);
+    const Sketch::CurveFrame cf = sk ? sk->curveFrame(m_curvePlaneCurveId) : Sketch::CurveFrame{};
+    if (!cf.valid) {
+        m_curvePlaneOpen = false;
+        showToast(materializr::tr("Selected sketch curve is no longer available."));
+        return;
+    }
+
+    using namespace materializr;
+    toolDialogPlace(uiScale());
+    ImGui::SetNextWindowBgAlpha(0.95f);
+    bool open = true;
+    if (toolDialogBegin(tr("Plane from Curve"), &open,
+                        ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings)) {
+        toolDialogRemember(uiScale());
+        ImGui::RadioButton(tr("Normal to curve"), &m_curvePlaneMode, 0);
+        ImGui::RadioButton(tr("90 deg off (through curve)"), &m_curvePlaneMode, 1);
+        ImGui::Separator();
+        ImGui::TextDisabled("%s", tr("Anchor point"));
+        ImGui::RadioButton(tr("Midpoint"), &m_curvePlaneAnchor, 0);
+        ImGui::SameLine();
+        ImGui::RadioButton(tr("Start"), &m_curvePlaneAnchor, 1);
+        ImGui::SameLine();
+        ImGui::RadioButton(tr("End"), &m_curvePlaneAnchor, 2);
+        lengthField(tr("Offset"), &m_curvePlaneOffset);
+        ImGui::Separator();
+        if (touchui::confirmTap(ImGui::Button(tr("Create")))) {
+            const gp_Pnt anchor = (m_curvePlaneAnchor == 1) ? cf.start
+                                : (m_curvePlaneAnchor == 2) ? cf.end
+                                : cf.mid;
+            // Mode 0: normal along curve tangent.
+            // Mode 1: 90 deg off (plane contains the curve and stands perpendicular to the sketch).
+            gp_Dir plnNormal = cf.tangent;
+            if (m_curvePlaneMode == 1) {
+                const gp_Vec cross = gp_Vec(cf.tangent).Crossed(gp_Vec(cf.sketchNormal));
+                if (cross.Magnitude() > 1e-6) plnNormal = gp_Dir(cross);
+            }
+            const gp_Pnt origin = anchor.Translated(gp_Vec(plnNormal) * m_curvePlaneOffset);
+            auto op = std::make_unique<ConstructionPlaneOp>();
+            op->setType(m_curvePlaneMode == 0 ? PlaneCreationType::NormalToAxis
+                                              : PlaneCreationType::ThroughAxis);
+            op->setBasePlane(gp_Pln(origin, plnNormal));
+            op->setOffset(0.0);
+            op->setName(m_curvePlaneMode == 0 ? "Plane (Normal)" : "Plane (Through)");
+            if (m_history->pushOperation(std::move(op), *m_document)) {
+                markDirty();
+                showToast(tr("Created construction plane."), 2.5);
+            }
+            m_curvePlaneOpen = false;
+        }
+        ImGui::SameLine();
+        if (ImGui::Button(tr("Cancel"))) {
+            m_curvePlaneOpen = false;
+        }
+    }
+    ImGui::End();
+    if (!open) m_curvePlaneOpen = false;
 }
 
 void Application::renderCornerToolPanel() {

@@ -79,6 +79,11 @@ public:
                                  const glm::vec3& color, float lineWidth,
                                  const glm::mat4& view, const glm::mat4& projection);
 
+    // Highlight a single sketch curve element (line, circle, arc, or spline) by id.
+    void renderCurveHighlight(const Sketch* sketch, int elementId,
+                              const glm::vec3& color, float lineWidth,
+                              const glm::mat4& view, const glm::mat4& projection);
+
     // Draw a face-local measurement grid covering the active sketch face.
     // `faceExtent` is the half-width of the grid (in sketch units) around the sketch origin.
     void renderFaceGrid(const Sketch* sketch, float faceExtent, float gridStep,

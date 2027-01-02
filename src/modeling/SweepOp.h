@@ -33,12 +33,17 @@ public:
 
     // Source sketches, so profile and path can be re-derived on project reload
     // and by the cascade-on-sketch-edit. -1 = not from a sketch.
-    void setSketchSources(int profileSketchId, int pathSketchId) {
+    void setSketchSources(int profileSketchId, int pathSketchId,
+                          int profileCurveId = -1, int pathCurveId = -1) {
         m_profileSketchId = profileSketchId;
         m_pathSketchId = pathSketchId;
+        m_profileCurveId = profileCurveId;
+        m_pathCurveId = pathCurveId;
     }
     int getProfileSketchId() const { return m_profileSketchId; }
     int getPathSketchId() const { return m_pathSketchId; }
+    int getProfileCurveId() const { return m_profileCurveId; }
+    int getPathCurveId() const { return m_pathCurveId; }
     // Re-derive profile and path from the source sketches. False if either is
     // gone or has nothing to give. The profile is every solid region of its sketch
     // (RevolveOp::profileFromSketch); the path is the path sketch's open chain, or
@@ -73,6 +78,8 @@ private:
     bool m_perpendicular = true;
     int m_profileSketchId = -1;
     int m_pathSketchId = -1;
+    int m_profileCurveId = -1;
+    int m_pathCurveId = -1;
     std::string m_failure;
 
     // For undo

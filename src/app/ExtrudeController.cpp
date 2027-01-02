@@ -157,10 +157,17 @@ bool ExtrudeController::beginExtrude(const IopContext& ctx,
     return begin(ctx);
 }
 
-bool ExtrudeController::beginSurfaceExtrude(const IopContext& ctx, int sketchId) {
+bool ExtrudeController::beginSurfaceExtrude(const IopContext& ctx, int sketchId,
+                                            int curveId) {
     auto sk = ctx.doc.getSketch(sketchId);
     if (!sk) return false;
-    const std::vector<TopoDS_Wire> wires = sk->buildCurveWires();
+    std::vector<TopoDS_Wire> wires;
+    if (curveId >= 0) {
+        const TopoDS_Wire w = sk->buildCurveWire(curveId);
+        if (!w.IsNull()) wires.push_back(w);
+    } else {
+        wires = sk->buildCurveWires();
+    }
     if (wires.empty()) {
         if (ctx.toast) ctx.toast(materializr::tr("This sketch has no curves to extrude."));
         return false;
@@ -173,9 +180,10 @@ bool ExtrudeController::beginSurfaceExtrude(const IopContext& ctx, int sketchId)
     m_mode = ExtrudeMode::NewBody;
     m_targetBody = -1;
     m_sketchId = sketchId;
+    m_surfaceCurveId = curveId;
     m_scope = SketchScope::Whole;
     m_surface = true;
-    if (!begin(ctx)) { m_surface = false; return false; }
+    if (!begin(ctx)) { m_surface = false; m_surfaceCurveId = -1; return false; }
     return true;
 }
 
@@ -252,6 +260,7 @@ std::unique_ptr<Operation> ExtrudeController::buildOp(const IopContext& ctx) {
         auto sop = std::make_unique<SurfaceExtrudeOp>();
         sop->setDistance(opDistance());
         sop->setSketchSource(m_sketchId);
+        sop->setCurveId(m_surfaceCurveId);
         return sop;
     }
     auto op = std::make_unique<ExtrudeOp>();
