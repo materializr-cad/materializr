@@ -141,7 +141,7 @@ bool SculptFaceOp::deserializeParams(const std::string& blob) {
         pos = end + 1;
     }
 
-    if (m_uCount >= 2 && m_vCount >= 2 && m_uCount <= 12 && m_vCount <= 12) {
+    if (m_uCount >= 2 && m_vCount >= 2 && m_uCount <= 50 && m_vCount <= 50) {
         m_deltas.assign(static_cast<size_t>(m_uCount * m_vCount), gp_Vec(0, 0, 0));
         size_t dp = 0;
         while (dp < deltaBlob.size()) {

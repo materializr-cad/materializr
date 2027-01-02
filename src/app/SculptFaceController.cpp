@@ -366,13 +366,39 @@ void SculptFaceController::panelBody(const IopContext& ctx, bool& changed) {
     ImGui::TextDisabled("%s", materializr::tr("Click dots (Shift+click multi). Drag arrows."));
 
     // Variable grid density (keeps sculpted shape on change).
+    // Higher cap on desktop (50) than touch/mobile (30) so long edges get
+    // plenty of points without letting a tablet accidentally build 2500+ poles.
     int newU = m_grid.uCount;
     int newV = m_grid.vCount;
     const int minPts = (m_grid.perimeter == sculpt::PerimeterMode::SmoothEdgeG1) ? 5 : 3;
-    ImGui::SetNextItemWidth(-1.0f);
-    ImGui::SliderInt("##sculptU", &newU, minPts, 12, "U points: %d");
-    ImGui::SetNextItemWidth(-1.0f);
-    ImGui::SliderInt("##sculptV", &newV, minPts, 12, "V points: %d");
+    const int maxPts = materializr::touchMode() ? 30 : 50;
+    auto countStepper = [&](const char* id, const char* label, int& val) {
+        ImGui::Text("%s: %d", label, val);
+        ImGui::PushID(id);
+        ImGui::PushItemFlag(ImGuiItemFlags_NoTabStop, true);
+        const float h = std::max(ImGui::GetFrameHeight(),
+                                 materializr::touchMode() ? 34.0f : 26.0f);
+        static const int kSteps[6] = {-10, -5, -1, 1, 5, 10};
+        bool first = true;
+        for (int delta : kSteps) {
+            char b[16];
+            std::snprintf(b, sizeof(b), "%+d", delta);
+            if (!first) {
+                const ImGuiStyle& st = ImGui::GetStyle();
+                const float w = ImGui::CalcTextSize(b).x + 2.0f * st.FramePadding.x;
+                const float right = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
+                if (ImGui::GetItemRectMax().x + st.ItemSpacing.x + w <= right) ImGui::SameLine();
+            }
+            first = false;
+            if (ImGui::Button(b, ImVec2(0.0f, h))) {
+                val = std::max(minPts, std::min(maxPts, val + delta));
+            }
+        }
+        ImGui::PopItemFlag();
+        ImGui::PopID();
+    };
+    countStepper("sculptU", materializr::tr("U points"), newU);
+    countStepper("sculptV", materializr::tr("V points"), newV);
     if (newU != m_grid.uCount || newV != m_grid.vCount) {
         if (sculpt::resampleGrid(m_origBody, m_face, newU, newV, m_grid)) {
             m_uCount = m_grid.uCount;
@@ -380,6 +406,11 @@ void SculptFaceController::panelBody(const IopContext& ctx, bool& changed) {
             selectDefaultPoint();
             changed = true;
         }
+    }
+    if (m_grid.count() > 400) {
+        ImGui::TextColored(ImVec4(1.0f, 0.78f, 0.35f, 1.0f),
+                           materializr::tr("High grid density (%d pts) may drag slower."),
+                           m_grid.count());
     }
 
     ImGui::Spacing();

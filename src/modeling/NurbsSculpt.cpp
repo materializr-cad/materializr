@@ -57,7 +57,7 @@ namespace sculpt {
 
 namespace {
 
-int clampCount(int n) { return std::max(2, std::min(12, n)); }
+int clampCount(int n) { return std::max(2, std::min(50, n)); }
 int degreeForCount(int n) { return std::min(3, n - 1); }
 
 // Clamped uniform flat knot vector on [0, 1] of length n + p + 1.
@@ -238,14 +238,14 @@ bool fitGrevillePoles(int nu, int nv, const std::vector<gp_XYZ>& samples,
     return true;
 }
 
-// Evaluate a displacement grid directly at normalized (u, v) in [0, 1]^2.
-gp_Vec evalDeltaNormalized(int nu, int nv, const std::vector<gp_Vec>& deltas,
+// Evaluate a displacement grid directly at normalized (u, v) in [0, 1]^2
+// using precomputed flat knot vectors (keeps high-density resamples fast).
+gp_Vec evalDeltaNormalized(int nu, int nv, int pu, int pv,
+                           const std::vector<double>& flatU,
+                           const std::vector<double>& flatV,
+                           const std::vector<gp_Vec>& deltas,
                            double uNorm, double vNorm)
 {
-    const int pu = degreeForCount(nu);
-    const int pv = degreeForCount(nv);
-    const auto flatU = makeFlatKnots(nu, pu);
-    const auto flatV = makeFlatKnots(nv, pv);
     const auto Nu = evalBasis(nu, pu, flatU, uNorm);
     const auto Nv = evalBasis(nv, pv, flatV, vNorm);
     gp_XYZ acc(0.0, 0.0, 0.0);
@@ -589,7 +589,7 @@ TopoDS_Face deformUntrimmedNeighbor(
         return cA * (1.0 - s) + cB * s;
     };
 
-    const int M = std::max(9, std::min(15, gridHint + 2));
+    const int M = std::max(9, std::min(25, gridHint + 2));
     const auto gM = makeGreville(M, 3);
     std::vector<gp_XYZ> samples(static_cast<size_t>(M * M));
     for (int i = 0; i < M; ++i) {
@@ -914,10 +914,15 @@ bool resampleGrid(const TopoDS_Shape& body, const TopoDS_Face& face,
     if (hadSculpt) {
         // Sample the existing displacement surface at the new Greville points
         // and solve for the new pole deltas so the sculpted shape is preserved.
+        const int oldPU = degreeForCount(oldU);
+        const int oldPV = degreeForCount(oldV);
+        const auto oldFlatU = makeFlatKnots(oldU, oldPU);
+        const auto oldFlatV = makeFlatKnots(oldV, oldPV);
         std::vector<gp_XYZ> samples(static_cast<size_t>(newUCount * newVCount));
         for (int i = 0; i < newUCount; ++i) {
             for (int j = 0; j < newVCount; ++j) {
-                const gp_Vec d = evalDeltaNormalized(oldU, oldV, oldDeltas,
+                const gp_Vec d = evalDeltaNormalized(oldU, oldV, oldPU, oldPV,
+                                                     oldFlatU, oldFlatV, oldDeltas,
                                                      next.grevilleU[static_cast<size_t>(i)],
                                                      next.grevilleV[static_cast<size_t>(j)]);
                 samples[static_cast<size_t>(i * newVCount + j)] = d.XYZ();

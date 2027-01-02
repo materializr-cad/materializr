@@ -34,8 +34,6 @@ OVERRIDE = [
     ("src/app/Application_Dialogs.cpp", "patchDetailStep", "count"),      # nbPtsOnCur: sample points per boundary curve
     ("src/app/Application_Dialogs.cpp", "patchTolCurv",    "unitless"),   # G2: RELATIVE curvature error
     ("src/app/Application_Dialogs.cpp", "patchTol3d",      "absolute-mm"),# G0 gap tolerance: a length, deliberately shown in mm
-    ("src/app/SculptFaceController.cpp", "sculptU",        "count"),      # NURBS control-point count in U
-    ("src/app/SculptFaceController.cpp", "sculptV",        "count"),      # NURBS control-point count in V
     # Sites whose quantity cannot be read off the line itself. Pinned by hand
     # so the tool reports them as settled rather than guessing - every row it
     # cannot classify should be a decision someone made, not a silence.

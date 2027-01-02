@@ -20,8 +20,8 @@ enum class PerimeterMode : int {
 
 // State of a NURBS control-point grid over one picked face.
 struct GridState {
-    int uCount = 5;    // [2..12]
-    int vCount = 5;    // [2..12]
+    int uCount = 5;    // [2..50]
+    int vCount = 5;    // [2..50]
     PerimeterMode perimeter = PerimeterMode::FixedEdgeG0;
 
     // UV bounds of the original face.

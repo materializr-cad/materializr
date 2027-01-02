@@ -124,10 +124,10 @@ TEST(NurbsSculpt, DensityChangePreservesSculptedShape) {
     const double midBefore = before->Value(10.0, 10.0).Z();
     ASSERT_GT(midBefore, 1.5);
 
-    // Raise density from 5x5 to 8x8: shape must stay virtually identical.
-    ASSERT_TRUE(resampleGrid(sheet, f, 8, 8, grid));
-    EXPECT_EQ(grid.uCount, 8);
-    EXPECT_EQ(grid.vCount, 8);
+    // Raise density from 5x5 to 25x5 (long edge): shape must stay virtually identical.
+    ASSERT_TRUE(resampleGrid(sheet, f, 25, 5, grid));
+    EXPECT_EQ(grid.uCount, 25);
+    EXPECT_EQ(grid.vCount, 5);
     Handle(Geom_BSplineSurface) after = buildDeltaSurface(grid);
     const double midAfter = after->Value(10.0, 10.0).Z();
     EXPECT_NEAR(midAfter, midBefore, 0.10);
