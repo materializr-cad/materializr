@@ -185,12 +185,15 @@ void SculptFaceController::onViewportInput(const IopViewport& vp, const IopConte
         return bestIdx;
     };
 
+    // Note: onViewportInput only runs while the viewport image itself is hovered
+    // (floating panels already suppress it). vp.uiCaptured (io.WantCaptureMouse)
+    // is true across the whole viewport window, so do not gate hover/click on it.
     if (m_dragAxis < 0) {
-        m_hoverAxis = vp.uiCaptured ? -1 : hitArrow();
-        m_hoverIdx = (vp.uiCaptured || m_hoverAxis >= 0) ? -1 : hitDot();
+        m_hoverAxis = hitArrow();
+        m_hoverIdx = (m_hoverAxis >= 0) ? -1 : hitDot();
     }
 
-    if (vp.clicked && !vp.uiCaptured) {
+    if (vp.clicked) {
         const int ax = hitArrow();
         if (ax >= 0) {
             m_dragAxis = ax;
